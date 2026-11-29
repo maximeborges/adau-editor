@@ -1,0 +1,24 @@
+START_CELL 
+#define_data _in auto
+#define_data _out auto
+#define_spi_coeff gainCtrl_@inst @auto_coeff
+#set_shiftreg_len 1
+#define_data out_zml_@inst auto
+#define_data out_@inst auto
+#end_set_shiftreg
+#set_shiftreg_len 1
+#define_data feedback_zml@inst auto
+#define_data feedback_@inst auto
+#end_set_shiftreg
+#define_data temp auto
+accum0 = 0 + coeff[2_POW_P0]*data[_in];
+accum0 = accum0 - coeff[2_POW_P0]*data[feedback_zml@inst];
+data[temp] = accum0;
+accum0 = 0 + coeff[2_POW_P0]*data[out_zml_@inst],ucr;
+accum0 = accum0 + coeff[gainCtrl_@inst]*data[temp];
+data[out_@inst] = accum0;
+yreg = data[out_@inst];
+data[_out] = accum0;
+accum0 = 0 - coeff[yreg]*data[out_@inst];
+accum0 = 0 + coeff[yreg]*data[out_@inst], skip, acc0_lte_0
+data[feedback_@inst] = accum0;

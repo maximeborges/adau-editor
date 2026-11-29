@@ -1,0 +1,18 @@
+START_CELL 
+#define_data _in auto
+#define_data _in auto
+#define_data _out auto
+#define_data in1_@inst auto
+accum2 = 0 + coeff[2_POW_P0]*data[one];
+accum1 = 0 + coeff[2_POW_P0]*data[_in];
+accum0 = 0 + coeff[2_POW_P0]*data[zero], ucr;
+data[in1_@inst] = accum0;
+nop
+data[in1_@inst] = accum2, skip, acc0_eq_acc1;
+accum1 = 0 + coeff[2_POW_P0]*data[_in], ucr;
+yreg = data[in1_@inst]
+xreg = coeff[yreg]
+accum0 = accum0 + coeff[2_POW_P0]*data[zero];
+accum0 = accum2 + coeff[2_POW_P0]*data[zero], skip, acc0_eq_acc1;
+accum1 = 0 + coeff[2_POW_P0]*data[one];
+data[_out] = accum0_and_xreg;

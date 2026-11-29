@@ -1,0 +1,37 @@
+START_CELL 
+#define_data _in auto
+#set_shiftreg_len 2 
+#define_data 0in_zm2_@inst auto 
+#define_data 0in_zm1_@inst auto 
+#define_data _in auto
+#end_set_shiftreg 
+#set_shiftreg_len 2 
+#define_data 0out_zm2_@inst auto 
+#define_data 0out_zm1_@inst auto 
+#define_data _out auto 
+#end_set_shiftreg 
+#define_spi_coeff b0_@inst @auto_coeff
+#increment_autocoeff 3
+#define_spi_coeff b1_@inst @auto_coeff
+#increment_autocoeff 3
+#define_spi_coeff b2_@inst @auto_coeff
+#increment_autocoeff 3
+#define_spi_coeff a1_@inst @auto_coeff
+#increment_autocoeff 3
+#define_spi_coeff a2_@inst @auto_coeff
+#increment_autocoeff 3
+#define_data 0biquad_out_lo_zm2_@inst auto 
+#define_data 0biquad_out_lo_zm1_@inst auto 
+#define_data 0biquad_out_lo_zm0_@inst auto 
+yreg = data[_in];
+nop;
+accum0 = 0 + coeff[a1_@inst + yreg]*data[0biquad_out_lo_zm1_@inst];
+accum0 = accum0 + coeff[a2_@inst + yreg]*data[0biquad_out_lo_zm2_@inst]; 
+accum0 = accum0_shiftright23 + coeff[a1_@inst + yreg]*data[0out_zm1_@inst];
+accum0 = accum0 + coeff[a2_@inst + yreg]*data[0out_zm2_@inst];
+accum0 = accum0 + coeff[b0_@inst + yreg]*data[_in];
+accum0 = accum0 + coeff[b1_@inst + yreg]*data[0in_zm1_@inst]; 
+accum0 = accum0 + coeff[b2_@inst + yreg]*data[0in_zm2_@inst]; 
+nop
+data[_out] = accum0;
+data[0biquad_out_lo_zm0_@inst] = accum0_shiftleft23;

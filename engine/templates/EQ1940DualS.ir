@@ -1,0 +1,39 @@
+START_CELL 
+#define_spi_coeff 0B1_@inst @auto_coeff
+#define_spi_coeff 1B1_@inst @auto_coeff
+#define_spi_coeff 2B1_@inst @auto_coeff
+#define_spi_coeff 1A1_@inst @auto_coeff
+#define_spi_coeff 2A1_@inst @auto_coeff
+
+#set_shiftreg_len 2
+#define_data biquad_in_zm2_XU1_@inst auto
+#define_data biquad_in_zm1_XU1_@inst auto
+#define_data _in auto
+#end_set_shiftreg
+#set_shiftreg_len 2
+#define_data biquad_in_zm2_XU_21_@inst auto
+#define_data biquad_in_zm1_XU_21_@inst auto
+#define_data _in auto
+#end_set_shiftreg
+#set_shiftreg_len 2
+#define_data biquad_out_zm2_XU1_@inst auto
+#define_data biquad_out_zm1_XU1_@inst auto
+#define_data _out auto
+#end_set_shiftreg
+#set_shiftreg_len 2
+#define_data biquad_out_zm2_XU_21_@inst auto
+#define_data biquad_out_zm1_XU_21_@inst auto
+#define_data _out auto
+#end_set_shiftreg
+accum0 = 0 + coeff[1A1_@inst]*data[biquad_out_zm1_XU1_@inst];
+accum0 = accum0 + coeff[2A1_@inst]*data[biquad_out_zm2_XU1_@inst];
+accum0 = accum0 + coeff[0B1_@inst]*data[_in];
+accum0 = accum0 + coeff[1B1_@inst]*data[biquad_in_zm1_XU1_@inst];
+accum0 = accum0 + coeff[2B1_@inst]*data[biquad_in_zm2_XU1_@inst];
+data[_out] = accum0;
+accum0 = 0 + coeff[1A1_@inst]*data[biquad_out_zm1_XU_21_@inst];
+accum0 = accum0 + coeff[2A1_@inst]*data[biquad_out_zm2_XU_21_@inst];
+accum0 = accum0 + coeff[0B1_@inst]*data[_in];
+accum0 = accum0 + coeff[1B1_@inst]*data[biquad_in_zm1_XU_21_@inst];
+accum0 = accum0 + coeff[2B1_@inst]*data[biquad_in_zm2_XU_21_@inst];
+data[_out] = accum0;

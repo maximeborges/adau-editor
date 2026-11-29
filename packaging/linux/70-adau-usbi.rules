@@ -1,0 +1,15 @@
+# udev rule for the Analog Devices USBi programmer (and clones), used by adau-editor.
+#
+# 0456:7030  genuine ADI USBi before its firmware is loaded
+# 0456:7031  genuine USBi after the firmware load, and most clones
+#
+# TAG+="uaccess" gives the user logged in at the seat access to the device (systemd-logind); it
+# must run before 73-seat-late.rules, hence the 70- prefix.
+#
+# Install:
+#   sudo install -Dm644 70-adau-usbi.rules /etc/udev/rules.d/70-adau-usbi.rules
+#   sudo udevadm control --reload && sudo udevadm trigger
+# then re-plug the USBi.
+
+SUBSYSTEM=="usb", ENV{DEVTYPE}=="usb_device", ATTR{idVendor}=="0456", ATTR{idProduct}=="7030", TAG+="uaccess"
+SUBSYSTEM=="usb", ENV{DEVTYPE}=="usb_device", ATTR{idVendor}=="0456", ATTR{idProduct}=="7031", TAG+="uaccess"

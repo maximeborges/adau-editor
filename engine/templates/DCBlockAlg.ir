@@ -1,0 +1,16 @@
+START_CELL 
+#set_shiftreg_len 1
+#define_data sig_in_zm1_@inst auto 
+#define_data _in auto
+#end_set_shiftreg
+#set_shiftreg_len 1
+#define_data sig_out_zm1_@inst auto
+#define_data _out auto
+#end_set_shiftreg
+#define_data temp_@inst auto 
+#define_spi_coeff pole_@inst @auto_coeff 
+accum0 = 0 + coeff[pole_@inst]*data[sig_out_zm1_@inst];
+accum0 = accum0 - coeff[2_POW_P0]*data[sig_in_zm1_@inst];
+accum0 = accum0 + coeff[2_POW_P0]*data[_in];
+/** x[n] - x[n-1] + (pole)*y[n-1] **/ 
+data[_out] = accum0; 

@@ -1,0 +1,9 @@
+START_CELL 
+#define_data _in auto
+#define_data _in auto
+#define_data _out auto
+accum0 = 0 + coeff[2_POW_P0]*data[_in];
+yreg = data[ _in]
+xreg = coeff[yreg]
+accum1 = 0 + coeff[2_POW_P0]*data[one];
+data[_out] = accum0_and_xreg;

@@ -1,0 +1,104 @@
+START_CELL 
+/** from the net **/
+/** http://www.firstpr.com.au/dsp/pink-noise/ **/
+/**   b0 = 0.99886 * b0 + white * 0.0555179; **/   
+/**   b1 = 0.99332 * b1 + white * 0.0750759; **/ 
+/**   b2 = 0.96900 * b2 + white * 0.1538520; **/ 
+/**   b3 = 0.86650 * b3 + white * 0.3104856; **/ 
+/**   b4 = 0.55000 * b4 + white * 0.5329522; **/ 
+/**   b5 = -0.7616 * b5 + white * -0.0168980; **/
+/**   pink = b0 + b1 + b2 + b3 + b4 + b5 + 0.115926*white(n-1) + white(n) * 0.5362; **/
+/** gain at DC = 2500 **/
+/** gain at w=1 = 1.5 **/
+#set_shiftreg_len 1
+#define_data filt0_zm1_@inst auto
+#define_data filt0_@inst auto  
+#end_set_shiftreg  
+#set_shiftreg_len 1
+#define_data filt1_zm1_@inst auto
+#define_data filt1_@inst auto  
+#end_set_shiftreg  
+#set_shiftreg_len 1
+#define_data filt2_zm1_@inst auto
+#define_data filt2_@inst auto  
+#end_set_shiftreg  
+#set_shiftreg_len 1
+#define_data filt3_zm1_@inst auto
+#define_data filt3_@inst auto  
+#end_set_shiftreg  
+#set_shiftreg_len 1
+#define_data filt4_zm1_@inst auto
+#define_data filt4_@inst auto  
+#end_set_shiftreg  
+#set_shiftreg_len 1
+#define_data filt5_zm1_@inst auto
+#define_data filt5_@inst auto  
+#end_set_shiftreg  
+#set_shiftreg_len 1
+#define_data filt6_zm1_@inst auto
+#define_data filt6_@inst auto  
+#end_set_shiftreg  
+#set_shiftreg_len 1
+#define_data scaled_white_zm1_@inst auto  
+#define_data scaled_white_@inst auto
+#end_set_shiftreg  
+ 
+#define_data _out auto
+#define_data _in auto
+#define_data temp auto  
+ 
+#define_spi_coeff coeff0a_@inst @auto_coeff
+#define_spi_coeff coeff0b_@inst @auto_coeff
+#define_spi_coeff coeff1a_@inst @auto_coeff
+#define_spi_coeff coeff1b_@inst @auto_coeff
+#define_spi_coeff coeff2a_@inst @auto_coeff
+#define_spi_coeff coeff2b_@inst @auto_coeff
+#define_spi_coeff coeff3a_@inst @auto_coeff
+#define_spi_coeff coeff3b_@inst @auto_coeff
+#define_spi_coeff coeff4a_@inst @auto_coeff
+#define_spi_coeff coeff4b_@inst @auto_coeff
+#define_spi_coeff coeff5a_@inst @auto_coeff
+#define_spi_coeff coeff5b_@inst @auto_coeff
+#define_spi_coeff coeff6_@inst @auto_coeff 
+#define_spi_coeff coeff7_@inst @auto_coeff 
+#define_spi_coeff input_gain_@inst @auto_coeff 
+#define_spi_coeff output_gain_@inst @auto_coeff 
+ 
+accum0 = 0 + coeff[input_gain_@inst]*data[_in]; 
+data[scaled_white_@inst] = accum0;   
+ 
+accum0 = 0 + coeff[coeff0a_@inst]*data[filt0_zm1_@inst]; 
+accum0 = accum0 + coeff[coeff0b_@inst]*data[scaled_white_@inst]; 
+data[filt0_@inst] = accum0;
+ 
+accum0 = 0 + coeff[coeff1a_@inst]*data[filt1_zm1_@inst]; 
+accum0 = accum0 + coeff[coeff1b_@inst]*data[scaled_white_@inst]; 
+data[filt1_@inst] = accum0;
+ 
+accum0 = 0 + coeff[coeff2a_@inst]*data[filt2_zm1_@inst]; 
+accum0 = accum0 + coeff[coeff2b_@inst]*data[scaled_white_@inst]; 
+data[filt2_@inst] = accum0;
+ 
+accum0 = 0 + coeff[coeff3a_@inst]*data[filt3_zm1_@inst]; 
+accum0 = accum0 + coeff[coeff3b_@inst]*data[scaled_white_@inst]; 
+data[filt3_@inst] = accum0;
+ 
+accum0 = 0 + coeff[coeff4a_@inst]*data[filt4_zm1_@inst]; 
+accum0 = accum0 + coeff[coeff4b_@inst]*data[scaled_white_@inst]; 
+data[filt4_@inst] = accum0;
+ 
+accum0 = 0 + coeff[coeff5a_@inst]*data[filt5_zm1_@inst]; 
+accum0 = accum0 + coeff[coeff5b_@inst]*data[scaled_white_@inst]; 
+data[filt5_@inst] = accum0;
+ 
+accum0 = 0 + coeff[2_POW_P0]*data[filt0_@inst];  
+accum0 = accum0 + coeff[2_POW_P0]*data[filt1_@inst]
+accum0 = accum0 + coeff[2_POW_P0]*data[filt2_@inst]
+accum0 = accum0 + coeff[2_POW_P0]*data[filt3_@inst]
+accum0 = accum0 + coeff[2_POW_P0]*data[filt4_@inst]
+accum0 = accum0 + coeff[2_POW_P0]*data[filt5_@inst]
+accum0 = accum0 + coeff[coeff6_@inst]*data[scaled_white_zm1_@inst]   
+accum0 = accum0 + coeff[coeff7_@inst]*data[scaled_white_@inst] 
+data[temp] = accum0; 
+accum0 = 0 + coeff[output_gain_@inst]*data[temp];
+data[_out] = accum0; 

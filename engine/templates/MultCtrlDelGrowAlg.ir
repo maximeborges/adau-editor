@@ -1,0 +1,3 @@
+START_CELL 
+#define_spi_coeff _@inst @auto_coeff
+xreg = coeff[_@inst];

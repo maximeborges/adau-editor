@@ -1,0 +1,23 @@
+START_CELL 
+#define_spi_coeff 01_@inst @auto_coeff
+#define_spi_coeff 11_@inst @auto_coeff
+#define_spi_coeff 21_@inst @auto_coeff
+
+#set_shiftreg_len 1
+#define_data filt_in_zm1_XU1_@inst auto
+#define_data _in auto
+#end_set_shiftreg
+#set_shiftreg_len 1
+#define_data filt_out_zm1_XU1_@inst auto
+#define_data _out auto
+#end_set_shiftreg
+#define_data iir_data_delayoutput1_lo_XU1_@inst auto
+#define_data iir_data_delayoutput0_lo_XU1_@inst auto
+accum0 = 0 + coeff[21_@inst]*data[iir_data_delayoutput1_lo_XU1_@inst];
+accum0 = accum0_shiftright23 + coeff[21_@inst]*data[filt_out_zm1_XU1_@inst];
+accum0 = accum0 + coeff[01_@inst]*data[_in];
+accum0 = accum0 + coeff[11_@inst]*data[filt_in_zm1_XU1_@inst];
+nop
+data[_out] = accum0;
+data[iir_data_delayoutput0_lo_XU1_@inst] = accum0_shiftleft23;
+

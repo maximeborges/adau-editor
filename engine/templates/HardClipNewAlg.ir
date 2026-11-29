@@ -1,0 +1,11 @@
+START_CELL 
+#define_data _in auto
+#define_data _out auto
+#define_spi_coeff up_@inst @auto_coeff
+accum0 = 0 + coeff[up_@inst]*data[one]
+data[_out] = accum0
+accum0 = 0 + coeff[2_POW_P0]*data[_in]
+accum1 = 0 + coeff[up_@inst]*data[one], ucr
+nop
+data[_out] = accum0, skip, acc0_gt_acc1
+nop;

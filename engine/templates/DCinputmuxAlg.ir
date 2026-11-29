@@ -1,0 +1,10 @@
+START_CELL 
+#define_data _out auto
+#define_data _in auto
+#set_shiftreg_len -1
+#end_set_shiftreg
+yreg = data[_in];
+xreg = coeff[yreg];
+nop
+accum0 = 0 + coeff[2_POW_P0]*data[temp_2_@inst + xreg]
+data[_out] = accum0

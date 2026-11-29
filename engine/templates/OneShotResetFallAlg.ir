@@ -1,0 +1,20 @@
+START_CELL 
+#set_shiftreg_len 1
+#define_data inPin_zm1_@inst auto
+#define_data _in auto
+#end_set_shiftreg
+#define_data _in auto
+#set_shiftreg_len 1
+#define_data outPin_zm1_@inst auto
+#define_data _out auto
+#end_set_shiftreg
+#define_spi_coeff output1 @auto_coeff
+accum1 = 0 + coeff[2_POW_P0]*data[_in];
+accum0 = 0 + coeff[2_POW_P0]*data[inPin_zm1_@inst],ucr;
+accum2 = 0 + coeff[output1]*data[one];
+accum2 = 0 + coeff[2_POW_P0]*data[outPin_zm1_@inst], skip, acc0_gt_acc1;
+accum0 = 0 + coeff[2_POW_P0]*data[zero]
+accum1 = 0 + coeff[2_POW_P0]*data[_in], ucr
+nop
+accum2 = 0 + coeff[2_POW_P0]*data[zero], skip, acc0_eq_acc1
+data[_out] = accum2;

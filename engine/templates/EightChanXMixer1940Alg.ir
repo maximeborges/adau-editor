@@ -1,0 +1,27 @@
+START_CELL 
+#define_spi_coeff 00_@inst @auto_coeff
+#define_spi_coeff 10_@inst @auto_coeff
+#define_spi_coeff 20_@inst @auto_coeff
+#define_spi_coeff 30_@inst @auto_coeff
+#define_spi_coeff 40_@inst @auto_coeff
+#define_spi_coeff 50_@inst @auto_coeff
+#define_spi_coeff 60_@inst @auto_coeff
+#define_spi_coeff 70_@inst @auto_coeff
+#define_data _in auto
+#define_data _in auto
+#define_data _in auto
+#define_data _in auto
+#define_data _in auto
+#define_data _in auto
+#define_data _in auto
+#define_data _in auto
+#define_data _out auto
+accum0 = 0 + coeff[00_@inst]*data[_in]
+accum0 = accum0 + coeff[10_@inst]*data[_in];
+accum0 = accum0 + coeff[20_@inst]*data[_in];
+accum0 = accum0 + coeff[30_@inst]*data[_in];
+accum0 = accum0 + coeff[40_@inst]*data[_in];
+accum0 = accum0 + coeff[50_@inst]*data[_in];
+accum0 = accum0 + coeff[60_@inst]*data[_in];
+accum0 = accum0 + coeff[70_@inst]*data[_in];
+data[_out] = accum0;

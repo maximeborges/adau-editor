@@ -1,0 +1,73 @@
+START_CELL 
+#define_spi_coeff hold_@inst @auto_coeff
+#define_spi_coeff decay_@inst @auto_coeff
+#define_data _in auto
+#define_data _out auto
+#define_spi_coeff f1_b0_@inst @auto_coeff
+#define_spi_coeff f1_b1_@inst @auto_coeff
+#define_spi_coeff f1_a1_@inst @auto_coeff
+#define_spi_coeff f2_b0_@inst @auto_coeff
+#define_spi_coeff f2_b1_@inst @auto_coeff
+#define_spi_coeff f2_a1_@inst @auto_coeff
+#define_spi_coeff f3_b0_@inst @auto_coeff
+#define_spi_coeff f3_b1_@inst @auto_coeff
+#define_spi_coeff f3_a1_@inst @auto_coeff
+#set_shiftreg_len 1
+#define_data in_zm1_@inst auto
+#define_data in_zm0_@inst auto
+#end_set_shiftreg
+#set_shiftreg_len 1
+#define_data f1_out_zm1_@inst auto
+#define_data f1_out_zm0_@inst auto
+#end_set_shiftreg
+#set_shiftreg_len 1
+#define_data f2_out_zm1_@inst auto
+#define_data f2_out_zm0_@inst auto
+#end_set_shiftreg
+#set_shiftreg_len 1
+#define_data f3_out_zm1_@inst auto
+#define_data f3_out_zm0_@inst auto
+#end_set_shiftreg
+#define_data held_val_zm1_@inst auto
+#define_data held_val_@inst auto
+#define_data hold_count_zm1_@inst auto
+#define_data hold_count_@inst auto
+#define_data val_@inst auto
+accum0 = 0 + coeff[2_POW_P0]*data[_in];
+data[in_zm0_@inst] = accum0;
+accum0 = 0 + coeff[f1_a1_@inst] * data[f1_out_zm1_@inst];
+accum0 = accum0 + coeff[f1_b0_@inst] * data[in_zm0_@inst];
+accum0 = accum0 + coeff[f1_b1_@inst] * data[in_zm1_@inst];
+data[f1_out_zm0_@inst] = accum0;
+nop;
+data[val_@inst] = accum0_abs;
+accum0 = 0 + coeff[f2_a1_@inst] * data[f2_out_zm1_@inst];
+accum0 = accum0 + coeff[f2_b0_@inst] * data[in_zm0_@inst];
+accum0 = accum0 + coeff[f2_b1_@inst] * data[in_zm1_@inst];
+data[f2_out_zm0_@inst] = accum0;
+accum0 = accum0_abs - coeff[2_POW_P0]*data[val_@inst], ucr;
+nop
+data[val_@inst] = accum0_abs, skip, acc0_lte_0;
+accum0 = 0 + coeff[f3_a1_@inst] * data[f3_out_zm1_@inst];
+accum0 = accum0 + coeff[f3_b0_@inst] * data[in_zm0_@inst];
+accum0 = accum0 + coeff[f3_b1_@inst] * data[in_zm1_@inst];
+data[f3_out_zm0_@inst] = accum0;
+accum0 = accum0_abs - coeff[2_POW_P0]*data[val_@inst], ucr;
+nop
+data[val_@inst] = accum0_abs, skip, acc0_lte_0;
+accum0 = 0 + coeff[2_POW_P0]*data[hold_count_zm1_@inst], ucr;
+data[hold_count_@inst] = accum0;
+accum0 = 0 + coeff[2_POW_P0]*data[held_val_zm1_@inst];
+accum0 = accum0 - coeff[decay_@inst]*data[ONE], skip, acc0_gt_0;
+data[held_val_@inst] = accum0;
+accum0 = accum0 - coeff[2_POW_P0]*data[val_@inst], ucr;
+accum0 = 0 + coeff[2_POW_P0]*data[val_@inst];
+data[held_val_@inst] = accum0, skip, acc0_gt_0;
+accum0 = 0 + coeff[hold_@inst]*data[ONE];
+data[hold_count_@inst] = accum0, skip, acc0_gt_0;
+nop;
+accum0 = 0 + coeff[2_POW_P0]*data[hold_count_@inst], ucr;
+accum0 = accum0 - coeff[2_POW_P0]*data[2M23];
+data[hold_count_@inst] = accum0, skip, acc0_eq_0;
+accum0 = 0 + coeff[2_POW_P0]*data[held_val_@inst];
+data[_out] = accum0;

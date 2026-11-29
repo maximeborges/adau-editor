@@ -1,0 +1,26 @@
+START_CELL 
+#define_data _out auto
+#set_shiftreg_len 1
+#define_data remainder_zml_@inst auto
+#define_data remainder_@inst auto
+#end_set_shiftreg
+#define_spi_coeff freq_step_@inst @auto_coeff
+#define_spi_coeff freq_th_@inst @auto_coeff
+#define_spi_coeff ison_@inst @auto_coeff
+#define_spi_coeff isRounded_@inst @auto_coeff
+#define_data temp_pulse_@inst auto
+accum0 = 0 + coeff[isRounded_@inst]*data[one],ucr;
+accum0 = 0 + coeff[2_POW_P0]*data[remainder_zml_@inst]
+accum0 = accum0 - coeff[freq_step_@inst]*data[one];
+accum1 = accum0 + coeff[2_POW_P0]*data[one];
+accum1 = 0 + coeff[2_POW_P0]*data[one],skip,acc0_eq_0
+accum0 = accum0 + coeff[2_POW_P0]*data[zero],ucr;
+nop;
+accum0 = accum1 + coeff[2_POW_P0]*data[zero],skip,acc0_gt_0;
+data[remainder_@inst] = accum0;
+accum1 = 0 + coeff[freq_th_@inst]*data[one],ucr;
+accum0 = 0 + coeff[2_POW_P0]*data[zero];
+accum0 = 0 + coeff[2_POW_P0]*data[one], skip, acc0_gt_acc1;
+data[temp_pulse_@inst] = accum0;
+accum0 = 0 + coeff[ison_@inst]*data[temp_pulse_@inst];
+data[_out] = accum0;

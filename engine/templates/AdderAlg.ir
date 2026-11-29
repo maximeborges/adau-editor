@@ -1,0 +1,9 @@
+START_CELL 
+#define_data _in auto
+/** Testing for comments
+/**Testing for comments2
+/** 
+#define_data _out auto
+accum0 = 0 + coeff[2_POW_P0]*data[_in]
+nop
+data[_out] = accum0;

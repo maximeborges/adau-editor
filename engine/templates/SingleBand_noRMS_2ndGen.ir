@@ -1,0 +1,15 @@
+START_CELL 
+#define_data _in  auto
+#define_data LinHi_4_@inst auto
+#define_data x_sq_hi auto
+#define_data x_sq_lo auto
+#define_data _out auto
+accum0 = 0 + coeff[2_POW_P0]*data[_in];
+data[_out] = accum0;
+accum0 = 0 + coeff[2_POW_P0]*data[_in];
+#write_trap_file @inst LinX
+accum0 = 0 + coeff[2_POW_M4]*data[_in];
+#write_trap_file @inst LinX_4
+data[LinHi_4_@inst] = accum0_shiftleft23;
+accum0 = 0 + coeff[2_POW_P4]*data[LinHi_4_@inst];
+#write_trap_file @inst LinX_lo

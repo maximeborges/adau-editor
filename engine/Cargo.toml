@@ -1,0 +1,41 @@
+[package]
+name = "sigma100"
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+description = "SigmaStudio-compatible compiler, assembler and simulator for the ADAU1701 (Sigma100) DSP"
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+homepage.workspace = true
+keywords.workspace = true
+categories.workspace = true
+publish = false
+
+[dependencies]
+# Pure-Rust cross-platform USB access for driving the ADI "USBi" (and clones).
+# No system USB lib needed on Linux (uses the kernel usbfs directly); on other
+# platforms it uses the OS USB stack — still no C dependency to build.
+nusb = "0.2.5"
+# Minimal async executor + StreamExt to consume nusb's hotplug `Stream` on a worker thread
+# (block_on + .next()); pure Rust, no C deps.
+futures-lite = "2"
+# Native project file format: serde model + MessagePack encoding (compact, schema-less, and
+# trivially readable from Python via the `msgpack` package later).
+serde = { version = "1", features = ["derive"] }
+rmp-serde = "1"
+# Cell parameter semantics (engine/data/param_semantics.json) and the oracle ratchet test.
+serde_json = "1"
+miniz_oxide = "0.9"
+
+# Windows: drive the USBi through CyUSB.sys, the driver SigmaStudio installs (src/cyusb.rs), so it
+# needn't be rebound to WinUSB. Same version nusb already pulls in; only the APIs used.
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = [
+    "Win32_Foundation",
+    "Win32_Security",
+    "Win32_Devices_DeviceAndDriverInstallation",
+    "Win32_Storage_FileSystem",
+    "Win32_System_IO",
+    "Win32_System_Threading",
+] }

@@ -1,0 +1,21 @@
+START_CELL 
+#define_data _in auto
+#define_data _in auto
+#define_data _out auto
+#set_shiftreg_len 1 
+#define_data heldvalue_zm1_@inst auto 
+#define_data heldvalue_@inst auto 
+#end_set_shiftreg 
+yreg = data[_in];
+accum1 = 0 + coeff[yreg]*data[ONE];
+accum0 = accum1 - coeff[2_POW_P0]*data[_in],  ucr; 
+accum0 = 0 + coeff[2_POW_P0]*data[_in]; 
+data[heldvalue_@inst] = accum0, swap, acc0_lte_0;
+nop
+yreg = data[heldvalue_@inst]
+accum0 = 0 + coeff[2_POW_P0]*data[_in],ucr;
+accum0 = 0 + coeff[2_POW_P0]*data[heldvalue_zm1_@inst]; 
+data[heldvalue_@inst]=accum0,skip,acc0_gt_0;
+nop;
+accum0 = 0 + coeff[2_POW_P0]*data[heldvalue_@inst]; 
+data[_out] = accum0;

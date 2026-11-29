@@ -1,0 +1,61 @@
+[package]
+name = "adau-editor"
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+description = "Cross-platform egui editor for the sigma100 (ADAU1701) DSP engine"
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+homepage.workspace = true
+keywords.workspace = true
+categories.workspace = true
+publish = false
+
+[[bin]]
+name = "adau-editor"
+path = "src/main.rs"
+
+[dependencies]
+sigma100 = { path = "../engine" }
+# glow (OpenGL) renderer and bundled fonts only, as eframe <= 0.31 defaulted to: 0.37's default wgpu
+# backend doesn't cross-compile for x86_64-pc-windows-gnu, and `system_fonts` pulls in colour emoji.
+eframe = { version = "0.37", default-features = false, features = [
+    "accesskit",
+    "clipboard",
+    "default_fonts",
+    "glow",
+    "links",
+    "wayland",
+    "x11",
+] }
+# Only to enable the bundled monochrome emoji/symbol fonts (eframe's egui, unified): <= 0.31 always
+# shipped them; 0.37 relies on system fonts instead, leaving ●, 🔎, ☆/★, ⚠ … as missing glyphs.
+egui = { version = "0.37", default-features = false, features = ["monochrome_emoji_fonts"] }
+serde = { version = "1.0.229", features = ["derive"] }
+rmp-serde = "1.3.1"
+rfd = "0.18.0"
+cpal = "0.18.2"
+hound = "3.5.1"
+rustfft = "6.4.1"
+symphonia = { version = "0.6.1", default-features = false, features = ["flac", "mp3", "ogg", "vorbis", "wav", "pcm"] }
+rtrb = "0.4.1"
+
+# Simulation audio as named PipeWire / JACK ports (Linux). `jack` loads libjack at run time
+# (`dynamic_loading`, a default feature): no build-time dependency, and the editor still runs where
+# neither JACK nor pipewire-jack is installed.
+[target.'cfg(target_os = "linux")'.dependencies]
+jack = { version = "0.14.0", default-features = false, features = ["dynamic_loading"] }
+
+# Device ▸ USBi driver (Windows): SetupAPI to switch the USBi between WinUSB and SigmaStudio's
+# driver, ShellExecuteEx to run that elevated; the registry for Help ▸ About's Windows version. Same windows-sys as nusb/eframe already pull in.
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = [
+    "Win32_Devices_DeviceAndDriverInstallation",
+    "Win32_Devices_Properties",
+    "Win32_Foundation",
+    "Win32_System_Registry",
+    "Win32_System_Threading",
+    "Win32_UI_Shell",
+    "Win32_UI_WindowsAndMessaging",
+] }

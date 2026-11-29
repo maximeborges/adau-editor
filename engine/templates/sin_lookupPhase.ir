@@ -1,0 +1,71 @@
+START_CELL 
+#define_spi_coeff increment_@inst @auto_coeff
+#define_spi_coeff mask_@inst @auto_coeff
+#define_spi_coeff Gain_0_@inst @auto_coeff
+#define_spi_coeff Phase_HI0_@inst @auto_coeff
+#define_spi_coeff Phase_LOW0_@inst @auto_coeff
+#define_data _out auto
+#set_shiftreg_len 1
+#define_data index_zm1_HI_State0_@inst auto
+#define_data index_HI_State0_@inst auto
+#end_set_shiftreg
+#define_data index_zm1_LO_State0_@inst auto
+#define_data index_LO_State0_@inst auto
+#define_spi_coeff Gain_1_@inst @auto_coeff
+#define_spi_coeff Phase_HI1_@inst @auto_coeff
+#define_spi_coeff Phase_LOW1_@inst @auto_coeff
+#define_data _out auto
+#set_shiftreg_len 1
+#define_data index_zm1_HI_State1_@inst auto
+#define_data index_HI_State1_@inst auto
+#end_set_shiftreg
+#define_data index_zm1_LO_State1_@inst auto
+#define_data index_LO_State1_@inst auto
+#define_nonmodulo_data index_HI_@inst auto
+#define_nonmodulo_data index_LO_@inst auto
+#define_data delta auto
+#define_data temp auto
+accum0 = 0 + coeff[2_POW_M23]*data[index_zm1_LO_State0_@inst];
+accum0 = accum0 + coeff[2_POW_P0]*data[index_zm1_HI_State0_@inst];
+xreg = coeff[increment_@inst];
+accum0 = accum0 + coeff[2_POW_M16]*data[xreg];
+xreg = coeff[mask_@inst];
+data[index_HI_State0_@inst] = accum0_and_xreg;
+data[index_LO_State0_@inst] = accum0_shiftleft23;
+accum0 = accum0 + coeff[Phase_HI0_@inst]*data[one];
+accum0 = accum0 + coeff[Phase_LOW0_@inst]*data[2m23];
+data[index_HI_@inst] = accum0_and_xreg;
+yreg = data[index_HI_@inst];
+data[index_LO_@inst] = accum0_shiftleft23;
+accum0 = 0 + coeff[sin_1 + yreg]*data[one];
+xreg = coeff[sin_0 + yreg];
+accum0 = accum0 - coeff[2_POW_P0]*data[xreg];
+data[delta] = accum0;
+yreg = data[index_LO_@inst];
+accum0 = 0 + coeff[yreg]*data[delta];
+accum0 = accum0 + coeff[2_POW_P0]*data[xreg];
+data[temp] = accum0;
+accum0 = 0 + coeff[Gain_0_@inst]*data[temp];
+data[_out] = accum0;
+accum0 = 0 + coeff[2_POW_M23]*data[index_zm1_LO_State1_@inst];
+accum0 = accum0 + coeff[2_POW_P0]*data[index_zm1_HI_State1_@inst];
+xreg = coeff[increment_@inst];
+accum0 = accum0 + coeff[2_POW_M16]*data[xreg];
+xreg = coeff[mask_@inst];
+data[index_HI_State1_@inst] = accum0_and_xreg;
+data[index_LO_State1_@inst] = accum0_shiftleft23;
+accum0 = accum0 + coeff[Phase_HI1_@inst]*data[one];
+accum0 = accum0 + coeff[Phase_LOW1_@inst]*data[2m23];
+data[index_HI_@inst] = accum0_and_xreg;
+yreg = data[index_HI_@inst];
+data[index_LO_@inst] = accum0_shiftleft23;
+accum0 = 0 + coeff[sin_1 + yreg]*data[one];
+xreg = coeff[sin_0 + yreg];
+accum0 = accum0 - coeff[2_POW_P0]*data[xreg];
+data[delta] = accum0;
+yreg = data[index_LO_@inst];
+accum0 = 0 + coeff[yreg]*data[delta];
+accum0 = accum0 + coeff[2_POW_P0]*data[xreg];
+data[temp] = accum0;
+accum0 = 0 + coeff[Gain_1_@inst]*data[temp];
+data[_out] = accum0;

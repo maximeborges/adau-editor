@@ -1,0 +1,283 @@
+//! Seeded fuzz tests for the editor: any `.adauproj` content — random bytes, bit-flipped valid
+//! projects, structurally valid but nonsensical documents — must load without panicking, leave a
+//! usable document, and render (canvas, toolbox, every node's properties) in a headless frame.
+
+use crate::*;
+use eframe::egui::{RawInput, Rect};
+use std::panic::{catch_unwind, AssertUnwindSafe};
+
+struct Rng(u64);
+
+impl Rng {
+    fn new(seed: u64) -> Rng {
+        Rng(seed.wrapping_mul(0x9E37_79B9_7F4A_7C15) | 1)
+    }
+    fn next(&mut self) -> u64 {
+        self.0 ^= self.0 << 13;
+        self.0 ^= self.0 >> 7;
+        self.0 ^= self.0 << 17;
+        self.0
+    }
+    fn below(&mut self, n: u64) -> u64 {
+        if n == 0 {
+            0
+        } else {
+            self.next() % n
+        }
+    }
+    fn chance(&mut self, pct: u64) -> bool {
+        self.below(100) < pct
+    }
+    fn value(&mut self) -> f64 {
+        match self.below(10) {
+            0 => f64::NAN,
+            1 => f64::INFINITY,
+            2 => -1e300,
+            3 => 0.0,
+            _ => (self.next() as i64 as f64) / i64::MAX as f64 * 50.0,
+        }
+    }
+}
+
+fn iters(default: usize) -> usize {
+    std::env::var("ROBUSTNESS_ITERS").ok().and_then(|v| v.parse().ok()).unwrap_or(default)
+}
+
+fn test_app(tag: &str) -> App {
+    let cfg = std::env::temp_dir().join(format!("adau-editor-fuzz-{tag}-{}", std::process::id()));
+    std::env::set_var("XDG_CONFIG_HOME", &cfg);
+    App::new()
+}
+
+/// A project exercising every node flavour the format stores (designs, growth, boundaries).
+fn rich_doc() -> project::ProjectFile {
+    let mut app = test_app("rich");
+    let classes = [
+        "CrossoverFilter3WayAlgDP",
+        MULTIBAND_EQ_CLASS,
+        AUX_ADC_INPUT_CLASS,
+        GPIO_INPUT_CLASS,
+        "EQ1940Single",
+        "FistOrderSingle",
+        "limiterAlg",
+        "AdderAlg",
+        "MuteNoSlewAlg",
+        "StereoMixerAlg",
+        "DCInpAlg",
+        "DCinputmux_stereo_Alg",
+    ];
+    for (k, c) in classes.iter().enumerate() {
+        app.add_node_at(Kind::Cell(c.to_string()), Pos2::new(40.0 * k as f32, 30.0 * k as f32));
+    }
+    app.add_node_at(Kind::In { mode: InMode::I2s }, Pos2::ZERO);
+    app.add_node_at(Kind::Out { digout: 8 }, Pos2::ZERO);
+    let last = app.nodes.len();
+    app.wires.push(Wire { from: (last - 2, 0), to: (0, 0), elbow: true, bend: Some(0.3) });
+    app.wires.push(Wire { from: (0, 0), to: (last - 1, 0), elbow: false, bend: None });
+    // A sub-diagram nested in another, with ports (parent links, slots, labels).
+    app.sel_nodes = vec![0, 3];
+    app.group_selection();
+    app.sel_nodes = vec![app.nodes.iter().position(|n| matches!(n.kind, Kind::Group)).unwrap(), 4];
+    app.group_selection();
+    // A Switch / Case with a selector pin and three cases (shared ports in every case).
+    app.sel_nodes =
+        vec![app.nodes.iter().position(|n| matches!(n.kind, Kind::Cell(ref c) if c == "AdderAlg")).unwrap()];
+    let s = app.switch_selection().unwrap();
+    app.add_case(s);
+    app.set_selector_pin(s, true);
+    app.set_active_case(s, 2);
+    // A second switch and an index mux selected by GPIO pins (custom table, named inputs).
+    app.sel_nodes = vec![app
+        .nodes
+        .iter()
+        .position(|n| matches!(n.kind, Kind::Cell(ref c) if c == "MuteNoSlewAlg"))
+        .unwrap()];
+    let s2 = app.switch_selection().unwrap();
+    let mut sel = Selector { mode: SelectorMode::Hardware, ..Default::default() };
+    sel.hw.pins = vec![2, 3, 6];
+    sel.hw.encoding = Encoding::Custom;
+    sel.hw.map = vec![1, 0, 1, 0, 1, 0, 1, 0];
+    app.set_switch_selector(s2, sel.clone());
+    let mux = app.nodes.iter().position(|n| n.index_mux().is_some()).unwrap();
+    sel.hw.encoding = Encoding::Priority;
+    app.set_mux_selector(mux, sel);
+    app.nodes[mux].input_labels = vec!["A".into(), "B".into()];
+    app.to_doc()
+}
+
+/// Load `doc`, then check the document is usable: it re-serialises, compiles (Ok or Err), and a
+/// headless frame renders the canvas, toolbox and each node's properties.
+fn load_and_render(app: &mut App, ctx: &egui::Context, doc: project::ProjectFile) {
+    app.apply_doc(doc);
+    let bytes = app.to_doc().to_bytes();
+    project::ProjectFile::from_bytes(&bytes).expect("a loaded document must re-serialise loadably");
+    let _ = compile::compile_ic(&app.build_ic());
+    for sel in std::iter::once(None).chain((0..app.nodes.len()).map(Some)) {
+        app.sel_nodes = sel.into_iter().collect();
+        let input = RawInput {
+            screen_rect: Some(Rect::from_min_size(Pos2::ZERO, Vec2::new(1200.0, 800.0))),
+            ..Default::default()
+        };
+        // Headless: no renderer consumes the frame's texture updates, so drop them explicitly.
+        let mut out = ctx.run_ui(input, |root| {
+            app.toolbox_panel(root);
+            app.properties_panel(root);
+            egui::CentralPanel::default().show(root, |ui| app.draw_canvas(ui));
+        });
+        out.textures_delta.clear();
+    }
+}
+
+fn panic_text(p: Box<dyn std::any::Any + Send>) -> String {
+    p.downcast_ref::<String>()
+        .cloned()
+        .or_else(|| p.downcast_ref::<&str>().map(|s| s.to_string()))
+        .unwrap_or_default()
+}
+
+#[test]
+fn random_and_corrupted_bytes_never_panic() {
+    let valid = rich_doc().to_bytes();
+    let mut r = Rng::new(3);
+    for _ in 0..iters(3000) {
+        let bytes: Vec<u8> = if r.chance(30) {
+            (0..r.below(400)).map(|_| r.next() as u8).collect()
+        } else {
+            let mut b = valid.clone();
+            for _ in 0..1 + r.below(6) {
+                let i = r.below(b.len() as u64) as usize;
+                b[i] = r.next() as u8;
+            }
+            if r.chance(20) {
+                b.truncate(r.below(b.len() as u64) as usize);
+            }
+            b
+        };
+        let _ = project::ProjectFile::from_bytes(&bytes);
+    }
+}
+
+/// Bit-flipped projects that still decode carry arbitrary values in every field (designs
+/// included); loading and rendering them must not panic.
+#[test]
+fn decodable_corrupted_projects_load_and_render() {
+    let valid = rich_doc().to_bytes();
+    let mut app = test_app("flip");
+    let ctx = egui::Context::default();
+    let (mut r, mut decoded, mut panics) = (Rng::new(11), 0, vec![]);
+    for seed in 0..iters(1500) {
+        let mut b = valid.clone();
+        for _ in 0..1 + r.below(4) {
+            let i = r.below(b.len() as u64) as usize;
+            b[i] = r.next() as u8;
+        }
+        let Ok(doc) = project::ProjectFile::from_bytes(&b) else { continue };
+        decoded += 1;
+        if let Err(p) = catch_unwind(AssertUnwindSafe(|| load_and_render(&mut app, &ctx, doc))) {
+            panics.push(format!("seed {seed}: {}", panic_text(p)));
+            app = test_app("flip");
+        }
+    }
+    assert!(panics.is_empty(), "{} panics:\n{}", panics.len(), panics.join("\n"));
+    assert!(decoded > 100, "only {decoded} mutated projects decoded; the fuzz is not reaching apply_doc");
+}
+
+/// Structurally valid documents with hostile contents: duplicate / extreme ids, unknown classes,
+/// absurd repeat counts, wrong param/control lengths, non-finite positions and values, wires to
+/// missing nodes or pins, junk hardware registers.
+#[test]
+fn hostile_documents_load_and_render() {
+    let base = rich_doc();
+    let classes: Vec<String> = catalog::all().map(|c| c.name).collect();
+    let mut app = test_app("hostile");
+    let ctx = egui::Context::default();
+    let mut r = Rng::new(17);
+    let mut panics = vec![];
+    // ROBUSTNESS_SEED=<n> replays one seed with the normal panic output.
+    let only: Option<usize> = std::env::var("ROBUSTNESS_SEED").ok().and_then(|s| s.parse().ok());
+    for seed in 0..only.map_or(iters(300), |s| s + 1) {
+        let mut doc = base.clone();
+        for n in &mut doc.nodes {
+            if r.chance(20) {
+                n.id = match r.below(3) {
+                    0 => u32::MAX,
+                    1 => 0,
+                    _ => r.next() as u32,
+                };
+            }
+            if r.chance(15) {
+                n.kind = project::KindDoc::Cell {
+                    class: if r.chance(50) {
+                        "NoSuchCell".into()
+                    } else {
+                        classes[r.below(classes.len() as u64) as usize].clone()
+                    },
+                };
+            }
+            if r.chance(15) {
+                n.repeat = if r.chance(50) { u16::MAX } else { r.below(40) as u16 };
+            }
+            if r.chance(25) {
+                n.params = (0..r.below(60)).map(|_| r.value()).collect();
+            }
+            if r.chance(25) {
+                n.controls = (0..r.below(60)).map(|_| r.value()).collect();
+            }
+            if r.chance(15) {
+                n.pos = [f32::NAN, f32::INFINITY];
+            }
+            if r.chance(10) {
+                n.kind = project::KindDoc::Output { digout: r.next() as u16 };
+            }
+        }
+        for _ in 0..r.below(6) {
+            let pin = |r: &mut Rng| project::PinDoc { node: r.below(20) as u32, pin: r.next() as u16 };
+            let (from, to) = (pin(&mut r), pin(&mut r));
+            doc.wires.push(project::WireDoc { from, to, elbow: r.chance(50), bend: Some(r.value() as f32) });
+        }
+        for _ in 0..r.below(4) {
+            doc.hardware
+                .registers
+                .push(project::RegisterDoc { addr: r.next() as u16, value: r.next() as u32 });
+        }
+        match only {
+            Some(s) if s == seed => load_and_render(&mut app, &ctx, doc),
+            Some(_) => {}
+            None => {
+                if let Err(p) = catch_unwind(AssertUnwindSafe(|| load_and_render(&mut app, &ctx, doc))) {
+                    panics.push(format!("seed {seed}: {}", panic_text(p)));
+                    app = test_app("hostile");
+                }
+            }
+        }
+    }
+    assert!(panics.is_empty(), "{} panics:\n{}", panics.len(), panics.join("\n"));
+}
+
+/// Clipboard text is untrusted (another app may have put anything there): decoding and pasting
+/// corrupted fragments must not panic, and repeated pastes keep ids unique.
+#[test]
+fn corrupted_clipboard_fragments_paste_safely() {
+    let mut app = test_app("paste");
+    let text = crate::edit::encode_fragment(&rich_doc());
+    let mut r = Rng::new(23);
+    let alphabet = b"0123456789abcdefxyz:-";
+    for _ in 0..iters(400) {
+        let mut t: Vec<u8> = text.clone().into_bytes();
+        for _ in 0..1 + r.below(4) {
+            let i = r.below(t.len() as u64) as usize;
+            t[i] = alphabet[r.below(alphabet.len() as u64) as usize];
+        }
+        let t = String::from_utf8_lossy(&t).into_owned();
+        if let Some(frag) = crate::edit::decode_fragment(&t) {
+            app.paste_fragment(frag, Vec2::new(r.value() as f32, 24.0));
+        }
+        if app.nodes.len() > 400 {
+            app.reset_document();
+        }
+    }
+    let mut ids: Vec<u32> = app.nodes.iter().map(|n| n.id).collect();
+    ids.sort_unstable();
+    ids.dedup();
+    assert_eq!(ids.len(), app.nodes.len(), "pasted node ids must stay unique");
+}

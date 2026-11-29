@@ -1,0 +1,141 @@
+START_CELL 
+#set_shiftreg_len 1
+#define_data waitvalue_zm1_@inst auto
+#define_data waitvalue_@inst auto
+#end_set_shiftreg
+#set_shiftreg_len 1
+#define_data crossfadedirection_zm1_@inst auto
+#define_data crossfadedirection_@inst auto
+#end_set_shiftreg
+#set_shiftreg_len 1
+#define_data valuea_zm1_@inst auto
+#define_data valuea_@inst auto
+#end_set_shiftreg
+#set_shiftreg_len 1
+#define_data valueb_zm1_@inst auto
+#define_data valueb_@inst auto
+#end_set_shiftreg
+#set_shiftreg_len 1
+#define_data offseta_zm1_@inst auto
+#define_data offseta_@inst auto
+#end_set_shiftreg
+#set_shiftreg_len 1
+#define_data offsetb_zm1_@inst auto
+#define_data offsetb_@inst auto
+#end_set_shiftreg
+#define_data valuechanged_@inst auto
+#set_shiftreg_len 1
+#define_data dif_zm1_@inst auto
+#define_data dif_@inst auto
+#end_set_shiftreg
+#define_data temp auto
+#define_data threea_@inst auto
+#define_data threeb_@inst auto
+#define_spi_coeff three @auto_coeff
+#define_data _in auto
+#define_data _in auto
+#define_data _out auto 
+#set_shiftreg_len 2
+#define_data 0in_zm1_@inst auto
+#define_data 0in_@inst auto
+#end_set_shiftreg
+#set_shiftreg_len 2
+#define_data 0out_zm1_@inst auto
+#define_data 0out_@inst auto
+#end_set_shiftreg
+#set_shiftreg_len 1
+#define_data 1in_zm1_@inst auto
+#define_data 1in_@inst auto
+#end_set_shiftreg
+#set_shiftreg_len 1
+#define_data 1out_zm1_@inst auto
+#define_data 1out_@inst auto
+#end_set_shiftreg
+#define_spi_coeff 0b0_@inst @auto_coeff
+#define_spi_coeff 0b1_@inst @auto_coeff
+#define_spi_coeff 0a1_@inst @auto_coeff
+#define_spi_coeff 1b0_@inst @auto_coeff
+#define_spi_coeff 1b1_@inst @auto_coeff
+#define_spi_coeff 1a1_@inst @auto_coeff
+#define_spi_coeff 2b0_@inst @auto_coeff
+#define_spi_coeff 2b1_@inst @auto_coeff
+#define_spi_coeff 2a1_@inst @auto_coeff
+#define_spi_coeff 3b0_@inst @auto_coeff
+#define_spi_coeff 3b1_@inst @auto_coeff
+#define_spi_coeff 3a1_@inst @auto_coeff
+#define_spi_coeff step @auto_coeff;
+#define_spi_coeff stepcomplement @auto_coeff;
+#define_data 0biquad_out_lo_zm1_@inst auto
+#define_data 0biquad_out_lo_zm0_@inst auto
+#define_data 1biquad_out_lo_zm1_@inst auto
+#define_data 1biquad_out_lo_zm0_@inst auto
+accum0 = 0 + coeff[2_POW_P0]*data[_in];
+data[waitvalue_@inst]=accum0;
+accum0 = 0 + coeff[2_POW_P0]*data[zero];
+data[valuechanged_@inst] = accum0
+accum0 = 0 + coeff[2_POW_P0]*data[waitvalue_zm1_@inst];
+accum0 = accum0 - coeff[2_POW_P0]*data[waitvalue_@inst],ucr;
+accum0 = 0 + coeff[2_POW_P0]*data[one],skip,acc0_eq_0;
+data[valuechanged_@inst]= accum0;
+accum0 = 0 + coeff[2_POW_P0]*data[valuea_zm1_@inst];
+accum0 = accum0 - coeff[stepcomplement]*data[ONE],ucr;
+accum0 = 0 + coeff[2_POW_P0]*data[waitvalue_zm1_@inst];
+accum0 = 0 + coeff[2_POW_P0]*data[offseta_zm1_@inst],skip,acc0_lte_0;
+data[offseta_@inst]=accum0;
+accum0 = 0 + coeff[2_POW_P0]*data[valueb_zm1_@inst];
+accum0 = accum0 - coeff[stepcomplement]*data[one],ucr;
+accum0 = 0 + coeff[2_POW_P0]*data[waitvalue_zm1_@inst];
+accum0 = 0 + coeff[2_POW_P0]*data[offsetb_zm1_@inst],skip,acc0_lte_0;
+data[offsetb_@inst] =accum0;
+accum0 = 0 + coeff[2_POW_P0]*data[dif_zm1_@inst];
+nop;
+data[temp] = accum0_abs;
+accum0 = 0 + coeff[2_POW_P0]*data[temp];
+accum0 = accum0 - coeff[stepcomplement]*data[ONE],ucr;
+accum0 = 0 + coeff[2_POW_P0]*data[valuechanged_@inst];
+accum0 = 0 + coeff[2_POW_P0]*data[zero],skip,acc0_lte_0;
+data[valuechanged_@inst]=accum0;
+accum0 = 0 + coeff[2_POW_P0]*data[waitvalue_zm1_@inst];
+data[waitvalue_@inst]=accum0,skip,acc0_lte_0;
+accum0 = 0 + coeff[three]*data[offseta_@inst]
+data[threea_@inst] = accum0
+yreg = data[threea_@inst]
+accum0 = 0 + coeff[2_POW_P0]*data[_in];
+data[0in_@inst]=accum0;
+accum0 = 0 + coeff[0a1_@inst + yreg]*data[0biquad_out_lo_zm1_@inst];
+accum0 = accum0_shiftright23 + coeff[0a1_@inst + yreg]*data[0out_zm1_@inst];
+accum0 = accum0 + coeff[0b0_@inst + yreg]*data[0in_@inst];
+accum0 = accum0 + coeff[0b1_@inst + yreg]*data[0in_zm1_@inst]; 
+nop
+data[0out_@inst] = accum0;
+data[0biquad_out_lo_zm0_@inst] = accum0_shiftleft23;
+accum0 = 0 + coeff[three]*data[offsetb_@inst]
+data[threeb_@inst] = accum0
+yreg = data[threeb_@inst]
+accum0 = 0 + coeff[2_POW_P0]*data[_in];
+data[1in_@inst]=accum0;
+accum0 = 0 + coeff[0a1_@inst + yreg]*data[1biquad_out_lo_zm1_@inst];
+accum0 = accum0_shiftright23 + coeff[0a1_@inst + yreg]*data[1out_zm1_@inst];
+accum0 = accum0 + coeff[0b0_@inst + yreg]*data[1in_@inst];
+accum0 = accum0 + coeff[0b1_@inst + yreg]*data[1in_zm1_@inst]; 
+nop
+data[1out_@inst] = accum0;
+data[1biquad_out_lo_zm0_@inst] = accum0_shiftleft23;
+accum0 = 0 + coeff[2_POW_P0]*data[crossfadedirection_zm1_@inst];
+accum0 = accum0 - coeff[2_POW_P0]*data[valuea_zm1_@inst];
+data[dif_@inst] = accum0;
+accum0 = 0 + coeff[2_POW_P0]*data[valuea_zm1_@inst];
+accum0 = accum0 + coeff[step]*data[dif_@inst];
+data[valuea_@inst] = accum0;
+accum0 = 0 + coeff[2_POW_P0]*data[one];
+accum0 = accum0 - coeff[2_POW_P0]*data[valuea_@inst];
+data[valueb_@inst] = accum0;
+yreg = data[valuea_@inst];
+accum0 = 0 + coeff[yreg]*data[0out_@inst];
+yreg = data[valueb_@inst];
+accum0 = accum0 + coeff[yreg]*data[1out_@inst];
+data[_out] = accum0;
+accum0 = 0 + coeff[2_POW_P0]*data[crossfadedirection_zm1_@inst];
+accum0 = accum0 - coeff[2_POW_P0]*data[valuechanged_@inst];
+nop;
+data[crossfadedirection_@inst]=accum0_abs;

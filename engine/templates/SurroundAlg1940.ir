@@ -1,0 +1,6 @@
+START_CELL 
+#define_spi_coeff 0_@inst @auto_coeff
+#define_data _in auto
+#define_data _out auto
+accum0 = 0 + coeff[0_@inst]*data[_in]
+data[_out] = accum0;

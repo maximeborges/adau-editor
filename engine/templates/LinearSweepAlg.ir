@@ -1,0 +1,108 @@
+START_CELL 
+#define_data _out auto
+#define_spi_coeff start_freq_@inst @auto_coeff
+#define_spi_coeff stop_freq_@inst @auto_coeff
+#define_spi_coeff numcycles_per_step_@inst @auto_coeff
+#define_spi_coeff freq_increment_@inst @auto_coeff
+#define_spi_coeff mask_@inst @auto_coeff
+#define_spi_coeff numsteps_@inst @auto_coeff
+#define_data reached_one_cycle_@inst auto
+#define_data counter_cycles_zm1_@inst auto
+#define_data counter_cycles_@inst auto
+#define_data current_freq_zm1_@inst auto
+#define_data current_freq_@inst auto
+#define_data index_HI_zm1_@inst auto
+#define_data index_HI_@inst auto
+#define_data index_LO_zm1_@inst auto
+#define_data index_LO_@inst auto
+#define_data stepcount_zm1_@inst auto
+#define_data stepcount_@inst auto
+#define_data delta auto
+#define_data temp auto
+#define_data start_zm1_@inst auto
+#define_data start_@inst auto
+#define_data onflag_zm1_@inst auto
+#define_data onflag_@inst auto
+#define_data endsweep_@inst auto
+#define_spi_coeff ison_@inst @auto_coeff
+accum0 = 0 + coeff[ison_@inst]*data[one];
+data[start_@inst] = accum0;
+accum0 = accum0 - coeff[2_POW_P0]*data[start_zm1_@inst], ucr;
+data[temp] = accum0;
+accum0 = 0 + coeff[2_POW_P0]*data[onflag_zm1_@inst];
+accum0 = 0 + coeff[2_POW_P0]*data[one], skip, acc0_lte_0;
+data[onflag_@inst] = accum0;
+accum0 = 0 + coeff[2_POW_P0]*data[onflag_@inst], ucr;
+accum0 = 0 + coeff[2_POW_P0]*data[current_freq_zm1_@inst];
+accum0 = 0 + coeff[start_freq_@inst]*data[one], skip, acc0_gt_0;
+data[current_freq_@inst] = accum0;
+accum0 = 0 + coeff[2_POW_P0]*data[zero];
+data[counter_cycles_@inst] = accum0, skip, acc0_gt_0;
+nop
+data[stepcount_@inst] = accum0, skip, acc0_gt_0;
+accum0 = 0 + coeff[2_POW_P0]*data[temp], ucr;
+accum0 = 0 + coeff[start_freq_@inst]*data[one], skip, acc0_eq_0;
+data[current_freq_@inst] = accum0, skip, acc0_eq_0;
+accum0 = 0 + coeff[2_POW_M23]*data[index_LO_zm1_@inst];
+accum0 = accum0 + coeff[2_POW_P0]*data[index_HI_zm1_@inst];
+accum0 = accum0 + coeff[2_POW_M16]*data[current_freq_@inst];
+data[temp] = accum0;
+xreg = coeff[mask_@inst];
+nop
+data[index_HI_@inst] = accum0_and_xreg; 
+data[index_LO_@inst] = accum0_shiftleft23;
+accum0 = 0 + coeff[2_POW_P0]*data[temp]
+accum0 = accum0 - coeff[mask_@inst]*data[one], ucr;
+accum0 = 0 + coeff[2_POW_P0]*data[zero];
+accum0 = 0 + coeff[2_POW_P0]*data[one], skip, acc0_lte_0;
+data[reached_one_cycle_@inst] = accum0;
+accum0 = 0 + coeff[2_POW_P0]*data[reached_one_cycle_@inst], ucr;
+accum0 = 0 + coeff[2_POW_P0]*data[counter_cycles_zm1_@inst];
+accum0 = accum0 + coeff[2_POW_P0]*data[2m23], skip, acc0_eq_0;
+data[counter_cycles_@inst] = accum0;
+accum1 = 0 + coeff[2_POW_P0]*data[counter_cycles_@inst];
+accum0 = 0 + coeff[numcycles_per_step_@inst]*data[one], ucr;
+accum0 = 0 + coeff[2_POW_P0]*data[current_freq_@inst]
+accum0 = accum0 + coeff[freq_increment_@inst]*data[one], skip, acc0_gt_acc1
+data[current_freq_@inst] = accum0;
+accum0 = 0 + coeff[2_POW_P0]*data[stepcount_zm1_@inst]
+accum0 = accum0 + coeff[2_POW_P0]*data[2m23], skip, acc0_gt_acc1
+data[stepcount_@inst] = accum0
+accum0 = 0 + coeff[2_POW_P0]*data[zero];
+data[counter_cycles_@inst] = accum0, skip, acc0_gt_acc1;
+accum0 = 0 + coeff[numsteps_@inst]*data[one]
+accum0 = accum0 - coeff[2_POW_P0]*data[stepcount_@inst], ucr
+accum0 = 0 + coeff[2_POW_P0]*data[one]
+accum0 = 0 + coeff[2_POW_P0]*data[zero], skip, acc0_eq_0;
+data[endsweep_@inst] = accum0;
+accum0 = 0 + coeff[2_POW_P0]*data[zero];
+accum0 = 0 + coeff[2_POW_P0]*data[stepcount_@inst], skip, acc0_eq_0
+data[stepcount_@inst] = accum0;
+accum0 = 0 + coeff[2_POW_P0]*data[endsweep_@inst], ucr
+accum0 = 0 + coeff[2_POW_P0]*data[zero], skip, acc0_eq_0;
+data[onflag_@inst] = accum0, skip, acc0_eq_0;
+accum0 = 0 + coeff[start_freq_@inst]*data[one]
+accum0 = accum0 - coeff[stop_freq_@inst]*data[one], ucr
+nop
+accum0 = accum0_abs + coeff[2_POW_P0]*data[zero], ucr
+accum0 = 0 + coeff[2_POW_P0]*data[one]
+data[onflag_@inst] = accum0, skip, acc0_gt_0;
+nop
+accum0 = 0 + coeff[2_POW_P0]*data[onflag_@inst], ucr
+accum0 = 0 + coeff[2_POW_P0]*data[zero];
+nop
+data[index_HI_@inst] = accum0, skip, acc0_gt_0;
+data[index_LO_@inst] = accum0, skip, acc0_gt_0;
+yreg = data[index_HI_@inst];
+nop;
+xreg = coeff[sin_1 + yreg];
+accum0 = 0 + coeff[2_POW_P0]*data[xreg];
+xreg = coeff[sin_0 + yreg];
+accum0 = accum0 - coeff[2_POW_P0]*data[xreg];
+data[delta] = accum0;
+yreg = data[index_LO_@inst];
+accum0 = 0 + coeff[yreg]*data[delta];
+accum0 = accum0 + coeff[2_POW_P0]*data[xreg];
+data[temp] = accum0;
+accum0 = 0 + coeff[ison_@inst]*data[temp];
+data[_out] = accum0;

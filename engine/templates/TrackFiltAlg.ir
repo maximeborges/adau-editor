@@ -1,0 +1,164 @@
+START_CELL 
+#define_spi_coeff slope_1_@inst @auto_coeff
+#define_spi_coeff inter_1_@inst @auto_coeff
+#define_spi_coeff slope_2_@inst @auto_coeff
+#define_spi_coeff inter_2_@inst @auto_coeff
+#define_spi_coeff slope_3_@inst @auto_coeff
+#define_spi_coeff inter_3_@inst @auto_coeff
+#define_spi_coeff slope_4_@inst @auto_coeff
+#define_spi_coeff inter_4_@inst @auto_coeff
+#define_spi_coeff comp1_@inst @auto_coeff
+#define_spi_coeff comp2_@inst @auto_coeff
+#define_spi_coeff comp3_@inst @auto_coeff
+#define_spi_coeff mask_@inst @auto_coeff
+#define_spi_coeff gainLin_@inst @auto_coeff
+#define_spi_coeff A_@inst @auto_coeff
+#define_spi_coeff Ainv_@inst @auto_coeff
+#define_spi_coeff Qtwo_@inst @auto_coeff
+#set_shiftreg_len 2
+#define_data biquad_in_zm2_@inst auto
+#define_data biquad_in_zm1_@inst auto
+#define_data _in auto
+#end_set_shiftreg
+#define_data _in auto
+#set_shiftreg_len 2
+#define_data biquad_out_zm2_@inst auto
+#define_data biquad_out_zm1_@inst auto
+#define_data _out auto
+#end_set_shiftreg
+#define_data Sinval_@inst auto
+#define_data Cosval_@inst auto
+#define_data delta_@inst auto
+#define_data deltacos_@inst auto
+#define_data index_HI_@inst auto
+#define_data index_LO_@inst auto
+#define_data alpha_@inst auto
+#define_data a0_@inst auto
+#define_data a1_@inst auto
+#define_data a2_@inst auto
+#define_data b0_@inst auto
+#define_data b1_@inst auto
+#define_data b2_@inst auto
+#define_data temp auto
+#define_data temp2 auto
+#define_data temp3 auto
+#define_data temp4 auto
+#define_data absa_@inst auto
+#define_data temp5_@inst auto
+#define_data flag_@inst auto
+accum0 = 0 + coeff[2_POW_M16]*data[_in];
+nop;
+xreg = coeff[mask_@inst];
+data[index_HI_@inst] = accum0_and_xreg;
+data[index_LO_@inst] = accum0_shiftleft23;
+yreg = data[index_HI_@inst];
+nop;
+xreg = coeff[sin_1 + yreg];
+accum0 = 0 + coeff[2_POW_P0]*data[xreg];
+xreg = coeff[sin_0 + yreg];
+accum0 = accum0 - coeff[2_POW_P0]*data[xreg];
+data[delta_@inst] = accum0;
+yreg = data[index_LO_@inst];
+accum0 = 0 + coeff[yreg]*data[delta_@inst];
+accum0 = accum0 + coeff[2_POW_P0]*data[xreg];
+data[Sinval_@inst] = accum0;
+yreg = data[index_HI_@inst];
+nop;
+xreg = coeff[sin_65 + yreg];
+accum0 = 0 + coeff[2_POW_P0]*data[xreg];
+xreg = coeff[sin_64 + yreg];
+accum0 = accum0 - coeff[2_POW_P0]*data[xreg];
+data[deltacos_@inst] = accum0;
+yreg = data[index_LO_@inst];
+accum0 = 0 + coeff[yreg]*data[deltacos_@inst];
+accum0 = accum0 + coeff[2_POW_P0]*data[xreg];
+data[Cosval_@inst] = accum0;
+accum0 = 0 + coeff[Qtwo_@inst]*data[Sinval_@inst];
+data[alpha_@inst] = accum0;
+accum0 = 0 + coeff[Ainv_@inst]*data[alpha_@inst];
+accum0 = accum0 + coeff[2_POW_P0]*data[one];
+data[a0_@inst] = accum0;
+accum0 = 0 - coeff[2_POW_P1]*data[Cosval_@inst];
+data[a1_@inst] = accum0;
+accum0  = 0 + coeff[gainLin_@inst]*data[a1_@inst];
+data[b1_@inst] = accum0;
+accum0 = 0 - coeff[Ainv_@inst]*data[alpha_@inst];
+accum0 = accum0 + coeff[2_POW_P0]*data[one];
+data[a2_@inst] = accum0;
+accum0 = 0 + coeff[A_@inst]*data[alpha_@inst];
+accum0 = accum0 + coeff[2_POW_P0]*data[one];
+data[temp] = accum0;
+accum0 = 0 + coeff[gainLin_@inst]*data[temp];
+data[b0_@inst] = accum0;
+accum0 = 0 - coeff[A_@inst]*data[alpha_@inst];
+accum0 = accum0 + coeff[2_POW_P0]*data[one];
+data[temp2] = accum0;
+accum0 = 0 + coeff[gainLin_@inst]*data[temp2];
+data[b2_@inst] = accum0;
+yreg = data[a1_@inst];
+accum0 = 0 - coeff[yreg]*data[biquad_out_zm1_@inst];
+yreg = data[a2_@inst];
+accum0 = accum0 - coeff[yreg]*data[biquad_out_zm2_@inst];
+yreg = data[b0_@inst];
+accum0 = accum0 + coeff[yreg]*data[_in];
+yreg = data[b1_@inst];
+accum0 = accum0 + coeff[yreg]*data[biquad_in_zm1_@inst];
+yreg = data[b2_@inst];
+accum0 = accum0 + coeff[yreg]*data[biquad_in_zm2_@inst];
+nop
+data[temp4] = accum0;
+accum0 = 0 + coeff[2_POW_P0]*data[a0_@inst], ucr;
+accum1 = 0 - coeff[2_POW_P0]*data[one];
+accum1 = 0 + coeff[2_POW_P0]*data[one], skip, acc0_lte_0;
+data[flag_@inst] = accum1;
+accum0 = accum0_abs + coeff[2_POW_P0]*data[zero];
+accum1 = 0 + coeff[comp1_@inst]*data[one],ucr;
+data[absa_@inst] = accum0;
+nop
+accum0 = 0 + coeff[slope_1_@inst]*data[absa_@inst];
+accum0 = accum0 + coeff[inter_1_@inst]*data[one];
+data[temp5_@inst] = accum0;
+accum0 = 0 + coeff[slope_2_@inst]*data[absa_@inst];
+accum0 = accum0 + coeff[inter_2_@inst]*data[one];
+data[temp5_@inst] = accum0, skip, acc0_gt_acc1;
+accum1 = 0 + coeff[comp2_@inst]*data[one];
+accum0 = 0 + coeff[2_POW_P0]*data[absa_@inst], ucr;
+accum0 = 0 + coeff[slope_3_@inst]*data[absa_@inst];
+accum0 = accum0 + coeff[inter_3_@inst]*data[one];
+data[temp5_@inst] = accum0, skip, acc0_gt_acc1;
+accum1 = 0 + coeff[comp3_@inst]*data[one];
+accum0 = 0 + coeff[2_POW_P0]*data[absa_@inst], ucr;
+accum0 = 0 + coeff[slope_4_@inst]*data[absa_@inst];
+accum0 = accum0 + coeff[inter_4_@inst]*data[one];
+data[temp5_@inst] = accum0, skip, acc0_gt_acc1;
+nop
+yreg = data[temp5_@inst];
+accum0 = 0 - coeff[yreg]*data[absa_@inst];
+accum0 = accum0 + coeff[2_POW_P1]*data[one];
+data[temp5_@inst] = accum0;
+accum0 = 0 + coeff[yreg]*data[temp5_@inst];
+data[temp5_@inst] = accum0;
+yreg = data[temp5_@inst];
+accum0 = 0 - coeff[yreg]*data[absa_@inst];
+accum0 = accum0 + coeff[2_POW_P1]*data[one];
+data[temp5_@inst] = accum0;
+accum0 = 0 + coeff[yreg]*data[temp5_@inst];
+data[temp5_@inst] = accum0;
+yreg = data[temp5_@inst];
+accum0 = 0 - coeff[yreg]*data[absa_@inst];
+accum0 = accum0 + coeff[2_POW_P1]*data[one];
+data[temp5_@inst] = accum0;
+accum0 = 0 + coeff[yreg]*data[temp5_@inst];
+data[temp5_@inst] = accum0;
+yreg = data[temp5_@inst];
+accum0 = 0 - coeff[yreg]*data[absa_@inst];
+accum0 = accum0 + coeff[2_POW_P1]*data[one];
+data[temp5_@inst] = accum0;
+accum0 = 0 + coeff[yreg]*data[temp5_@inst];
+data[temp5_@inst] = accum0;
+yreg = data[temp5_@inst];
+accum0 = 0 + coeff[yreg]*data[temp4];
+data[temp5_@inst]= accum0;
+yreg = data[temp5_@inst];
+accum0 = 0 + coeff[yreg]*data[flag_@inst];
+data[_out]= accum0;

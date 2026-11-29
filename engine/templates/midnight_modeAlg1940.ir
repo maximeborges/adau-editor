@@ -1,0 +1,356 @@
+START_CELL 
+#define_spi_slew_coeff -1vol_in_@inst @auto_coeff_slew
+#define_spi_slew_coeff -1outvol_@inst @auto_coeff_slew
+#define_spi_slew_coeff -1mm_enable_@inst @auto_coeff_slew
+#define_spi_coeff iir_coeff_b0_HPF_@inst @auto_coeff
+#define_spi_coeff iir_coeff_b1_HPF_@inst @auto_coeff
+#define_spi_coeff iir_coeff_b2_HPF_@inst @auto_coeff
+#define_spi_coeff iir_coeff_a1_HPF_@inst @auto_coeff
+#define_spi_coeff iir_coeff_a2_HPF_@inst @auto_coeff
+#define_spi_coeff iir_coeff_b0_LPF_@inst @auto_coeff
+#define_spi_coeff iir_coeff_b1_LPF_@inst @auto_coeff
+#define_spi_coeff iir_coeff_b2_LPF_@inst @auto_coeff
+#define_spi_coeff iir_coeff_a1_LPF_@inst @auto_coeff
+#define_spi_coeff iir_coeff_a2_LPF_@inst @auto_coeff
+#define_spi_coeff compbase_HIcomp_@inst @auto_coeff
+#define_spi_coeff compbase_p1_HIcomp_@inst @auto_coeff
+#increment_autocoeff 31
+#define_spi_coeff RMS_TCONST_HIcomp_@inst @auto_coeff
+#define_spi_coeff hold_HIcomp_@inst @auto_coeff
+#define_spi_coeff decay_HIcomp_@inst @auto_coeff
+#define_spi_coeff compbase_LOcomp_@inst @auto_coeff
+#define_spi_coeff compbase_p1_LOcomp_@inst @auto_coeff
+#increment_autocoeff 31
+#define_spi_coeff RMS_TCONST_LOcomp_@inst @auto_coeff
+#define_spi_coeff hold_LOcomp_@inst @auto_coeff
+#define_spi_coeff decay_LOcomp_@inst @auto_coeff
+#auto_set 0
+#define_data _in auto
+#define_data _in auto
+#set_shiftreg_len 2
+#define_data biquad_in_zm2_HPF1_LEFT_@inst auto
+#define_data biquad_in_zm1_HPF1_LEFT_@inst auto
+#define_data LEFT_invol_out_@inst auto
+#end_set_shiftreg
+#set_shiftreg_len 2
+#define_data biquad_out_zm2_HPF1_LEFT_@inst auto
+#define_data biquad_out_zm1_HPF1_LEFT_@inst auto
+#define_data biquad_out_HPF1_LEFT_@inst auto
+#end_set_shiftreg
+#define_data iir_data_zm2_lo_HPF1_LEFT_@inst auto
+#define_data iir_data_zm1_lo_HPF1_LEFT_@inst auto
+#define_data iir_data_zm0_lo_HPF1_LEFT_@inst auto
+#set_shiftreg_len 2
+#define_data biquad_out_zm2_HPF2_LEFT_@inst auto
+#define_data biquad_out_zm1_HPF2_LEFT_@inst auto
+#define_data biquad_out_HPF2_LEFT_@inst auto
+#end_set_shiftreg
+#define_data iir_data_zm2_lo_HPF2_LEFT_@inst auto
+#define_data iir_data_zm1_lo_HPF2_LEFT_@inst auto
+#define_data iir_data_zm0_lo_HPF2_LEFT_@inst auto
+#set_shiftreg_len 2
+#define_data biquad_out_zm2_LPF1_LEFT_@inst auto
+#define_data biquad_out_zm1_LPF1_LEFT_@inst auto
+#define_data biquad_out_LPF1_LEFT_@inst auto
+#end_set_shiftreg
+#define_data iir_data_zm2_lo_LPF1_LEFT_@inst auto
+#define_data iir_data_zm1_lo_LPF1_LEFT_@inst auto
+#define_data iir_data_zm0_lo_LPF1_LEFT_@inst auto
+#set_shiftreg_len 2
+#define_data biquad_out_zm2_LPF2_LEFT_@inst auto
+#define_data biquad_out_zm1_LPF2_LEFT_@inst auto
+#define_data biquad_out_LPF2_LEFT_@inst auto
+#end_set_shiftreg
+#define_data iir_data_zm2_lo_LPF2_LEFT_@inst auto
+#define_data iir_data_zm1_lo_LPF2_LEFT_@inst auto
+#define_data iir_data_zm0_lo_LPF2_LEFT_@inst auto
+#set_shiftreg_len 2
+#define_data biquad_in_zm2_HPF1_RIGHT_@inst auto
+#define_data biquad_in_zm1_HPF1_RIGHT_@inst auto
+#define_data RIGHT_invol_out_@inst auto
+#end_set_shiftreg
+#set_shiftreg_len 2
+#define_data biquad_out_zm2_HPF1_RIGHT_@inst auto
+#define_data biquad_out_zm1_HPF1_RIGHT_@inst auto
+#define_data biquad_out_HPF1_RIGHT_@inst auto
+#end_set_shiftreg
+#define_data iir_data_zm2_lo_HPF1_RIGHT_@inst auto
+#define_data iir_data_zm1_lo_HPF1_RIGHT_@inst auto
+#define_data iir_data_zm0_lo_HPF1_RIGHT_@inst auto
+#set_shiftreg_len 2
+#define_data biquad_out_zm2_HPF2_RIGHT_@inst auto
+#define_data biquad_out_zm1_HPF2_RIGHT_@inst auto
+#define_data biquad_out_HPF2_RIGHT_@inst auto
+#end_set_shiftreg
+#define_data iir_data_zm2_lo_HPF2_RIGHT_@inst auto
+#define_data iir_data_zm1_lo_HPF2_RIGHT_@inst auto
+#define_data iir_data_zm0_lo_HPF2_RIGHT_@inst auto
+#set_shiftreg_len 2
+#define_data biquad_out_zm2_LPF1_RIGHT_@inst auto
+#define_data biquad_out_zm1_LPF1_RIGHT_@inst auto
+#define_data biquad_out_LPF1_RIGHT_@inst auto
+#end_set_shiftreg
+#define_data iir_data_zm2_lo_LPF1_RIGHT_@inst auto
+#define_data iir_data_zm1_lo_LPF1_RIGHT_@inst auto
+#define_data iir_data_zm0_lo_LPF1_RIGHT_@inst auto
+#set_shiftreg_len 2
+#define_data biquad_out_zm2_LPF2_RIGHT_@inst auto
+#define_data biquad_out_zm1_LPF2_RIGHT_@inst auto
+#define_data biquad_out_LPF2_RIGHT_@inst auto
+#end_set_shiftreg
+#define_data iir_data_zm2_lo_LPF2_RIGHT_@inst auto
+#define_data iir_data_zm1_lo_LPF2_RIGHT_@inst auto
+#define_data iir_data_zm0_lo_LPF2_RIGHT_@inst auto
+#define_data HIcomp_LEFT_out auto
+#define_data HIcomp_RIGHT_out auto
+#define_data rmshi_zm1_HIcomp_@inst auto
+#define_data rmshi_HIcomp_@inst auto
+#define_data rmslo_zm1_HIcomp_@inst auto
+#define_data rmslo_HIcomp_@inst auto
+#define_data held_db_zm1_HIcomp_@inst auto
+#define_data held_db_HIcomp_@inst auto
+#define_data hold_count_zm1_HIcomp_@inst auto
+#define_data hold_count_HIcomp_@inst auto
+#define_data channel_sum auto
+#define_data delta auto
+#define_data temp auto
+#define_data gain auto
+#define_data x_sq_hi auto
+#define_data x_sq_lo auto
+#define_data dbout auto
+#define_data db_int auto
+#define_data db_fract auto
+#define_data LOcomp_LEFT_out auto
+#define_data LOcomp_RIGHT_out auto
+#define_data rmshi_zm1_LOcomp_@inst auto
+#define_data rmshi_LOcomp_@inst auto
+#define_data rmslo_zm1_LOcomp_@inst auto
+#define_data rmslo_LOcomp_@inst auto
+#define_data held_db_zm1_LOcomp_@inst auto
+#define_data held_db_LOcomp_@inst auto
+#define_data hold_count_zm1_LOcomp_@inst auto
+#define_data hold_count_LOcomp_@inst auto
+#define_data leftmix_out auto
+#define_data rightmix_out auto
+#define_data outvol_left_out auto
+#define_data outvol_right_out auto
+#define_data one_minus_mm_enable auto
+#define_data _out auto
+#define_data _out auto
+#auto_report
+accum0 = 0 + coeff[-1vol_in_@inst]*data[_in], update_slew
+data[LEFT_invol_out_@inst] = accum0;
+nop;
+accum0 = 0 + coeff[-1vol_in_@inst]*data[_in], update_slew
+data[RIGHT_invol_out_@inst] = accum0;
+nop;
+accum0 = 0 + coeff[iir_coeff_a1_HPF_@inst]*data[iir_data_zm1_lo_HPF1_LEFT_@inst];
+accum0 = accum0 + coeff[iir_coeff_a2_HPF_@inst]*data[iir_data_zm2_lo_HPF1_LEFT_@inst];
+accum0 = accum0_shiftright23 + coeff[iir_coeff_a1_HPF_@inst]*data[biquad_out_zm1_HPF1_LEFT_@inst];
+accum0 = accum0 + coeff[iir_coeff_a2_HPF_@inst]*data[biquad_out_zm2_HPF1_LEFT_@inst];
+accum0 = accum0 + coeff[iir_coeff_b0_HPF_@inst]*data[LEFT_invol_out_@inst];
+accum0 = accum0 + coeff[iir_coeff_b1_HPF_@inst]*data[biquad_in_zm1_HPF1_LEFT_@inst];
+accum0 = accum0 + coeff[iir_coeff_b2_HPF_@inst]*data[biquad_in_zm2_HPF1_LEFT_@inst];
+nop;
+data[biquad_out_HPF1_LEFT_@inst] = accum0;
+data[iir_data_zm0_lo_HPF1_LEFT_@inst] = accum0_shiftleft23;
+accum0 = 0 + coeff[iir_coeff_a1_HPF_@inst]*data[iir_data_zm1_lo_HPF2_LEFT_@inst];
+accum0 = accum0 + coeff[iir_coeff_a2_HPF_@inst]*data[iir_data_zm2_lo_HPF2_LEFT_@inst];
+accum0 = accum0_shiftright23 + coeff[iir_coeff_a1_HPF_@inst]*data[biquad_out_zm1_HPF2_LEFT_@inst];
+accum0 = accum0 + coeff[iir_coeff_a2_HPF_@inst]*data[biquad_out_zm2_HPF2_LEFT_@inst];
+accum0 = accum0 + coeff[iir_coeff_b0_HPF_@inst]*data[biquad_out_HPF1_LEFT_@inst];
+accum0 = accum0 + coeff[iir_coeff_b1_HPF_@inst]*data[biquad_out_zm1_HPF1_LEFT_@inst];
+accum0 = accum0 + coeff[iir_coeff_b2_HPF_@inst]*data[biquad_out_zm2_HPF1_LEFT_@inst];
+nop;
+data[biquad_out_HPF2_LEFT_@inst] = accum0;
+data[iir_data_zm0_lo_HPF2_LEFT_@inst] = accum0_shiftleft23;
+accum0 = 0 + coeff[iir_coeff_a1_LPF_@inst]*data[iir_data_zm1_lo_LPF1_LEFT_@inst];
+accum0 = accum0 + coeff[iir_coeff_a2_LPF_@inst]*data[iir_data_zm2_lo_LPF1_LEFT_@inst];
+accum0 = accum0_shiftright23 + coeff[iir_coeff_a1_LPF_@inst]*data[biquad_out_zm1_LPF1_LEFT_@inst];
+accum0 = accum0 + coeff[iir_coeff_a2_LPF_@inst]*data[biquad_out_zm2_LPF1_LEFT_@inst];
+accum0 = accum0 + coeff[iir_coeff_b0_LPF_@inst]*data[LEFT_invol_out_@inst];
+accum0 = accum0 + coeff[iir_coeff_b1_LPF_@inst]*data[biquad_in_zm1_HPF1_LEFT_@inst];
+accum0 = accum0 + coeff[iir_coeff_b2_LPF_@inst]*data[biquad_in_zm2_HPF1_LEFT_@inst];
+nop;
+data[biquad_out_LPF1_LEFT_@inst] = accum0;
+data[iir_data_zm0_lo_LPF1_LEFT_@inst] = accum0_shiftleft23;
+accum0 = 0 + coeff[iir_coeff_a1_LPF_@inst]*data[iir_data_zm1_lo_LPF2_LEFT_@inst];
+accum0 = accum0 + coeff[iir_coeff_a2_LPF_@inst]*data[iir_data_zm2_lo_LPF2_LEFT_@inst];
+accum0 = accum0_shiftright23 + coeff[iir_coeff_a1_LPF_@inst]*data[biquad_out_zm1_LPF2_LEFT_@inst];
+accum0 = accum0 + coeff[iir_coeff_a2_LPF_@inst]*data[biquad_out_zm2_LPF2_LEFT_@inst];
+accum0 = accum0 + coeff[iir_coeff_b0_LPF_@inst]*data[biquad_out_LPF1_LEFT_@inst];
+accum0 = accum0 + coeff[iir_coeff_b1_LPF_@inst]*data[biquad_out_zm1_LPF1_LEFT_@inst];
+accum0 = accum0 + coeff[iir_coeff_b2_LPF_@inst]*data[biquad_out_zm2_LPF1_LEFT_@inst];
+nop;
+data[biquad_out_LPF2_LEFT_@inst] = accum0;
+data[iir_data_zm0_lo_LPF2_LEFT_@inst] = accum0_shiftleft23;
+accum0 = 0 + coeff[iir_coeff_a1_HPF_@inst]*data[iir_data_zm1_lo_HPF1_RIGHT_@inst];
+accum0 = accum0 + coeff[iir_coeff_a2_HPF_@inst]*data[iir_data_zm2_lo_HPF1_RIGHT_@inst];
+accum0 = accum0_shiftright23 + coeff[iir_coeff_a1_HPF_@inst]*data[biquad_out_zm1_HPF1_RIGHT_@inst];
+accum0 = accum0 + coeff[iir_coeff_a2_HPF_@inst]*data[biquad_out_zm2_HPF1_RIGHT_@inst];
+accum0 = accum0 + coeff[iir_coeff_b0_HPF_@inst]*data[RIGHT_invol_out_@inst];
+accum0 = accum0 + coeff[iir_coeff_b1_HPF_@inst]*data[biquad_in_zm1_HPF1_RIGHT_@inst];
+accum0 = accum0 + coeff[iir_coeff_b2_HPF_@inst]*data[biquad_in_zm2_HPF1_RIGHT_@inst];
+nop;
+data[biquad_out_HPF1_RIGHT_@inst] = accum0;
+data[iir_data_zm0_lo_HPF1_RIGHT_@inst] = accum0_shiftright23;
+accum0 = 0 + coeff[iir_coeff_a1_HPF_@inst]*data[iir_data_zm1_lo_HPF2_RIGHT_@inst];
+accum0 = accum0 + coeff[iir_coeff_a2_HPF_@inst]*data[iir_data_zm2_lo_HPF2_RIGHT_@inst];
+accum0 = accum0_shiftright23 + coeff[iir_coeff_a1_HPF_@inst]*data[biquad_out_zm1_HPF2_RIGHT_@inst];
+accum0 = accum0 + coeff[iir_coeff_a2_HPF_@inst]*data[biquad_out_zm2_HPF2_RIGHT_@inst];
+accum0 = accum0 + coeff[iir_coeff_b0_HPF_@inst]*data[biquad_out_HPF1_RIGHT_@inst];
+accum0 = accum0 + coeff[iir_coeff_b1_HPF_@inst]*data[biquad_out_zm1_HPF1_RIGHT_@inst];
+accum0 = accum0 + coeff[iir_coeff_b2_HPF_@inst]*data[biquad_out_zm2_HPF1_RIGHT_@inst];
+nop;
+data[biquad_out_HPF2_RIGHT_@inst] = accum0;
+data[iir_data_zm0_lo_HPF2_RIGHT_@inst] = accum0_shiftright23;
+accum0 = 0 + coeff[iir_coeff_a1_LPF_@inst]*data[iir_data_zm1_lo_LPF1_RIGHT_@inst];
+accum0 = accum0 + coeff[iir_coeff_a2_LPF_@inst]*data[iir_data_zm2_lo_LPF1_RIGHT_@inst];
+accum0 = accum0_shiftright23 + coeff[iir_coeff_a1_LPF_@inst]*data[biquad_out_zm1_LPF1_RIGHT_@inst];
+accum0 = accum0 + coeff[iir_coeff_a2_LPF_@inst]*data[biquad_out_zm2_LPF1_RIGHT_@inst];
+accum0 = accum0 + coeff[iir_coeff_b0_LPF_@inst]*data[RIGHT_invol_out_@inst];
+accum0 = accum0 + coeff[iir_coeff_b1_LPF_@inst]*data[biquad_in_zm1_HPF1_RIGHT_@inst];
+accum0 = accum0 + coeff[iir_coeff_b2_LPF_@inst]*data[biquad_in_zm2_HPF1_RIGHT_@inst];
+nop;
+data[biquad_out_LPF1_RIGHT_@inst] = accum0;
+data[iir_data_zm0_lo_LPF1_RIGHT_@inst] = accum0_shiftright23;
+accum0 = 0 + coeff[iir_coeff_a1_LPF_@inst]*data[iir_data_zm1_lo_LPF2_RIGHT_@inst];
+accum0 = accum0 + coeff[iir_coeff_a2_LPF_@inst]*data[iir_data_zm2_lo_LPF2_RIGHT_@inst];
+accum0 = accum0_shiftright23 + coeff[iir_coeff_a1_LPF_@inst]*data[biquad_out_zm1_LPF2_RIGHT_@inst];
+accum0 = accum0 + coeff[iir_coeff_a2_LPF_@inst]*data[biquad_out_zm2_LPF2_RIGHT_@inst];
+accum0 = accum0 + coeff[iir_coeff_b0_LPF_@inst]*data[biquad_out_LPF1_RIGHT_@inst];
+accum0 = accum0 + coeff[iir_coeff_b1_LPF_@inst]*data[biquad_out_zm1_LPF1_RIGHT_@inst];
+accum0 = accum0 + coeff[iir_coeff_b2_LPF_@inst]*data[biquad_out_zm2_LPF1_RIGHT_@inst];
+nop;
+data[biquad_out_LPF2_RIGHT_@inst] = accum0;
+data[iir_data_zm0_lo_LPF2_RIGHT_@inst] = accum0_shiftright23;
+accum0 = 0 + coeff[2_POW_M1]*data[biquad_out_HPF2_LEFT_@inst];
+accum0 = accum0 + coeff[2_POW_M1]*data[biquad_out_HPF2_RIGHT_@inst];
+data[channel_sum] = accum0;
+yreg = data[channel_sum];
+accum0 = 0 + coeff[yreg]*data[channel_sum];
+nop;
+data[x_sq_hi] = accum0;
+data[x_sq_lo] = accum0_shiftleft23;
+accum0 = 0 + coeff[2_POW_P0]*data[rmslo_zm1_HIcomp_@inst];
+accum0 = accum0 - coeff[RMS_TCONST_HIcomp_@inst]*data[rmslo_zm1_HIcomp_@inst];
+accum0 = accum0 + coeff[RMS_TCONST_HIcomp_@inst]*data[x_sq_lo];
+accum0 = accum0_shiftright23 + coeff[2_POW_P0]*data[rmshi_zm1_HIcomp_@inst];
+accum0 = accum0 - coeff[RMS_TCONST_HIcomp_@inst]*data[rmshi_zm1_HIcomp_@inst];
+dbreg = accum0 + coeff[RMS_TCONST_HIcomp_@inst]*data[x_sq_hi];
+accum0 = accum0 + coeff[RMS_TCONST_HIcomp_@inst]*data[x_sq_hi];
+nop;
+data[rmshi_HIcomp_@inst] = accum0;
+data[rmslo_HIcomp_@inst] = accum0_shiftleft23;
+data[dbout] = db;
+accum0 = 0 + coeff[2_POW_P0]*data[hold_count_zm1_HIcomp_@inst], ucr;
+data[hold_count_HIcomp_@inst] = accum0;
+accum0 = 0 + coeff[2_POW_P0]*data[held_db_zm1_HIcomp_@inst];
+accum0 = accum0 - coeff[decay_HIcomp_@inst]*data[ONE], skip, acc0_gt_0;
+data[held_db_HIcomp_@inst] = accum0;
+accum0 = accum0 - coeff[2_POW_P0]*data[dbout], ucr;
+accum0 = 0 + coeff[2_POW_P0]*data[dbout];
+data[held_db_HIcomp_@inst] = accum0, skip, acc0_gt_0;
+accum0 = 0 + coeff[hold_HIcomp_@inst]*data[ONE];
+data[hold_count_HIcomp_@inst] = accum0, skip, acc0_gt_0;
+nop;
+accum0 = 0 + coeff[2_POW_P0]*data[hold_count_HIcomp_@inst], ucr;
+accum0 = accum0 - coeff[2_POW_P0]*data[2M23];
+data[hold_count_HIcomp_@inst] = accum0, skip, acc0_eq_0;
+accum0 = 0 + coeff[2_POW_M18]*data[held_db_HIcomp_@inst];
+nop;
+data[db_int] = accum0;
+data[db_fract] = accum0_shiftleft23;
+yreg = data[db_int];
+nop;
+xreg = coeff[compbase_p1_HIcomp_@inst + yreg];
+accum0 = 0 + coeff[2_POW_P0]*data[xreg];
+xreg = coeff[compbase_HIcomp_@inst + yreg];
+accum0 = accum0 - coeff[2_POW_P0]*data[xreg];
+data[delta] = accum0;
+yreg = data[db_fract];
+accum0 = 0 + coeff[yreg]*data[delta];
+accum0 = accum0 + coeff[2_POW_P0]*data[xreg];
+data[gain] = accum0;
+yreg = data[gain];
+accum0 = 0 + coeff[yreg]*data[biquad_out_HPF2_LEFT_@inst];
+data[HIcomp_LEFT_out] = accum0;
+accum0 = 0 + coeff[yreg]*data[biquad_out_HPF2_RIGHT_@inst];
+data[HIcomp_RIGHT_out] = accum0;
+accum0 = 0 + coeff[2_POW_M1]*data[biquad_out_LPF2_LEFT_@inst];
+accum0 = accum0 + coeff[2_POW_M1]*data[biquad_out_LPF2_RIGHT_@inst];
+data[channel_sum] = accum0;
+yreg = data[channel_sum];
+accum0 = 0 + coeff[yreg]*data[channel_sum];
+nop;
+data[x_sq_hi] = accum0;
+data[x_sq_lo] = accum0_shiftleft23;
+accum0 = 0 + coeff[2_POW_P0]*data[rmslo_zm1_LOcomp_@inst];
+accum0 = accum0 - coeff[RMS_TCONST_LOcomp_@inst]*data[rmslo_zm1_LOcomp_@inst];
+accum0 = accum0 + coeff[RMS_TCONST_LOcomp_@inst]*data[x_sq_lo];
+accum0 = accum0_shiftright23 + coeff[2_POW_P0]*data[rmshi_zm1_LOcomp_@inst];
+accum0 = accum0 - coeff[RMS_TCONST_LOcomp_@inst]*data[rmshi_zm1_LOcomp_@inst];
+dbreg = accum0 + coeff[RMS_TCONST_LOcomp_@inst]*data[x_sq_hi];
+accum0 = accum0 + coeff[RMS_TCONST_LOcomp_@inst]*data[x_sq_hi];
+nop;
+data[rmshi_LOcomp_@inst] = accum0;
+data[rmslo_LOcomp_@inst] = accum0_shiftleft23;
+data[dbout] = db;
+accum0 = 0 + coeff[2_POW_P0]*data[hold_count_zm1_LOcomp_@inst], ucr;
+data[hold_count_LOcomp_@inst] = accum0;
+accum0 = 0 + coeff[2_POW_P0]*data[held_db_zm1_LOcomp_@inst];
+accum0 = accum0 - coeff[decay_LOcomp_@inst]*data[ONE], skip, acc0_gt_0;
+data[held_db_LOcomp_@inst] = accum0;
+accum0 = accum0 - coeff[2_POW_P0]*data[dbout], ucr;
+accum0 = 0 + coeff[2_POW_P0]*data[dbout];
+data[held_db_LOcomp_@inst] = accum0, skip, acc0_gt_0;
+accum0 = 0 + coeff[hold_LOcomp_@inst]*data[ONE];
+data[hold_count_LOcomp_@inst] = accum0, skip, acc0_gt_0;
+nop;
+accum0 = 0 + coeff[2_POW_P0]*data[hold_count_LOcomp_@inst], ucr;
+accum0 = accum0 - coeff[2_POW_P0]*data[2M23];
+data[hold_count_LOcomp_@inst] = accum0, skip, acc0_eq_0;
+accum0 = 0 + coeff[2_POW_M18]*data[held_db_LOcomp_@inst];
+nop;
+data[db_int] = accum0;
+data[db_fract] = accum0_shiftleft23;
+yreg = data[db_int];
+nop;
+xreg = coeff[compbase_p1_LOcomp_@inst + yreg];
+accum0 = 0 + coeff[2_POW_P0]*data[xreg];
+xreg = coeff[compbase_LOcomp_@inst + yreg];
+accum0 = accum0 - coeff[2_POW_P0]*data[xreg];
+data[delta] = accum0;
+yreg = data[db_fract];
+accum0 = 0 + coeff[yreg]*data[delta];
+accum0 = accum0 + coeff[2_POW_P0]*data[xreg];
+data[gain] = accum0;
+yreg = data[gain];
+accum0 = 0 + coeff[yreg]*data[biquad_out_LPF2_LEFT_@inst];
+data[LOcomp_LEFT_out] = accum0;
+accum0 = 0 + coeff[yreg]*data[biquad_out_LPF2_RIGHT_@inst];
+data[LOcomp_RIGHT_out] = accum0;
+accum0 = 0 + coeff[2_POW_P0]*data[HIcomp_LEFT_out];
+accum0 = accum0 + coeff[2_POW_P0]*data[LOcomp_LEFT_out];
+nop
+data[leftmix_out] = accum0;
+accum0 = 0 + coeff[2_POW_P0]*data[HIcomp_RIGHT_out];
+accum0 = accum0 + coeff[2_POW_P0]*data[LOcomp_RIGHT_out];
+nop
+data[rightmix_out] = accum0;
+accum0 = 0 + coeff[-1outvol_@inst]*data[leftmix_out], update_slew
+data[outvol_left_out] = accum0;
+nop;
+accum0 = 0 + coeff[-1outvol_@inst]*data[rightmix_out], update_slew
+data[outvol_right_out] = accum0;
+nop;
+accum0 = 0 + coeff[2_POW_P0]*data[ONE];
+accum0 = accum0 - coeff[-1mm_enable_@inst]*data[ONE];
+data[one_minus_mm_enable] = accum0;
+yreg = data[one_minus_mm_enable]; 
+accum0 = 0 + coeff[-1mm_enable_@inst]*data[outvol_left_out];
+accum0 = accum0 + coeff[yreg]*data[LEFT_invol_out_@inst];
+data[_out] = accum0;
+accum0 = 0 + coeff[-1mm_enable_@inst]*data[outvol_right_out], update_slew;
+accum0 = accum0 + coeff[yreg]*data[RIGHT_invol_out_@inst];
+data[_out] = accum0;

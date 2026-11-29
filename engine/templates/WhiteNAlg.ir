@@ -1,0 +1,53 @@
+START_CELL 
+#define_spi_coeff seed_@inst @auto_coeff
+#define_spi_coeff gate_@inst @auto_coeff
+/** formula is: freq = SQRT(2.0 - 2.0*cos(2*pi*freq/fs)) **/
+/** WE USE THIS COEFF IN 2 PLACES TO MAKE SIN AND COS OUTPUTS EQUAL **/ 
+
+#set_shiftreg_len 1
+#define_data gate_in_zm1_@inst auto
+#define_data gate_in_@inst auto 
+#end_set_shiftreg
+#set_shiftreg_len 1
+#define_data integr1_zm1_@inst auto
+#define_data integr1_zm0_@inst auto
+#end_set_shiftreg
+
+#set_shiftreg_len 1
+#define_data integr2_zm1_@inst auto
+#define_data integr2_zm0_@inst auto
+#end_set_shiftreg
+
+#define_data _out auto
+#define_data temp auto
+
+accum0 = 0 + coeff[gate_@inst]*data[one]
+data[gate_in_@inst] = accum0; 
+yreg = data[gate_in_@inst];
+nop
+/** start with 1st integrator **/
+accum0 = 0 + coeff[seed_@inst]*data[integr1_zm1_@inst]; 
+data[temp] = accum0;
+nop
+accum0 = 0 + coeff[yreg]*data[temp];
+
+nop
+accum0 = accum0 + coeff[yreg]*data[integr2_zm1_@inst];
+data[integr2_zm0_@inst] = accum0;
+accum0 = 0 + coeff[yreg]*data[integr1_zm1_@inst];
+accum0 = accum0 - coeff[seed_@inst]*data[integr2_zm0_@inst];
+accum0 = accum0 + coeff[yreg]*data[gate_in_@inst];
+accum0 = accum0 - coeff[yreg]*data[gate_in_zm1_@inst];
+nop
+data[integr1_zm0_@inst] = accum0;
+
+/** adjust DC content of output by subtracting 1/2 **/
+data[temp] = accum0_shiftleft23;
+
+nop
+accum0 = 0 + coeff[yreg]*data[temp]
+accum0 = accum0 - coeff[2_POW_M1]*data[one]
+nop
+data[temp] = accum0;
+accum0 = 0 + coeff[gate_@inst]*data[temp];
+data[_out] = accum0;

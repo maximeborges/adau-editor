@@ -1,0 +1,44 @@
+START_CELL 
+#define_spi_coeff buffersize_@inst @auto_coeff
+#define_spi_coeff maxdel_@inst @auto_coeff
+#define_spi_coeff lfo_@inst @auto_coeff
+#define_spi_coeff wdmix_@inst @auto_coeff
+#define_spi_coeff mask_@inst @auto_coeff
+#define_spi_coeff fs_@inst @auto_coeff
+#set_shiftreg_len 1
+#define_data index_zm1_HI_@inst auto
+#define_data index_HI_@inst auto
+#end_set_shiftreg
+#define_data index_zm1_LO_@inst auto
+#define_data index_LO_@inst auto
+#define_data delta auto
+#define_data sinval_@inst auto
+#define_data numdel_@inst auto
+#define_data temp_@inst auto
+#define_data temp2_@inst auto
+#define_data temp3_@inst auto
+accum0 = 0 + coeff[2_POW_M23]*data[index_zm1_LO_@inst];
+accum0 = accum0 + coeff[2_POW_P0]*data[index_zm1_HI_@inst];
+xreg = coeff[lfo_@inst];
+accum0 = accum0 + coeff[2_POW_M16]*data[xreg];
+nop
+xreg = coeff[mask_@inst];
+data[index_HI_@inst] = accum0_and_xreg;
+data[index_LO_@inst] = accum0_shiftleft23;
+yreg = data[index_HI_@inst];
+nop
+xreg = coeff[sin_1 + yreg];
+accum0 = 0 + coeff[2_POW_P0]*data[xreg];
+xreg = coeff[sin_0 + yreg];
+accum0 = accum0 - coeff[2_POW_P0]*data[xreg];
+data[delta] = accum0;
+yreg = data[index_LO_@inst];
+accum0 = 0 + coeff[yreg]*data[delta];
+accum0 = accum0 + coeff[2_POW_P0]*data[xreg];
+data[sinval_@inst] = accum0;
+accum0 = 0 + coeff[maxdel_@inst]*data[sinval_@inst];
+accum0 = accum0 + coeff[maxdel_@inst]*data[one];
+data[numdel_@inst] = accum0;
+accum0 = 0 + coeff[fs_@inst]*data[numdel_@inst];
+nop
+data[numdel_@inst]= accum0;

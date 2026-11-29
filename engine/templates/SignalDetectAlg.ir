@@ -1,0 +1,20 @@
+START_CELL 
+#define_data _out auto
+#define_data _in auto
+#define_data AbsIn1_@inst auto
+#define_data Accumulated_value_zm1_@inst auto
+#define_data Accumulated_value_@inst auto
+#define_spi_coeff time_constant_@inst @auto_coeff
+#define_spi_coeff counterdown_@inst @auto_coeff
+#define_spi_coeff threshold_@inst @auto_coeff
+accum0 = 0 + coeff[2_POW_P0]*data[_in];
+nop
+data[AbsIn1_@inst]=accum0_abs;
+accum0 = accum0_abs - coeff[threshold_@inst]*data[one],ucr;
+accum0 = 0 + coeff[2_POW_P4]*data[one];
+accum0 = 0 + coeff[time_constant_@inst]*data[Accumulated_value_zm1_@inst],skip,acc0_gt_0;
+data[Accumulated_value_@inst]=accum0;
+accum0 = accum0 - coeff[counterdown_@inst]*data[one],ucr;
+accum0 = 0 + coeff[2_POW_P0]*data[zero];
+accum0 = 0 + coeff[2_POW_P0]*data[one],skip,acc0_gt_0;
+data[_out]=accum0;

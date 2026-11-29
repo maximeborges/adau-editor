@@ -1,0 +1,85 @@
+START_CELL 
+#define_data _in auto
+#define_data _in auto
+#define_data _out auto
+#define_spi_coeff table @auto_coeff
+#define_spi_coeff table_p1 @auto_coeff
+#increment_autocoeff 31
+#define_spi_coeff hold0 @auto_coeff
+#define_spi_coeff decay @auto_coeff
+#define_spi_coeff gainlpcoeff @auto_coeff
+#define_spi_coeff gainlpcoeffminusone @auto_coeff
+#define_spi_coeff extdetgain @auto_coeff
+#define_data held_db_zm1 auto
+#define_data held_db auto
+#define_data hold_count_zm1 auto
+#define_data hold_count auto
+#define_data ext_det_gained auto
+#define_data delta auto
+#define_data gain_zm1 auto
+#define_data gain auto
+#define_data dbout auto
+#define_data db_int auto
+#define_data db_fract auto
+#define_data ttt_lo auto
+#define_data ttt_hi auto
+accum0 = 0 + coeff[extdetgain]*data[_in];
+data[ext_det_gained]=accum0;
+yreg = data[ext_det_gained];
+accum0 = 0 + coeff[yreg]*data[ext_det_gained]
+nop;
+data[ttt_hi] = accum0;
+data[ttt_lo] = accum0_shiftleft23;
+accum0 = 0 + coeff[2_POW_M2]*data[ttt_lo];
+accum0 = accum0_shiftright23 + coeff[2_POW_M2]*data[ttt_hi];
+nop
+dbreg = accum0 + coeff[2_POW_P0]*data[zero];
+accum0 = 0 + coeff[2_POW_P0]*data[hold_count_zm1], ucr;
+nop
+data[hold_count] = accum0;
+data[dbout] = db;
+accum0 = 0 + coeff[2_POW_P0]*data[held_db_zm1];
+accum0 = accum0 - coeff[decay]*data[ONE], skip, acc0_gt_0;
+data[held_db] = accum0;
+accum0 = accum0 - coeff[2_POW_P0]*data[dbout], ucr;
+accum0 = 0 + coeff[2_POW_P0]*data[dbout];
+data[held_db] = accum0, skip, acc0_gt_0;
+accum0 = 0 + coeff[hold0]*data[ONE];
+data[hold_count] = accum0, skip, acc0_gt_0;
+nop;
+accum0 = 0 + coeff[2_POW_P0]*data[hold_count], ucr;
+accum0 = accum0 - coeff[2_POW_P0]*data[2M23];
+data[hold_count] = accum0, skip, acc0_eq_0;
+accum0 = 0 + coeff[2_POW_M18]*data[held_db];
+nop;
+data[db_int] = accum0;
+data[db_fract] = accum0_shiftleft23;
+yreg = data[db_int];
+nop;
+xreg = coeff[table_p1 + yreg];
+accum0 = 0 + coeff[2_POW_P0]*data[xreg];
+xreg = coeff[table + yreg];
+accum0 = accum0 - coeff[2_POW_P0]*data[xreg];
+data[delta] = accum0;
+yreg = data[db_fract];
+accum0 = 0 + coeff[yreg]*data[delta];
+accum0 = accum0 + coeff[2_POW_P0]*data[xreg];
+data[gain] = accum0;
+/** #debug(gain_block, data[gain]
+accum0 = accum0 - coeff[2_POW_P0]*data[gain_zm1],ucr;
+#define_data PostLPOutputGain_zm1 auto
+#define_data PostLPOutputGain auto
+accum0 = 0 + coeff[gainlpcoeffminusone]*data[gain];
+accum0 = accum0 + coeff[gainlpcoeff]*data[PostLPOutputGain_zm1];
+data[PostLPOutputGain] = accum0;
+/** #debug(PostLPOutputGain_block, data[PostLPOutputGain]
+accum0 = 0 + coeff[2_POW_P0]*data[gain];
+accum0 = 0 + coeff[2_POW_P0]*data[PostLPOutputGain],skip,acc0_gt_0;
+data[gain]=accum0;
+nop
+data[PostLPOutputGain] = accum0;
+/** #debug(finalgain_block, data[gain]
+yreg = data[gain];
+accum0 = 0 + coeff[yreg]*data[_in];
+data[_out] = accum0;
+/** #debug(output_block, data[_out]

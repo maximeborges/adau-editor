@@ -1,0 +1,30 @@
+START_CELL 
+#define_data _in auto
+#define_data _out auto
+#define_spi_coeff alpha_@inst @auto_coeff
+#define_spi_coeff alpham1_@inst @auto_coeff
+#define_spi_coeff onethird_@inst @auto_coeff
+#define_spi_coeff twothird_@inst @auto_coeff
+#define_data alphain_@inst auto
+#define_data temp auto
+accum1 = 0 + coeff[alpham1_@inst]*data[_in];
+data[alphain_@inst] = accum1;
+yreg = data[alphain_@inst];
+accum0 = 0 + coeff[yreg]*data[alphain_@inst];
+data[temp] = accum0;
+yreg = data[temp];
+accum0 = 0 + coeff[yreg]*data[alphain_@inst];
+data[temp] = accum0;
+accum1 = accum1 - coeff[onethird_@inst]*data[temp];
+data[temp] = accum1;
+accum0 = 0 + coeff[2_POW_P0]*data[alphain_@inst];
+accum0 = accum0 - coeff[2_POW_P0]*data[one], ucr
+nop
+accum1 = 0 + coeff[twothird_@inst]*data[one], skip, acc0_lte_0
+accum0 = 0 - coeff[2_POW_P0]*data[alphain_@inst];
+accum0 = accum0 - coeff[2_pow_p0]*data[one], ucr
+nop
+accum1 = 0 - coeff[twothird_@inst]*data[one], skip, acc0_lte_0
+data[temp] = accum1
+accum0 = 0 + coeff[alpha_@inst]*data[temp];
+data[_out] = accum0;

@@ -1,0 +1,78 @@
+START_CELL 
+#define_data _out auto
+#define_data _in auto
+#define_data _in auto
+#define_data _out auto
+#define_data _out auto
+#set_shiftreg_len 1
+#define_data counter_zm1 auto
+#define_data counter auto
+#end_set_shiftreg
+#set_shiftreg_len 1
+#define_data index_zm1 auto
+#define_data index auto
+#end_set_shiftreg
+#define_spi_coeff numberofpoints @auto_coeff
+#define_spi_coeff timingtable @auto_coeff
+#increment_autocoeff 0
+#define_data currentfreq_lo_zm1 auto
+#define_data currentfreq_lo auto
+#set_shiftreg_len 1
+#define_data currentfreq_zm1 auto
+#define_data currentfreq auto
+#end_set_shiftreg
+#define_spi_coeff freqincrement @auto_coeff
+#increment_autocoeff 0
+#define_spi_coeff startfreq @auto_coeff
+#define_spi_coeff lowestfreq @auto_coeff
+accum0 = 0 + coeff[2_POW_M23]*data[one];
+accum0 = accum0 + coeff[2_POW_P0]*data[counter_zm1];
+data[counter]=accum0;
+accum0 = 0 + coeff[2_POW_P0]*data[_in] , ucr;
+accum0 = 0 + coeff[2_POW_P0]*data[counter_zm1];
+accum0 = 0 + coeff[2_POW_P0]*data[counter],skip, acc0_eq_0;
+data[counter]=accum0;
+accum0 = 0 + coeff[2_POW_P0]*data[_in] , ucr;
+accum0 = 0 + coeff[2_POW_P0]*data[zero];
+accum0 = 0 + coeff[2_POW_P0]*data[counter],skip, acc0_eq_0;
+data[counter]=accum0;
+nop;
+data[_out]=accum0;
+yreg = data[index_zm1];
+nop
+nop
+accum0 = 0 + coeff[timingtable + yreg]*data[one];
+accum0 = accum0 - coeff[2_POW_P0]*data[counter],ucr;
+accum0 = 0 + coeff[2_POW_P0]*data[index_zm1];
+accum0 = accum0 + coeff[2_POW_P0]*data[2m23],skip,acc0_gt_0;
+data[index]=accum0;
+accum0 = 0 + coeff[2_POW_P0]*data[index]
+accum0 = accum0 - coeff[numberofpoints]*data[one], ucr;
+accum0 = 0 + coeff[numberofpoints]*data[one];
+accum0 = 0 + coeff[2_POW_P0]*data[index], skip, acc0_gt_0;
+data[index]=accum0;
+accum0 = 0 + coeff[2_POW_P0]*data[_in] , ucr;
+accum0 = 0 + coeff[2_POW_P0]*data[zero];
+accum0 = 0 + coeff[2_POW_P0]*data[index],skip, acc0_eq_0;
+data[index]=accum0;
+nop
+data[_out]= accum0;
+accum0 = 0 + coeff[2_POW_P0]*data[counter],ucr;
+accum0 = 0 + coeff[startfreq]*data[one];
+accum0 = 0 + coeff[2_POW_P0]*data[currentfreq_zm1],skip,acc0_eq_0
+data[currentfreq_zm1]=accum0;
+accum0 = 0 + coeff[2_POW_P0]*data[currentfreq_zm1];
+accum0 = accum0 - coeff[lowestfreq]*data[one],ucr;
+accum0 = 0 + coeff[lowestfreq]*data[one];
+accum0 = 0 + coeff[2_POW_P0]*data[currentfreq_zm1],skip,acc0_lte_0
+data[currentfreq_zm1]=accum0;
+yreg = data[index];
+nop
+nop
+accum0 = 0 + coeff[freqincrement + yreg]*data[currentfreq_lo_zm1];
+accum0 = accum0_shiftright23 + coeff[freqincrement + yreg]*data[currentfreq_zm1];
+data[currentfreq]=accum0;
+nop
+data[currentfreq_lo] = accum0_shiftleft23;
+nop
+data[_out]=accum0;

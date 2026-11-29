@@ -1,0 +1,604 @@
+START_CELL 
+/** chorus
+/** August 14, 2004
+/** Bob Chidlaw
+/** mono input
+/** stereo output
+/** input and output
+#define_data _in auto
+#define_data _out auto
+#define_data _out auto
+/** 2 delay lines.
+/** left and right delays are interlaced in RAM.
+/** ?? ms are used.
+/** algorithm runs downsampled by a factor of two.
+/** chorus delays.
+/** includes taps offset by 1 period for interpolation
+#define_data ch_delay_l_out_@inst auto
+#auto = auto + 1
+#define_data ch_delay_l_outp2_@inst auto
+#auto = auto + 1
+#define_data ch_delay_r_out_@inst auto
+#auto = auto + 1
+#define_data ch_delay_r_outp2_@inst auto
+#auto = auto + 563
+#define_data ch_delay_r_in_@inst auto
+#auto = auto + 65
+#define_data ch_delay_l_in_@inst auto
+/** period counter for downsampling/upsampling.         (4)
+/** counts 2, 1  repeat
+#define_data count_1_@inst auto
+#define_data count_0_@inst auto
+#define_data vin_63_@inst auto
+#define_data vin_62_@inst auto
+#define_data vin_61_@inst auto
+#define_data vin_60_@inst auto
+#define_data vin_59_@inst auto
+#define_data vin_58_@inst auto
+#define_data vin_57_@inst auto
+#define_data vin_56_@inst auto
+#define_data vin_55_@inst auto
+#define_data vin_54_@inst auto
+#define_data vin_53_@inst auto
+#define_data vin_52_@inst auto
+#define_data vin_51_@inst auto
+#define_data vin_50_@inst auto
+#define_data vin_49_@inst auto
+#define_data vin_48_@inst auto
+#define_data vin_47_@inst auto
+#define_data vin_46_@inst auto
+#define_data vin_45_@inst auto
+#define_data vin_44_@inst auto
+#define_data vin_43_@inst auto
+#define_data vin_42_@inst auto
+#define_data vin_41_@inst auto
+#define_data vin_40_@inst auto
+#define_data vin_39_@inst auto
+#define_data vin_38_@inst auto
+#define_data vin_37_@inst auto
+#define_data vin_36_@inst auto
+#define_data vin_35_@inst auto
+#define_data vin_34_@inst auto
+#define_data vin_33_@inst auto
+#define_data vin_32_@inst auto
+#define_data vin_31_@inst auto
+#define_data vin_30_@inst auto
+#define_data vin_29_@inst auto
+#define_data vin_28_@inst auto
+#define_data vin_27_@inst auto
+#define_data vin_26_@inst auto
+#define_data vin_25_@inst auto
+#define_data vin_24_@inst auto
+#define_data vin_23_@inst auto
+#define_data vin_22_@inst auto
+#define_data vin_21_@inst auto
+#define_data vin_20_@inst auto
+#define_data vin_19_@inst auto
+#define_data vin_18_@inst auto
+#define_data vin_17_@inst auto
+#define_data vin_16_@inst auto
+#define_data vin_15_@inst auto
+#define_data vin_14_@inst auto
+#define_data vin_13_@inst auto
+#define_data vin_12_@inst auto
+#define_data vin_11_@inst auto
+#define_data vin_10_@inst auto
+#define_data vin_9_@inst auto
+#define_data vin_8_@inst auto
+#define_data vin_7_@inst auto
+#define_data vin_6_@inst auto
+#define_data vin_5_@inst auto
+#define_data vin_4_@inst auto
+#define_data vin_3_@inst auto
+#define_data vin_2_@inst auto
+#define_data vin_1_@inst auto
+#define_data vin_0_@inst auto
+#define_spi_coeff vox_level_@inst  @auto_coeff
+#define_spi_coeff src_64_@inst @auto_coeff
+#define_spi_coeff src_63_@inst @auto_coeff
+#define_spi_coeff src_62_@inst @auto_coeff
+#define_spi_coeff src_61_@inst @auto_coeff
+#define_spi_coeff src_60_@inst @auto_coeff
+#define_spi_coeff src_59_@inst @auto_coeff
+#define_spi_coeff src_58_@inst @auto_coeff
+#define_spi_coeff src_57_@inst @auto_coeff
+#define_spi_coeff src_56_@inst @auto_coeff
+#define_spi_coeff src_55_@inst @auto_coeff
+#define_spi_coeff src_54_@inst @auto_coeff
+#define_spi_coeff src_53_@inst @auto_coeff
+#define_spi_coeff src_52_@inst @auto_coeff
+#define_spi_coeff src_51_@inst @auto_coeff
+#define_spi_coeff src_50_@inst @auto_coeff
+#define_spi_coeff src_49_@inst @auto_coeff
+#define_spi_coeff src_48_@inst @auto_coeff
+#define_spi_coeff src_47_@inst @auto_coeff
+#define_spi_coeff src_46_@inst @auto_coeff
+#define_spi_coeff src_45_@inst @auto_coeff
+#define_spi_coeff src_44_@inst @auto_coeff
+#define_spi_coeff src_43_@inst @auto_coeff
+#define_spi_coeff src_42_@inst @auto_coeff
+#define_spi_coeff src_41_@inst @auto_coeff
+#define_spi_coeff src_40_@inst @auto_coeff
+#define_spi_coeff src_39_@inst @auto_coeff
+#define_spi_coeff src_38_@inst @auto_coeff
+#define_spi_coeff src_37_@inst @auto_coeff
+#define_spi_coeff src_36_@inst @auto_coeff
+#define_spi_coeff src_35_@inst @auto_coeff
+#define_spi_coeff src_34_@inst @auto_coeff
+#define_spi_coeff src_33_@inst @auto_coeff
+#define_spi_coeff src_32_@inst @auto_coeff
+#define_spi_coeff src_31_@inst @auto_coeff
+#define_spi_coeff src_30_@inst @auto_coeff
+#define_spi_coeff src_29_@inst @auto_coeff
+#define_spi_coeff src_28_@inst @auto_coeff
+#define_spi_coeff src_27_@inst @auto_coeff
+#define_spi_coeff src_26_@inst @auto_coeff
+#define_spi_coeff src_25_@inst @auto_coeff
+#define_spi_coeff src_24_@inst @auto_coeff
+#define_spi_coeff src_23_@inst @auto_coeff
+#define_spi_coeff src_22_@inst @auto_coeff
+#define_spi_coeff src_21_@inst @auto_coeff
+#define_spi_coeff src_20_@inst @auto_coeff
+#define_spi_coeff src_19_@inst @auto_coeff
+#define_spi_coeff src_18_@inst @auto_coeff
+#define_spi_coeff src_17_@inst @auto_coeff
+#define_spi_coeff src_16_@inst @auto_coeff
+#define_spi_coeff src_15_@inst @auto_coeff
+#define_spi_coeff src_14_@inst @auto_coeff
+#define_spi_coeff src_13_@inst @auto_coeff
+#define_spi_coeff src_12_@inst @auto_coeff
+#define_spi_coeff src_11_@inst @auto_coeff
+#define_spi_coeff src_10_@inst @auto_coeff
+#define_spi_coeff src_9_@inst @auto_coeff
+#define_spi_coeff src_8_@inst @auto_coeff
+#define_spi_coeff src_7_@inst @auto_coeff
+#define_spi_coeff src_6_@inst @auto_coeff
+#define_spi_coeff src_5_@inst @auto_coeff
+#define_spi_coeff src_4_@inst @auto_coeff
+#define_spi_coeff src_3_@inst @auto_coeff
+#define_spi_coeff src_2_@inst @auto_coeff
+#define_spi_coeff src_1_@inst @auto_coeff
+#define_spi_coeff src_0_@inst @auto_coeff
+#define_data vds_out_@inst auto
+#define_spi_coeff ch_hp_@inst @auto_coeff
+#define_data ch_hp_zero_z2_@inst auto
+#define_data ch_hp_zero_z1_@inst auto
+#define_data ch_hp_zero_z0_@inst auto
+#define_data ch_hp_pole_z2_@inst auto
+#define_data ch_hp_pole_z1_@inst auto
+#define_data ch_hp_pole_z0_@inst auto
+#define_spi_coeff ch_lp_@inst @auto_coeff
+#define_data ch_lp_zero_z2_@inst auto
+#define_data ch_lp_zero_z1_@inst auto
+#define_data ch_lp_zero_z0_@inst auto
+#define_data ch_lp_pole_z2_@inst auto
+#define_data ch_lp_pole_z1_@inst auto
+#define_data ch_lp_pole_z0_@inst auto
+#define_spi_coeff ch_lfo_inc_@inst @auto_coeff
+#define_spi_coeff ch_loop_gain_@inst @auto_coeff
+#define_spi_coeff ch_half_excurs_@inst @auto_coeff
+#define_data ch_sin_@inst auto
+#define_data ch_lfo_1_@inst auto
+#define_data ch_lfo_0_@inst auto
+#define_data ch_lfo_offset_@inst auto
+#define_spi_coeff offset_s_@inst @auto_coeff
+#increment_autocoeff 2
+#define_spi_coeff mask_@inst @auto_coeff
+#define_spi_coeff tscale_@inst @auto_coeff
+#define_data s_int_@inst auto
+#define_data s_fract_@inst auto
+#define_data s_dif_@inst auto
+#define_data shift_int_@inst auto
+#define_data shift_fract_@inst auto
+#define_data temp_@inst auto
+#define_data ch_interp_3_@inst auto
+#define_data ch_interp_2_@inst auto
+#define_data ch_interp_1_@inst auto
+#define_data ch_interp_0_@inst auto
+#define_spi_coeff c707_@inst @auto_coeff 
+#define_data ch_plexout_2_@inst auto
+#define_data ch_plexout_1_@inst auto
+#define_data ch_plexout_0_@inst auto
+#define_data ch_interp2_3_@inst auto
+#define_data ch_interp2_2_@inst auto
+#define_data ch_interp2_1_@inst auto
+#define_data ch_interp2_0_@inst auto
+#define_data ch_wet_out_3_@inst auto
+#define_data ch_wet_out_2_@inst auto
+#define_data ch_wet_out_1_@inst auto
+#define_data ch_wet_out_0_@inst auto
+#define_spi_coeff ch_pan_same_@inst @auto_coeff
+#define_spi_coeff ch_pan_dif_@inst  @auto_coeff
+#define_data wet_65_@inst auto
+#define_data wet_64_@inst auto
+#define_data wet_63_@inst auto
+#define_data wet_62_@inst auto
+#define_data wet_61_@inst auto
+#define_data wet_60_@inst auto
+#define_data wet_59_@inst auto
+#define_data wet_58_@inst auto
+#define_data wet_57_@inst auto
+#define_data wet_56_@inst auto
+#define_data wet_55_@inst auto
+#define_data wet_54_@inst auto
+#define_data wet_53_@inst auto
+#define_data wet_52_@inst auto
+#define_data wet_51_@inst auto
+#define_data wet_50_@inst auto
+#define_data wet_49_@inst auto
+#define_data wet_48_@inst auto
+#define_data wet_47_@inst auto
+#define_data wet_46_@inst auto
+#define_data wet_45_@inst auto
+#define_data wet_44_@inst auto
+#define_data wet_43_@inst auto
+#define_data wet_42_@inst auto
+#define_data wet_41_@inst auto
+#define_data wet_40_@inst auto
+#define_data wet_39_@inst auto
+#define_data wet_38_@inst auto
+#define_data wet_37_@inst auto
+#define_data wet_36_@inst auto
+#define_data wet_35_@inst auto
+#define_data wet_34_@inst auto
+#define_data wet_33_@inst auto
+#define_data wet_32_@inst auto
+#define_data wet_31_@inst auto
+#define_data wet_30_@inst auto
+#define_data wet_29_@inst auto
+#define_data wet_28_@inst auto
+#define_data wet_27_@inst auto
+#define_data wet_26_@inst auto
+#define_data wet_25_@inst auto
+#define_data wet_24_@inst auto
+#define_data wet_23_@inst auto
+#define_data wet_22_@inst auto
+#define_data wet_21_@inst auto
+#define_data wet_20_@inst auto
+#define_data wet_19_@inst auto
+#define_data wet_18_@inst auto
+#define_data wet_17_@inst auto
+#define_data wet_16_@inst auto
+#define_data wet_15_@inst auto
+#define_data wet_14_@inst auto
+#define_data wet_13_@inst auto
+#define_data wet_12_@inst auto
+#define_data wet_11_@inst auto
+#define_data wet_10_@inst auto
+#define_data wet_9_@inst auto 
+#define_data wet_8_@inst auto 
+#define_data wet_7_@inst auto 
+#define_data wet_6_@inst auto 
+#define_data wet_5_@inst auto 
+#define_data wet_4_@inst auto 
+#define_data wet_3_@inst auto 
+#define_data wet_2_@inst auto 
+#define_data wet_1_@inst auto 
+#define_data wet_0_@inst auto 
+#define_data ch_l_wet_up_@inst auto
+#define_data ch_r_wet_up_@inst auto
+accum0 =   0    + coeff[2_POW_P0]  * data[count_1_@inst];
+accum0 = accum0 - coeff[2_POW_M23] * data[one], ucr;
+accum0 =   0    + coeff[2_POW_M22] * data[one], skip, acc0_gt_0;
+data[count_0_@inst] = accum0;
+/** left is processed in period 2,
+/** right in period 1.
+/** above cr is set such that:
+/** cr = 0  => period 2.  left instructions have ... skip, acc_gt_0; 
+/** cr > 0  => period 1.  right instructions have ... skip, acc_eq_0;
+/** this cr is used throughout.
+/** every sample period, get left and right instrument input signals.
+/** place in buffers for FIR downsampler.
+/** voice input
+/** input gain should be set to zero at alg start.        (2)
+/** ramp up to 1.0 slow enough to avoid clicks.
+accum0 = 0 + coeff[vox_level_@inst]  * data[_in];
+data[vin_0_@inst] = accum0;
+/** downsample by a factor of 2.                (65)
+/** the sample rate conversion filter   64 points + dummy at src_64
+/** convolve vox signal with filter
+accum0 =   0    + coeff[src_63_@inst] * data[vin_63_@inst];
+accum0 = accum0 + coeff[src_62_@inst] * data[vin_62_@inst];
+accum0 = accum0 + coeff[src_61_@inst] * data[vin_61_@inst];
+accum0 = accum0 + coeff[src_60_@inst] * data[vin_60_@inst];
+accum0 = accum0 + coeff[src_59_@inst] * data[vin_59_@inst];
+accum0 = accum0 + coeff[src_58_@inst] * data[vin_58_@inst];
+accum0 = accum0 + coeff[src_57_@inst] * data[vin_57_@inst];
+accum0 = accum0 + coeff[src_56_@inst] * data[vin_56_@inst];
+accum0 = accum0 + coeff[src_55_@inst] * data[vin_55_@inst];
+accum0 = accum0 + coeff[src_54_@inst] * data[vin_54_@inst];
+accum0 = accum0 + coeff[src_53_@inst] * data[vin_53_@inst];
+accum0 = accum0 + coeff[src_52_@inst] * data[vin_52_@inst];
+accum0 = accum0 + coeff[src_51_@inst] * data[vin_51_@inst];
+accum0 = accum0 + coeff[src_50_@inst] * data[vin_50_@inst];
+accum0 = accum0 + coeff[src_49_@inst] * data[vin_49_@inst];
+accum0 = accum0 + coeff[src_48_@inst] * data[vin_48_@inst];
+accum0 = accum0 + coeff[src_47_@inst] * data[vin_47_@inst];
+accum0 = accum0 + coeff[src_46_@inst] * data[vin_46_@inst];
+accum0 = accum0 + coeff[src_45_@inst] * data[vin_45_@inst];
+accum0 = accum0 + coeff[src_44_@inst] * data[vin_44_@inst];
+accum0 = accum0 + coeff[src_43_@inst] * data[vin_43_@inst];
+accum0 = accum0 + coeff[src_42_@inst] * data[vin_42_@inst];
+accum0 = accum0 + coeff[src_41_@inst] * data[vin_41_@inst];
+accum0 = accum0 + coeff[src_40_@inst] * data[vin_40_@inst];
+accum0 = accum0 + coeff[src_39_@inst] * data[vin_39_@inst];
+accum0 = accum0 + coeff[src_38_@inst] * data[vin_38_@inst];
+accum0 = accum0 + coeff[src_37_@inst] * data[vin_37_@inst];
+accum0 = accum0 + coeff[src_36_@inst] * data[vin_36_@inst];
+accum0 = accum0 + coeff[src_35_@inst] * data[vin_35_@inst];
+accum0 = accum0 + coeff[src_34_@inst] * data[vin_34_@inst];
+accum0 = accum0 + coeff[src_33_@inst] * data[vin_33_@inst];
+accum0 = accum0 + coeff[src_32_@inst] * data[vin_32_@inst];
+accum0 = accum0 + coeff[src_31_@inst] * data[vin_31_@inst];
+accum0 = accum0 + coeff[src_30_@inst] * data[vin_30_@inst];
+accum0 = accum0 + coeff[src_29_@inst] * data[vin_29_@inst];
+accum0 = accum0 + coeff[src_28_@inst] * data[vin_28_@inst];
+accum0 = accum0 + coeff[src_27_@inst] * data[vin_27_@inst];
+accum0 = accum0 + coeff[src_26_@inst] * data[vin_26_@inst];
+accum0 = accum0 + coeff[src_25_@inst] * data[vin_25_@inst];
+accum0 = accum0 + coeff[src_24_@inst] * data[vin_24_@inst];
+accum0 = accum0 + coeff[src_23_@inst] * data[vin_23_@inst];
+accum0 = accum0 + coeff[src_22_@inst] * data[vin_22_@inst];
+accum0 = accum0 + coeff[src_21_@inst] * data[vin_21_@inst];
+accum0 = accum0 + coeff[src_20_@inst] * data[vin_20_@inst];
+accum0 = accum0 + coeff[src_19_@inst] * data[vin_19_@inst];
+accum0 = accum0 + coeff[src_18_@inst] * data[vin_18_@inst];
+accum0 = accum0 + coeff[src_17_@inst] * data[vin_17_@inst];
+accum0 = accum0 + coeff[src_16_@inst] * data[vin_16_@inst];
+accum0 = accum0 + coeff[src_15_@inst] * data[vin_15_@inst];
+accum0 = accum0 + coeff[src_14_@inst] * data[vin_14_@inst];
+accum0 = accum0 + coeff[src_13_@inst] * data[vin_13_@inst];
+accum0 = accum0 + coeff[src_12_@inst] * data[vin_12_@inst];
+accum0 = accum0 + coeff[src_11_@inst] * data[vin_11_@inst];
+accum0 = accum0 + coeff[src_10_@inst] * data[vin_10_@inst];
+accum0 = accum0 + coeff[src_9_@inst]  * data[vin_9_@inst];
+accum0 = accum0 + coeff[src_8_@inst]  * data[vin_8_@inst];
+accum0 = accum0 + coeff[src_7_@inst]  * data[vin_7_@inst];
+accum0 = accum0 + coeff[src_6_@inst]  * data[vin_6_@inst];
+accum0 = accum0 + coeff[src_5_@inst]  * data[vin_5_@inst];
+accum0 = accum0 + coeff[src_4_@inst]  * data[vin_4_@inst];
+accum0 = accum0 + coeff[src_3_@inst]  * data[vin_3_@inst];
+accum0 = accum0 + coeff[src_2_@inst]  * data[vin_2_@inst];
+accum0 = accum0 + coeff[src_1_@inst]  * data[vin_1_@inst];
+accum0 = accum0 + coeff[src_0_@inst]  * data[vin_0_@inst];
+/** save down-sampled output every period
+data[vds_out_@inst] = accum0;
+/** chorus on voice signal
+/** >>>four voice chorus<<</**/**/**/**/**/**/**/**/**/**/**/**/**/**/**/**/**/**/**/**/**(89)
+/** two delay lines
+/** two moving taps in each delay 
+/** one tap from each delay plexed and fed back to delay 
+/** one tap from each delay summed, for left and right, as chorus wet
+/** HP filter in front of chorus.
+/** HP so we don't get too much modulation of the
+/** fundamental components of the voice.
+/** the chorus dry signal is not HP'd.
+/** (1+ch_hp)/2 * (1-z) / (1-ch_hp*z)
+/** chorus L and R inputs are the same, except for a skew.
+accum0 =   0    + coeff[2_POW_P0]* data[vds_out_@inst];
+accum0 = accum0 + coeff[ch_hp_@inst] * data[vds_out_@inst];
+data[ch_hp_zero_z0_@inst] = accum0;
+accum0 =   0    + coeff[2_POW_M1] * data[ch_hp_zero_z0_@inst];
+accum0 = accum0 - coeff[2_POW_M1] * data[ch_hp_zero_z2_@inst];
+accum0 = accum0 + coeff[ch_hp_@inst] * data[ch_hp_pole_z2_@inst];
+data[ch_hp_pole_z0_@inst] = accum0;
+/** sum in the feedback term from two periods back.
+accum0 = accum0 + coeff[ch_loop_gain_@inst] * data[ch_plexout_2_@inst];
+/** 1P 1Z LP inside the chorus loop,
+/** so transients don't sound bad.
+/** the linear interpolation of the moving delays 
+/** also provides some HF attenuation.
+/** (1-ch_lp)/2 * (1 + z) / (1 - ch_lp*z)
+data[ch_lp_zero_z0_@inst] = accum0;
+accum0 = accum0 - coeff[ch_lp_@inst] * data[ch_lp_zero_z0_@inst];
+data[ch_lp_zero_z0_@inst] = accum0;                              
+accum0 =   0    + coeff[2_POW_M1] * data[ch_lp_zero_z0_@inst];
+accum0 = accum0 + coeff[2_POW_M1] * data[ch_lp_zero_z2_@inst];
+accum0 = accum0 + coeff[ch_lp_@inst] * data[ch_lp_pole_z2_@inst];
+nop
+data[ch_lp_pole_z0_@inst] = accum0;
+/** send result to chorus delay in 
+data[ch_delay_l_in_@inst] = accum0, skip, acc0_gt_0;
+data[ch_delay_r_in_@inst] = accum0, skip, acc0_eq_0;
+/** chorus LFO
+/** it alternates between generating sin and cos phases
+/** of an LFO common to both periods.
+/** LFO rate
+/** phase increment of 175 (decimal) = 1 sec period
+/** LFO depth
+/** half of the peak to peak excursion range (in samples) * 2048
+/** phase accumulator
+yreg = data[count_0_@inst];
+xreg = coeff[mask_@inst];
+/** increment lfo phase accumulator and wrap (AND with mask)
+/** to generate sawtooth.
+/** done to same LFO accumulator every period.
+accum0 = 0 + coeff[2_POW_P0] * data[ch_lfo_1_@inst];
+accum0 = accum0 + coeff[ch_lfo_inc_@inst] * data[one];
+data[ch_lfo_0_@inst] = accum0_and_xreg;
+/** offset for sine (0), or cosine (1/4);
+/** alternates every period.
+accum0 = accum0 + coeff[offset_s_@inst+yreg] * data[one];
+data[ch_lfo_offset_@inst] = accum0_and_xreg;
+/** scale for table size, and
+/** break into integer and fractional parts.
+accum0 = 0 + coeff[tscale_@inst] * data[ch_lfo_offset_@inst];
+nop
+data[s_int_@inst]   = accum0;
+data[s_fract_@inst] = accum0_shiftleft23;
+/** look up and interpolate in ROM sine table.
+yreg = data[s_int_@inst];
+nop;
+accum1 =   0    + coeff[sin_0+yreg] * data[one];
+accum0 = accum1 - coeff[sin_1+yreg] * data[one];
+data[s_dif_@inst] = accum0;
+yreg = data[s_fract_@inst];
+accum0 = accum1 - coeff[yreg] * data[s_dif_@inst];
+data[ch_sin_@inst] = accum0;
+/** moving delays
+/** raise sine so result is always positive.
+accum0 =   0    + coeff[ch_half_excurs_@inst] * data[one];
+accum0 = accum0 + coeff[ch_half_excurs_@inst] * data[ch_sin_@inst];
+data[temp_@inst] = accum0;
+/** scale, separate into int and fract
+accum0 = 0 + coeff[2_POW_M12] * data[temp_@inst];
+nop
+data[shift_int_@inst]   = accum0;
+data[shift_fract_@inst] = accum0_shiftleft23;
+/** mult int part by 2, because of interlaced storage
+accum0 = 0 + coeff[2_POW_P1] * data[shift_int_@inst];
+data[shift_int_@inst] = accum0;
+/** chorus plexor    plexes left and right together
+/** takes two periods to compute both l and r interpolated values, 
+/** from the time-varying delay lines, for plexing
+/** in the following two periods.
+yreg = data[shift_int_@inst];
+xreg = coeff[yreg];
+yreg = data[shift_fract_@inst];
+accum0 =   0    + coeff[yreg]     * data[ch_delay_l_outp2_@inst+xreg], skip, acc0_gt_0;
+accum0 = accum0 - coeff[yreg]     * data[ch_delay_l_out_@inst+xreg],   skip, acc0_gt_0;
+accum0 = accum0 + coeff[2_POW_P0] * data[ch_delay_l_out_@inst+xreg],   skip, acc0_gt_0;
+accum0 =   0    + coeff[yreg]     * data[ch_delay_r_outp2_@inst+xreg], skip, acc0_eq_0;
+accum0 = accum0 - coeff[yreg]     * data[ch_delay_r_out_@inst+xreg],   skip, acc0_eq_0;
+accum0 = accum0 + coeff[2_POW_P0] * data[ch_delay_r_out_@inst+xreg],   skip, acc0_eq_0;
+data[ch_interp_0_@inst] = accum0;
+/** l interpolated from previous period pair.
+accum0 = 0 + coeff[c707_@inst] * data[ch_interp_2_@inst], skip, acc0_gt_0;
+accum0 = 0 + coeff[c707_@inst] * data[ch_interp_3_@inst], skip, acc0_eq_0;
+/** one plexor output calculated per period.
+/** r interpolated from previous period pair.
+/** coeff signs are different for the two periods.
+accum0 = accum0 + coeff[c707_@inst] * data[ch_interp_1_@inst], skip, acc0_gt_0;
+accum0 = accum0 - coeff[c707_@inst] * data[ch_interp_2_@inst], skip, acc0_eq_0;
+/** for feedback
+data[ch_plexout_0_@inst] = accum0;
+/** another interpolation on same delay,
+/** with negative of same LFO.
+/** raise sine so result is always positive.
+accum0 =   0    + coeff[ch_half_excurs_@inst] * data[one];
+accum0 = accum0 - coeff[ch_half_excurs_@inst] * data[ch_sin_@inst];
+data[temp_@inst] = accum0;
+/** scale, separate into int and fract.
+accum0 = 0 + coeff[2_POW_M12] * data[temp_@inst];
+nop
+data[shift_int_@inst]   = accum0;
+data[shift_fract_@inst] = accum0_shiftleft23;
+/** mult int part by 2, because of interlaced storage.
+accum0 = 0 + coeff[2_POW_P1] * data[shift_int_@inst];
+data[shift_int_@inst] = accum0;
+/** chorus wet, adds left and right taps together.
+/** takes two periods to compute both l and r interpolated values
+/** from the time-varying delay lines, for summing
+/** in the following two periods.
+yreg = data[shift_int_@inst];
+xreg = coeff[yreg];
+yreg = data[shift_fract_@inst];
+accum0 =   0    + coeff[yreg]     * data[ch_delay_l_outp2_@inst+xreg], skip, acc0_gt_0;
+accum0 = accum0 - coeff[yreg]     * data[ch_delay_l_out_@inst+xreg],   skip, acc0_gt_0;
+accum0 = accum0 + coeff[2_POW_P0] * data[ch_delay_l_out_@inst+xreg],   skip, acc0_gt_0;
+accum0 =   0    + coeff[yreg]     * data[ch_delay_r_outp2_@inst+xreg], skip, acc0_eq_0;
+accum0 = accum0 - coeff[yreg]     * data[ch_delay_r_out_@inst+xreg],   skip, acc0_eq_0;
+accum0 = accum0 + coeff[2_POW_P0] * data[ch_delay_r_out_@inst+xreg],   skip, acc0_eq_0;
+data[ch_interp2_0_@inst] = accum0;
+/** combine first interpolated value this period with 
+/** second interpolated value other period to get
+/** chorus wet signal.
+/** interpolated from previous period pair
+accum0 =   0    + coeff[c707_@inst] * data[ch_interp_2_@inst];
+/** other tap
+accum0 = accum0 + coeff[c707_@inst] * data[ch_interp2_1_@inst], skip, acc0_gt_0;
+accum0 = accum0 + coeff[c707_@inst] * data[ch_interp2_3_@inst], skip, acc0_eq_0;
+data[ch_wet_out_0_@inst] = accum0;
+/** chorus wet/dry mix
+/** reduce panning of chorus wet signals,
+/** so voice doesn't get too wide.
+/** slip one period pair.
+/** takes two periods to compute both l and r.
+/** left
+accum0 =   0    + coeff[ch_pan_same_@inst] * data[ch_wet_out_2_@inst], skip, acc0_gt_0;
+accum0 = accum0 + coeff[ch_pan_dif_@inst]  * data[ch_wet_out_1_@inst], skip, acc0_gt_0;
+/** right
+accum0 =   0    + coeff[ch_pan_same_@inst] * data[ch_wet_out_2_@inst], skip, acc0_eq_0;
+accum0 = accum0 + coeff[ch_pan_dif_@inst]  * data[ch_wet_out_3_@inst], skip, acc0_eq_0;
+/** write into array for upsampler.
+/** left and right interlaced to save a little RAM.
+data[wet_0_@inst] = accum0;
+yreg = data[count_0_@inst];   
+xreg = coeff[yreg];
+nop;
+/** upsampler                   (66)
+/** left
+accum0 =   0    + coeff[src_2_@inst+yreg]  * data[wet_2_@inst+xreg];
+accum0 = accum0 + coeff[src_4_@inst+yreg]  * data[wet_4_@inst+xreg];
+accum0 = accum0 + coeff[src_6_@inst+yreg]  * data[wet_6_@inst+xreg];
+accum0 = accum0 + coeff[src_8_@inst+yreg]  * data[wet_8_@inst+xreg];
+accum0 = accum0 + coeff[src_10_@inst+yreg] * data[wet_10_@inst+xreg];
+accum0 = accum0 + coeff[src_12_@inst+yreg] * data[wet_12_@inst+xreg];
+accum0 = accum0 + coeff[src_14_@inst+yreg] * data[wet_14_@inst+xreg];
+accum0 = accum0 + coeff[src_16_@inst+yreg] * data[wet_16_@inst+xreg];
+accum0 = accum0 + coeff[src_18_@inst+yreg] * data[wet_18_@inst+xreg];
+accum0 = accum0 + coeff[src_20_@inst+yreg] * data[wet_20_@inst+xreg];
+accum0 = accum0 + coeff[src_22_@inst+yreg] * data[wet_22_@inst+xreg];
+accum0 = accum0 + coeff[src_24_@inst+yreg] * data[wet_24_@inst+xreg];
+accum0 = accum0 + coeff[src_26_@inst+yreg] * data[wet_26_@inst+xreg];
+accum0 = accum0 + coeff[src_28_@inst+yreg] * data[wet_28_@inst+xreg];
+accum0 = accum0 + coeff[src_30_@inst+yreg] * data[wet_30_@inst+xreg];
+accum0 = accum0 + coeff[src_32_@inst+yreg] * data[wet_32_@inst+xreg];
+accum0 = accum0 + coeff[src_34_@inst+yreg] * data[wet_34_@inst+xreg];
+accum0 = accum0 + coeff[src_36_@inst+yreg] * data[wet_36_@inst+xreg];
+accum0 = accum0 + coeff[src_38_@inst+yreg] * data[wet_38_@inst+xreg];
+accum0 = accum0 + coeff[src_40_@inst+yreg] * data[wet_40_@inst+xreg];
+accum0 = accum0 + coeff[src_42_@inst+yreg] * data[wet_42_@inst+xreg];
+accum0 = accum0 + coeff[src_44_@inst+yreg] * data[wet_44_@inst+xreg];
+accum0 = accum0 + coeff[src_46_@inst+yreg] * data[wet_46_@inst+xreg];
+accum0 = accum0 + coeff[src_48_@inst+yreg] * data[wet_48_@inst+xreg];
+accum0 = accum0 + coeff[src_50_@inst+yreg] * data[wet_50_@inst+xreg];
+accum0 = accum0 + coeff[src_52_@inst+yreg] * data[wet_52_@inst+xreg];
+accum0 = accum0 + coeff[src_54_@inst+yreg] * data[wet_54_@inst+xreg];
+accum0 = accum0 + coeff[src_56_@inst+yreg] * data[wet_56_@inst+xreg];
+accum0 = accum0 + coeff[src_58_@inst+yreg] * data[wet_58_@inst+xreg];
+accum0 = accum0 + coeff[src_60_@inst+yreg] * data[wet_60_@inst+xreg];
+accum0 = accum0 + coeff[src_62_@inst+yreg] * data[wet_62_@inst+xreg];
+accum0 = accum0 + coeff[src_64_@inst+yreg] * data[wet_64_@inst+xreg];
+data[ch_l_wet_up_@inst] = accum0;
+/** right
+accum0 =   0    + coeff[src_2_@inst+yreg]  * data[wet_3_@inst+xreg];
+accum0 = accum0 + coeff[src_4_@inst+yreg]  * data[wet_5_@inst+xreg];
+accum0 = accum0 + coeff[src_6_@inst+yreg]  * data[wet_7_@inst+xreg];
+accum0 = accum0 + coeff[src_8_@inst+yreg]  * data[wet_9_@inst+xreg];
+accum0 = accum0 + coeff[src_10_@inst+yreg] * data[wet_11_@inst+xreg];
+accum0 = accum0 + coeff[src_12_@inst+yreg] * data[wet_13_@inst+xreg];
+accum0 = accum0 + coeff[src_14_@inst+yreg] * data[wet_15_@inst+xreg];
+accum0 = accum0 + coeff[src_16_@inst+yreg] * data[wet_17_@inst+xreg];
+accum0 = accum0 + coeff[src_18_@inst+yreg] * data[wet_19_@inst+xreg];
+accum0 = accum0 + coeff[src_20_@inst+yreg] * data[wet_21_@inst+xreg];
+accum0 = accum0 + coeff[src_22_@inst+yreg] * data[wet_23_@inst+xreg];
+accum0 = accum0 + coeff[src_24_@inst+yreg] * data[wet_25_@inst+xreg];
+accum0 = accum0 + coeff[src_26_@inst+yreg] * data[wet_27_@inst+xreg];
+accum0 = accum0 + coeff[src_28_@inst+yreg] * data[wet_29_@inst+xreg];
+accum0 = accum0 + coeff[src_30_@inst+yreg] * data[wet_31_@inst+xreg];
+accum0 = accum0 + coeff[src_32_@inst+yreg] * data[wet_33_@inst+xreg];
+accum0 = accum0 + coeff[src_34_@inst+yreg] * data[wet_35_@inst+xreg];
+accum0 = accum0 + coeff[src_36_@inst+yreg] * data[wet_37_@inst+xreg];
+accum0 = accum0 + coeff[src_38_@inst+yreg] * data[wet_39_@inst+xreg];
+accum0 = accum0 + coeff[src_40_@inst+yreg] * data[wet_41_@inst+xreg];
+accum0 = accum0 + coeff[src_42_@inst+yreg] * data[wet_43_@inst+xreg];
+accum0 = accum0 + coeff[src_44_@inst+yreg] * data[wet_45_@inst+xreg];
+accum0 = accum0 + coeff[src_46_@inst+yreg] * data[wet_47_@inst+xreg];
+accum0 = accum0 + coeff[src_48_@inst+yreg] * data[wet_49_@inst+xreg];
+accum0 = accum0 + coeff[src_50_@inst+yreg] * data[wet_51_@inst+xreg];
+accum0 = accum0 + coeff[src_52_@inst+yreg] * data[wet_53_@inst+xreg];
+accum0 = accum0 + coeff[src_54_@inst+yreg] * data[wet_55_@inst+xreg];
+accum0 = accum0 + coeff[src_56_@inst+yreg] * data[wet_57_@inst+xreg];
+accum0 = accum0 + coeff[src_58_@inst+yreg] * data[wet_59_@inst+xreg];
+accum0 = accum0 + coeff[src_60_@inst+yreg] * data[wet_61_@inst+xreg];
+accum0 = accum0 + coeff[src_62_@inst+yreg] * data[wet_63_@inst+xreg];
+accum0 = accum0 + coeff[src_64_@inst+yreg] * data[wet_65_@inst+xreg];
+data[ch_r_wet_up_@inst] = accum0;
+/** outputs.                    (4)
+/** wet/dry mix done in external module.
+/** multiply by 2 for upsampler normalization.
+accum0 =   0    + coeff[2_POW_P1]   * data[ch_l_wet_up_@inst];
+data[_out] = accum0;
+accum0 =   0    + coeff[2_POW_P1]   * data[ch_r_wet_up_@inst];
+data[_out] = accum0;

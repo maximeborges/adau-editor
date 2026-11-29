@@ -1,0 +1,24 @@
+START_CELL 
+#define_data _out auto
+#define_spi_coeff step_@inst @auto_coeff 
+#define_spi_coeff running_@inst @auto_coeff
+#define_spi_coeff initialval_@inst @auto_coeff
+#define_spi_coeff reset_@inst @auto_coeff
+#define_spi_coeff maxval_@inst @auto_coeff
+#set_shiftreg_len 1
+#define_data counter_zm1_@inst auto
+#define_data counter_@inst auto
+#end_set_shiftreg
+accum0 = 0 + coeff[running_@inst]*data[one],ucr; 
+accum0 = 0 + coeff[2_POW_P0]*data[counter_zm1_@inst];
+accum0 = accum0 + coeff[step_@inst]*data[one],skip,acc0_eq_0;
+data[counter_@inst]=accum0;
+accum0 = 0 + coeff[reset_@inst]*data[one],ucr; 
+accum0 = 0 + coeff[initialval_@inst]*data[one]; 
+data[counter_@inst]=accum0,skip,acc0_eq_0; 
+nop
+accum0 = 0 + coeff[maxval_@inst]*data[one];
+accum0 = accum0 - coeff[2_POW_P0]*data[counter_@inst],ucr;
+accum0 = 0 + coeff[maxval_@inst]*data[one];
+accum0 = 0 + coeff[2_POW_P0]*data[counter_@inst],skip,acc0_lte_0;
+data[_out]=accum0;

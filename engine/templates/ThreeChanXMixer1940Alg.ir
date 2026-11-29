@@ -1,0 +1,12 @@
+START_CELL 
+#define_spi_coeff 00_@inst @auto_coeff
+#define_spi_coeff 10_@inst @auto_coeff
+#define_spi_coeff 20_@inst @auto_coeff
+#define_data _in auto
+#define_data _in auto
+#define_data _in auto
+#define_data _out auto
+accum0 = 0 + coeff[00_@inst]*data[_in]
+accum0 = accum0 + coeff[10_@inst]*data[_in];
+accum0 = accum0 + coeff[20_@inst]*data[_in];
+data[_out] = accum0;

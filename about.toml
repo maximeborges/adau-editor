@@ -1,0 +1,37 @@
+# cargo-about configuration for THIRD-PARTY-LICENSES.md (the licences of every crate built into
+# adau-editor). Regenerate after any Cargo.lock change:
+#
+#   cargo about generate --locked --fail -o THIRD-PARTY-LICENSES.md about.hbs
+#
+# CI (`licenses` job in .github/workflows/ci.yml) fails when the committed file is stale; use the
+# cargo-about version pinned there (0.9.3) so the output matches byte for byte.
+
+# Licences we accept in shipped dependencies. All permissive, plus MPL-2.0 (file-level copyleft,
+# fine for unmodified dependencies: symphonia) and the font licences of egui's bundled fonts.
+accepted = [
+    "MIT",
+    "Apache-2.0",
+    "BSD-2-Clause",
+    "BSD-3-Clause",
+    "ISC",
+    "Zlib",
+    "Unicode-3.0",
+    "BSL-1.0",
+    "MPL-2.0",
+    "OFL-1.1",
+    "Ubuntu-font-1.0",
+]
+
+# Only the platforms we ship or test on (keeps Android / wasm / BSD-only crates out of the list).
+targets = [
+    "x86_64-unknown-linux-gnu",
+    "x86_64-pc-windows-gnu",
+    "x86_64-pc-windows-msvc",
+    "aarch64-apple-darwin",
+]
+
+# Test-only crates are not distributed.
+ignore-dev-dependencies = true
+
+# The workspace's own crates are covered by LICENSE-MIT / LICENSE-APACHE.
+private = { ignore = true }

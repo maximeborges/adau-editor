@@ -1,0 +1,127 @@
+START_CELL 
+#define_spi_coeff freq_varq_@inst @auto_coeff
+#define_spi_coeff iir_coeff_0_biq_@inst @auto_coeff
+#define_spi_coeff iir_coeff_1_biq_@inst @auto_coeff
+#define_spi_coeff iir_coeff_2_biq_@inst @auto_coeff
+#define_spi_coeff iir_coeff_3_biq_@inst @auto_coeff
+#define_spi_coeff iir_coeff_4_biq_@inst @auto_coeff
+#define_spi_coeff compbase_table1_comp_@inst @auto_coeff
+#define_spi_coeff compbase_table1_p1_comp_@inst @auto_coeff
+#increment_autocoeff 31
+#define_spi_coeff TCONST_comp_@inst @auto_coeff
+  
+#define_data _in auto
+#define_data _in auto
+#define_data fback_zm1_@inst auto
+#define_data fback_@inst auto
+#define_data _out  auto
+#define_data _out  auto
+#define_data lowpass_out_zm1_varq_L_@inst auto 
+#define_data lowpass_out_L_@inst auto  
+#define_data bandpass_out_zm1_varq_L_@inst auto
+#define_data bandpass_out_L_@inst auto 
+#define_data lowpass_out_zm1_varq_R_@inst auto 
+#define_data lowpass_out_R_@inst auto  
+#define_data bandpass_out_zm1_varq_R_@inst auto
+#define_data bandpass_out_R_@inst auto 
+#define_data biquad_in_zm2_biq_@inst  auto   
+#define_data biquad_in_zm1_biq_@inst  auto   
+#define_data biquad_in_@inst auto   
+#define_data biquad_out_zm2_biq_@inst auto   
+#define_data biquad_out_zm1_biq_@inst auto   
+#define_data biquad_out_@inst auto   
+#define_data rmshi_zm1_comp_@inst auto   
+#define_data rmshi_comp_@inst auto   
+#define_data rmslo_zm1_comp_@inst auto   
+#define_data rmslo_comp_@inst auto   
+#define_data delta_@inst auto 
+#define_data temp auto 
+#define_data x_sq_hi_@inst auto  
+#define_data x_sq_lo_@inst auto  
+#define_data dbout_@inst auto
+#define_data db_int_@inst auto   
+#define_data db_fract_@inst auto 
+  
+/**cell_name state_filter_varQ   
+/** note that the q control is 1/Q; load table accordingly!
+/** Second Integrator - Lowpass output   
+accum0 = 0 + coeff[freq_varq_@inst]*data[bandpass_out_zm1_varq_L_@inst];  
+accum0 = accum0 + coeff[2_POW_P0]*data[lowpass_out_zm1_varq_L_@inst]; 
+data[lowpass_out_L_@inst] = accum0;
+/** Do highpass output 
+accum0 = 0 - coeff[2_POW_P0]*data[lowpass_out_L_@inst];   
+accum0 = accum0 + coeff[2_POW_P0]*data[_in];
+yreg = data[fback_zm1_@inst];
+accum0 = accum0 - coeff[yreg]*data[bandpass_out_zm1_varq_L_@inst];  
+data[_out] = accum0;   
+/** First Integrator - Bandpass output   
+accum0 = 0 + coeff[freq_varq_@inst]*data[_out];
+accum0 = accum0 + coeff[2_POW_P0]*data[bandpass_out_zm1_varq_L_@inst]; 
+data[bandpass_out_L_@inst] = accum0;   
+/**cell_name state_filter_varQ   
+/** note that the q control is 1/Q; load table accordingly!
+/** Second Integrator - Lowpass output   
+accum0 = 0 + coeff[freq_varq_@inst]*data[bandpass_out_zm1_varq_R_@inst];  
+accum0 = accum0 + coeff[2_POW_P0]*data[lowpass_out_zm1_varq_R_@inst]; 
+data[lowpass_out_R_@inst] = accum0;
+/** Do highpass output 
+accum0 = 0 - coeff[2_POW_P0]*data[lowpass_out_R_@inst];   
+accum0 = accum0 + coeff[2_POW_P0]*data[_in];
+yreg = data[fback_zm1_@inst];
+accum0 = accum0 - coeff[yreg]*data[bandpass_out_zm1_varq_R_@inst];  
+data[_out] = accum0;   
+/** First Integrator - Bandpass output   
+accum0 = 0 + coeff[freq_varq_@inst]*data[_out];
+accum0 = accum0 + coeff[2_POW_P0]*data[bandpass_out_zm1_varq_R_@inst]; 
+data[bandpass_out_R_@inst] = accum0;   
+accum0 = accum0 + coeff[2_POW_P0]*data[bandpass_out_L_@inst]; 
+data[biquad_in_@inst] = accum0;   
+/*********************sp biquad to band-limit the input to the RMS**************/   
+accum0 = 0 + coeff[iir_coeff_3_biq_@inst]*data[biquad_out_zm1_biq_@inst];   
+accum0 = accum0 + coeff[iir_coeff_4_biq_@inst]*data[biquad_out_zm2_biq_@inst];  
+/** now do the feed-forward **/  
+accum0 = accum0 + coeff[iir_coeff_0_biq_@inst]*data[biquad_in_@inst];  
+accum0 = accum0 + coeff[iir_coeff_1_biq_@inst]*data[biquad_in_zm1_biq_@inst];   
+accum0 = accum0 + coeff[iir_coeff_2_biq_@inst]*data[biquad_in_zm2_biq_@inst];   
+data[biquad_out_@inst] = accum0; 
+  
+  
+/****compressor, remember the table controls 1/Q, so small values make high peaks ****/
+/**** do x^2 **/  
+yreg = data[biquad_out_@inst];  
+accum0 = 0 + coeff[yreg]*data[biquad_out_@inst];  
+nop
+data[x_sq_hi_@inst] = accum0;   
+data[x_sq_lo_@inst] = accum0_shiftleft23;   
+/*** load accum0 with low-word rms value **/
+accum0 = 0 + coeff[2_POW_P0]*data[rmslo_zm1_comp_@inst];  
+accum0 = accum0 - coeff[TCONST_comp_@inst]*data[rmslo_zm1_comp_@inst]; 
+accum0 = accum0 + coeff[TCONST_comp_@inst]*data[x_sq_lo_@inst];  
+/**** now repeat for the hi-order words **/ 
+accum0 = accum0_shiftright23 + coeff[2_POW_P0]*data[rmshi_zm1_comp_@inst]; 
+accum0 = accum0 - coeff[TCONST_comp_@inst]*data[rmshi_zm1_comp_@inst]; 
+dbreg = accum0 + coeff[TCONST_comp_@inst]*data[x_sq_hi_@inst];   
+accum0 = accum0 + coeff[TCONST_comp_@inst]*data[x_sq_hi_@inst];  
+/**** now store double-prec mean-sq result **/
+nop
+data[rmshi_comp_@inst] = accum0;
+data[rmslo_comp_@inst] = accum0_shiftleft23;
+data[dbout_@inst] = db; 
+/*** break held db into integer and fract parts **/
+accum0 = 0 + coeff[2_POW_M18]*data[dbout_@inst];  
+nop
+data[db_int_@inst] = accum0;
+data[db_fract_@inst] = accum0_shiftleft23;  
+yreg = data[db_int_@inst];  
+nop;   
+/** compute delta_@inst**/  
+xreg = coeff[compbase_table1_p1_comp_@inst + yreg];
+accum0 = 0 + coeff[2_POW_P0]*data[xreg];
+xreg = coeff[compbase_table1_comp_@inst + yreg];  
+accum0 = accum0 - coeff[2_POW_P0]*data[xreg]; 
+data[delta_@inst] = accum0; 
+/** do the interpolation **/
+yreg = data[db_fract_@inst];
+accum0 = 0 + coeff[yreg]*data[delta_@inst]; 
+accum0 = accum0 + coeff[2_POW_P0]*data[xreg]; 
+data[fback_@inst] = accum0; 

@@ -1,0 +1,16 @@
+START_CELL 
+#define_spi_coeff Limit1buffersize @auto_coeff
+#define_spi_coeff _@inst @auto_coeff
+#define_spi_coeff scalingfactor @auto_coeff
+#define_data lowpointer auto
+#define_data fractional auto
+xreg=coeff[_@inst];
+accum0 = 0 + coeff[scalingfactor]*data[one];
+accum0 = accum0 - coeff[scalingfactor]*data[xreg];
+data[lowpointer]=accum0;
+nop
+data[fractional]=accum0_shiftleft23;
+yreg = data[lowpointer];
+xreg = coeff[yreg];
+nop
+yreg = data[fractional];

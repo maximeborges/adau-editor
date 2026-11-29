@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=adau-editor
+GenericName=DSP Schematic Editor
+Comment=Design, compile and flash ADAU1701 DSP programs
+Exec=adau-editor %f
+Icon=adau-editor
+Terminal=false
+Categories=AudioVideo;Audio;Electronics;
+MimeType=application/x-adau-editor-project;
+StartupWMClass=adau-editor

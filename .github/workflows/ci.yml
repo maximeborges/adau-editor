@@ -1,0 +1,132 @@
+name: CI
+
+on:
+  push:
+    branches: ["**"]
+    tags-ignore: ["**"] # tags are built by release.yml
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: 0
+  # Tests that compare f64 results bit-for-bit with reference data computed on Linux (SigmaStudio's
+  # design math). Other platforms' libm (pow/exp/log) can differ by 1 ulp, so they are
+  # skipped off Linux (seen with the mingw Windows build; 5.23 coefficient tests still pass).
+  LIBM_EXACT_SKIP: >-
+    --skip curves::tests::soft_curve_matches_sigmastudio
+    --skip curves::tests::general_curve_matches_sigmastudio
+    --skip filter::tests::sigma_eq_matches_sigmastudio_bit_for_bit
+
+jobs:
+  lint:
+    name: fmt, clippy, rustdoc
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v7
+      # The editor's audio (Simulation mode, cpal) links ALSA on Linux.
+      - name: Install ALSA headers
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq libasound2-dev pkg-config
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+      - uses: Swatinem/rust-cache@v2
+      - name: rustfmt
+        run: cargo fmt --all -- --check
+      - name: clippy
+        run: cargo clippy --workspace --all-targets --locked -- -D warnings
+      - name: rustdoc
+        run: cargo doc --workspace --no-deps --locked
+        env:
+          RUSTDOCFLAGS: -D warnings
+
+  licenses:
+    name: third-party licences up to date
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v7
+      - uses: taiki-e/install-action@v2
+        with:
+          # Keep in step with the version that generated THIRD-PARTY-LICENSES.md (see about.toml).
+          tool: cargo-about@0.9.3,cargo-deny@0.22
+      # cargo-about reads licence files from the crate sources.
+      - name: Fetch crate sources
+        run: cargo fetch --locked
+      - name: Regenerate THIRD-PARTY-LICENSES.md
+        run: cargo about generate --frozen --fail -o THIRD-PARTY-LICENSES.md about.hbs
+      - name: Check it is committed
+        run: |
+          if ! git diff --exit-code -- THIRD-PARTY-LICENSES.md; then
+            echo "::error file=THIRD-PARTY-LICENSES.md::stale; run: cargo about generate --locked -o THIRD-PARTY-LICENSES.md about.hbs"
+            exit 1
+          fi
+      - name: cargo deny (licences, bans, sources)
+        run: cargo deny --locked check licenses bans sources
+
+  test:
+    name: test (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-22.04, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      # Byte-exact test data (.dat/.ir/.txt oracles): keep the repository's line endings on Windows.
+      - name: Disable CRLF conversion
+        run: git config --global core.autocrlf false
+      - uses: actions/checkout@v7
+      - name: Install ALSA headers
+        if: runner.os == 'Linux'
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq libasound2-dev pkg-config
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: Build
+        run: cargo build --workspace --all-targets --locked
+      - name: Test
+        shell: bash
+        run: |
+          if [ "$RUNNER_OS" = Linux ]; then
+            cargo test --workspace --locked
+          else
+            # shellcheck disable=SC2086 # word-split the --skip list
+            cargo test --workspace --locked -- $LIBM_EXACT_SKIP
+          fi
+
+  macos:
+    name: test (macos, best effort)
+    runs-on: macos-latest
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: Test
+        # shellcheck disable=SC2086 # word-split the --skip list
+        run: cargo test --workspace --locked -- $LIBM_EXACT_SKIP
+
+  msrv:
+    name: MSRV
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v7
+      - name: Install ALSA headers
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq libasound2-dev pkg-config
+      - name: Read rust-version from Cargo.toml
+        id: msrv
+        run: |
+          v=$(sed -n 's/^rust-version *= *"\(.*\)"/\1/p' Cargo.toml | head -n1)
+          test -n "$v" || { echo "::error::no rust-version in [workspace.package]"; exit 1; }
+          echo "version=$v" >> "$GITHUB_OUTPUT"
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: ${{ steps.msrv.outputs.version }}
+      - uses: Swatinem/rust-cache@v2
+      - name: cargo check
+        run: cargo check --workspace --locked

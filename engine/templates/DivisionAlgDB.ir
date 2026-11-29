@@ -1,0 +1,68 @@
+START_CELL 
+#define_spi_coeff _@inst @auto_coeff
+#define_spi_coeff _p1_@inst @auto_coeff
+#increment_autocoeff 31
+#define_data _in auto
+#define_data _in auto
+#define_data _out auto
+#define_data dbout_@inst auto
+#define_data dbINT_@inst auto
+#define_data dbFRAC_@inst auto
+#define_data delta_@inst auto
+#define_data divbyABS_@inst auto
+#define_data interpval_@inst auto
+#define_data flag_@inst auto
+#define_data temp_@inst auto
+accum0 = 0 + coeff[2_POW_P0]*data[_in] , ucr;
+accum1 = 0 - coeff[2_POW_P0]*data[one];
+accum1 = 0 + coeff[2_POW_P0]*data[one], skip, acc0_lte_0;
+data[flag_@inst] = accum1;
+nop
+data[divbyABS_@inst] = accum0_abs;
+dbreg = 0 + coeff[2_POW_M4]*data[divbyABS_@inst];
+nop
+nop
+data[dbout_@inst] = db;
+accum0 = 0 + coeff[2_POW_M18]*data[dbout_@inst];
+nop
+data[dbINT_@inst] = accum0;
+data[dbFRAC_@inst] = accum0_shiftleft23;
+yreg = data[dbINT_@inst];
+nop
+xreg = coeff[_p1_@inst + yreg];
+accum0 = 0 + coeff[2_POW_P0]*data[xreg];
+xreg = coeff[_@inst + yreg];
+accum0 = accum0 - coeff[2_POW_P0]*data[xreg];
+data[delta_@inst] = accum0;
+yreg = data[dbFRAC_@inst];
+accum0 = 0 + coeff[yreg]*data[delta_@inst];
+accum0 = accum0 + coeff[2_POW_P0]*data[xreg];
+data[interpval_@inst] = accum0;
+accum0 = 0 + coeff[2_POW_P3]*data[interpval_@inst];
+data[interpval_@inst] = accum0;
+accum0 = 0 + coeff[2_POW_P3]*data[interpval_@inst];
+data[interpval_@inst] = accum0;
+yreg = data[interpval_@inst];
+accum0 = 0 - coeff[yreg]*data[divbyABS_@inst];
+accum0 = accum0 + coeff[2_POW_P1]*data[one];
+data[temp_@inst] = accum0;
+accum0 = 0 + coeff[yreg]*data[temp_@inst];
+data[temp_@inst] = accum0;
+yreg = data[temp_@inst];
+accum0 = 0 - coeff[yreg]*data[divbyABS_@inst];
+accum0 = accum0 + coeff[2_POW_P1]*data[one];
+data[temp_@inst] = accum0;
+accum0 = 0 + coeff[yreg]*data[temp_@inst];
+data[temp_@inst] = accum0;
+yreg = data[temp_@inst];
+accum0 = 0 - coeff[yreg]*data[divbyABS_@inst];
+accum0 = accum0 + coeff[2_POW_P1]*data[one];
+data[temp_@inst] = accum0;
+accum0 = 0 + coeff[yreg]*data[temp_@inst];
+data[temp_@inst] = accum0;
+yreg = data[temp_@inst];
+accum0 = 0 + coeff[yreg]*data[_in] ;
+data[temp_@inst]= accum0;
+yreg = data[temp_@inst];
+accum0 = 0 + coeff[yreg]*data[flag_@inst];
+data[_out] = accum0;

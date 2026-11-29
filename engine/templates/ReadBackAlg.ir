@@ -1,0 +1,7 @@
+START_CELL 
+#define_data _in auto
+#define_data _out auto
+nop
+accum0 = 0 + coeff[2_POW_P0]*data[_in];
+#write_trap_file @inst _ MAC_out
+data[_out] = accum0;

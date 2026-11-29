@@ -1,0 +1,24 @@
+START_CELL 
+#define_data _out auto
+#define_data _out auto
+#define_data _in auto
+#define_data _in auto
+#define_data _in auto
+#define_data tempbla auto
+#set_shiftreg_len 2
+#define_data temp_2_@inst auto
+#define_data temp_3_@inst auto
+#end_set_shiftreg
+accum0 = 0 + coeff[2_POW_P0]*data[_in]
+data[temp_2_@inst] = accum0;
+accum0 = 0 + coeff[2_POW_P0]*data[_in]
+data[temp_3_@inst] = accum0;
+accum0= 0 + coeff[2_POW_P1]* data[_in];
+data[tempbla]=accum0;
+yreg = data[tempbla];
+xreg = coeff[yreg];
+nop
+accum0 = 0 + coeff[2_POW_P0]*data[temp_2_@inst + xreg]
+data[_out] = accum0
+accum0 = 0 + coeff[2_POW_P0]*data[temp_3_@inst + xreg]
+data[_out] = accum0

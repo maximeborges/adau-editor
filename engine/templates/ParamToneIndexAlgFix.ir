@@ -1,0 +1,51 @@
+START_CELL 
+#define_data _in auto
+#define_data five_@inst auto
+#define_spi_coeff five @auto_coeff
+#set_shiftreg_len 2 
+#define_data 0in_zm2_@inst auto 
+#define_data 0in_zm1_@inst auto 
+#define_data _in auto
+#end_set_shiftreg 
+#set_shiftreg_len 2 
+#define_data 0out_zm2_@inst auto 
+#define_data 0out_zm1_@inst auto 
+#define_data _out auto 
+#end_set_shiftreg 
+#define_spi_coeff _0b0_@inst @auto_coeff
+#define_spi_coeff _0b1_@inst @auto_coeff
+#define_spi_coeff _0b2_@inst @auto_coeff
+#define_spi_coeff _0a1_@inst @auto_coeff
+#define_spi_coeff _0a2_@inst @auto_coeff
+#define_spi_coeff _1b0_@inst @auto_coeff
+#define_spi_coeff _1b1_@inst @auto_coeff
+#define_spi_coeff _1b2_@inst @auto_coeff
+#define_spi_coeff _1a1_@inst @auto_coeff
+#define_spi_coeff _1a2_@inst @auto_coeff
+#define_spi_coeff _2b0_@inst @auto_coeff
+#define_spi_coeff _2b1_@inst @auto_coeff
+#define_spi_coeff _2b2_@inst @auto_coeff
+#define_spi_coeff _2a1_@inst @auto_coeff
+#define_spi_coeff _2a2_@inst @auto_coeff
+#define_spi_coeff _3b0_@inst @auto_coeff
+#define_spi_coeff _3b1_@inst @auto_coeff
+#define_spi_coeff _3b2_@inst @auto_coeff
+#define_spi_coeff _3a1_@inst @auto_coeff
+#define_spi_coeff _3a2_@inst @auto_coeff
+#define_data 0biquad_out_lo_zm2_@inst auto 
+#define_data 0biquad_out_lo_zm1_@inst auto 
+#define_data 0biquad_out_lo_zm0_@inst auto 
+accum0 = 0 + coeff[five]*data[_in];
+data[five_@inst] = accum0
+yreg = data[five_@inst]
+nop;
+accum0 = 0 + coeff[_0a1_@inst + yreg]*data[0biquad_out_lo_zm1_@inst];
+accum0 = accum0 + coeff[_0a2_@inst + yreg]*data[0biquad_out_lo_zm2_@inst]; 
+accum0 = accum0_shiftright23 + coeff[_0a1_@inst + yreg]*data[0out_zm1_@inst];
+accum0 = accum0 + coeff[_0a2_@inst + yreg]*data[0out_zm2_@inst];
+accum0 = accum0 + coeff[_0b0_@inst + yreg]*data[_in];
+accum0 = accum0 + coeff[_0b1_@inst + yreg]*data[0in_zm1_@inst]; 
+accum0 = accum0 + coeff[_0b2_@inst + yreg]*data[0in_zm2_@inst]; 
+nop
+data[_out] = accum0;
+data[0biquad_out_lo_zm0_@inst] = accum0_shiftleft23;

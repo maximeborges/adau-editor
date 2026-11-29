@@ -1,0 +1,6 @@
+START_CELL 
+#define_data _in auto
+#define_data _out auto
+#define_data temp auto
+yreg = data[_in];
+data[_out] = accum0;

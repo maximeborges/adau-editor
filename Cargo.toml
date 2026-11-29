@@ -1,0 +1,39 @@
+[workspace]
+members = ["engine", "editor"]
+resolver = "2"
+
+# Shared package metadata; each crate opts in with `<field>.workspace = true`.
+# One MSRV for both crates: the editor needs 1.95 (eframe 0.37) and the engine is only built as part
+# of this workspace, so a lower engine floor would be an untested promise.
+[workspace.package]
+edition = "2021"
+rust-version = "1.95"
+license = "MIT OR Apache-2.0"
+authors = ["Maxime Borges <contact@maximeborg.es>"]
+repository = "https://github.com/maximeborges/adau-editor"
+homepage = "https://github.com/maximeborges/adau-editor"
+keywords = ["adau1701", "dsp", "sigmastudio", "audio", "eeprom"]
+categories = ["multimedia::audio", "embedded", "development-tools"]
+
+# The engine (compiler + DSP simulator) is optimised even in debug builds: the editor's Simulation
+# mode runs the simulator in real time, which an unoptimised build can't.
+[profile.dev.package.sigma100]
+opt-level = 3
+
+[profile.release]
+lto = "thin"
+strip = true
+
+# Everyday optimised build: `cargo run --profile fast --bin adau-editor`. Dependencies are fully
+# optimised (built once, then cached), our crates rebuild incrementally, no LTO: a small edit relinks
+# in seconds instead of re-running release's whole-program LTO.
+[profile.fast]
+inherits = "dev"
+opt-level = 1
+debug = "line-tables-only"
+
+[profile.fast.package."*"]
+opt-level = 3
+
+[profile.fast.package.sigma100]
+opt-level = 3

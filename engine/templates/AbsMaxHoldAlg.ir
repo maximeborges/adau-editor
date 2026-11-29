@@ -1,0 +1,33 @@
+START_CELL 
+#define_data _in auto
+#define_data _in auto
+#define_data _out auto
+#define_data temp auto
+#define_data abs_temp auto
+#define_data reset auto
+#set_shiftreg_len 1 
+#define_data heldvalue_zm1_@inst auto 
+#define_data heldvalue_@inst auto 
+#end_set_shiftreg 
+accum0 = 0 + coeff[2_POW_P0]*data[_in]
+nop;
+data[abs_temp] = accum0_abs;
+accum1 = 0 + coeff[2_POW_P0]*data[abs_temp];
+accum0 = 0 + coeff[2_POW_P0]*data[_in]
+nop;
+data[temp] = accum0_abs;
+accum0 = 0 + coeff[2_POW_P0]*data[temp],  ucr; 
+accum0 = 0 + coeff[2_POW_P0]*data[abs_temp], skip, acc0_gt_acc1; 
+data[abs_temp] = accum0;
+accum0 = 0 + coeff[2_POW_P0]*data[_in], ucr
+accum0 = 0 + coeff[2_POW_P0]*data[ZERO]
+accum0 = 0 + coeff[2_POW_P0]*data[ONE],skip, acc0_eq_0
+data[reset] = accum0
+yreg = data[reset]
+accum1 = 0 + coeff[2_POW_P0]*data[abs_temp]
+accum0 = 0 + coeff[yreg]*data[heldvalue_zm1_@inst],  ucr; 
+accum0 = 0 + coeff[2_POW_P0]*data[abs_temp], skip, acc0_gt_acc1
+data[heldvalue_@inst] = accum0;
+nop;
+data[abs_temp] = accum0;
+data[_out] = accum0;

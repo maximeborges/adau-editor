@@ -1,0 +1,31 @@
+START_CELL 
+#define_data _in auto
+/** note that the q value that is an input needs to be
+/** inverted prior to this block
+#define_data _in auto 
+#define_data _in auto 
+#set_shiftreg_len 1
+#define_data lowpass_out_zm1_@inst auto
+#define_data _out auto
+#end_set_shiftreg
+#define_data _out auto
+#set_shiftreg_len 1
+#define_data bandpass_out_zm1_@inst auto
+#define_data _out auto
+#end_set_shiftreg
+/** Second Integrator - Lowpass output  
+yreg = data[_in];
+accum0 = 0 + coeff[yreg]*data[bandpass_out_zm1_@inst];
+accum0 = accum0 + coeff[2_POW_P0]*data[lowpass_out_zm1_@inst];
+data[_out] = accum0;
+/** Do highpass output
+accum0 = 0 - coeff[2_POW_P0]*data[_out];
+accum0 = accum0 + coeff[2_POW_P0]*data[_in];
+yreg = data[_in];
+accum0 = accum0 - coeff[yreg]*data[bandpass_out_zm1_@inst];
+data[_out] = accum0;
+yreg = data[_in];
+/** First Integrator - Bandpass output
+accum0 = 0 + coeff[yreg]*data[_out];
+accum0 =accum0 + coeff[2_POW_P0]*data[bandpass_out_zm1_@inst];
+data[_out] = accum0;

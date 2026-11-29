@@ -1,0 +1,65 @@
+#!/bin/sh
+# Lint gate before `git push`: the same rustfmt + clippy checks CI runs (.github/workflows/ci.yml).
+#
+# Enable once per clone:   git config core.hooksPath .githooks
+# Skip for one push:       git push --no-verify
+# Also run the tests:      ADAU_PREPUSH_TESTS=1 git push   (only when the RE repo is found)
+#
+# Pushes that change no Rust/Cargo files (docs only, tag pushes, branch deletions) skip the checks.
+
+set -u
+
+z40=0000000000000000000000000000000000000000
+need=0
+
+# stdin: "<local ref> <local sha> <remote ref> <remote sha>" per pushed ref.
+while read -r _local_ref local_sha _remote_ref remote_sha; do
+    case "$local_sha" in
+        "$z40" | 00000000*) continue ;; # deleting a remote branch
+    esac
+    case "$remote_sha" in
+        "$z40" | 00000000*) need=1; continue ;; # new branch: can't diff cheaply, just check
+    esac
+    if ! git cat-file -e "$remote_sha^{commit}" 2>/dev/null; then
+        need=1 # remote commit unknown locally (not fetched): check
+        continue
+    fi
+    if git diff --name-only "$remote_sha" "$local_sha" -- \
+        '*.rs' '*Cargo.toml' 'Cargo.lock' 'rustfmt.toml' 'clippy.toml' '.clippy.toml' |
+        grep -q .; then
+        need=1
+    fi
+done
+
+[ "$need" -eq 1 ] || exit 0
+
+fail() {
+    printf '\n\033[1;31mpre-push: %s\033[0m\n' "$1" >&2
+    printf 'Fix it with: %s\n' "$2" >&2
+    printf '(or push anyway with: git push --no-verify)\n\n' >&2
+    exit 1
+}
+
+printf 'pre-push: cargo fmt --check\n' >&2
+cargo fmt --all -- --check >/dev/null 2>&1 ||
+    fail "code is not rustfmt-formatted" "cargo fmt --all"
+
+printf 'pre-push: cargo clippy (warnings are errors)\n' >&2
+cargo clippy --workspace --all-targets --locked --quiet -- -D warnings ||
+    fail "clippy found problems (see above)" \
+        "cargo clippy --workspace --all-targets --locked -- -D warnings"
+
+# Opt-in: the full test suite incl. the SigmaStudio oracle tests, when the private RE repository is
+# found the way engine/build.rs looks for it ($ADAU_RE_DIR, else ../adau-editor-re).
+if [ "${ADAU_PREPUSH_TESTS:-0}" = 1 ]; then
+    re_dir=${ADAU_RE_DIR:-$(git rev-parse --show-toplevel)/../adau-editor-re}
+    if [ -d "$re_dir/testdata" ]; then
+        printf 'pre-push: cargo test --workspace (oracles from %s)\n' "$re_dir" >&2
+        cargo test --workspace --locked --quiet ||
+            fail "tests failed (see above)" "cargo test --workspace"
+    else
+        printf 'pre-push: ADAU_PREPUSH_TESTS=1 but no RE repo at %s; tests skipped\n' "$re_dir" >&2
+    fi
+fi
+
+exit 0

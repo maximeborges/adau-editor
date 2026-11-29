@@ -1,0 +1,498 @@
+START_CELL 
+#define_spi_coeff TCONST_@inst @auto_coeff
+#define_spi_coeff decay_@inst @auto_coeff
+#define_spi_coeff F0_b0_@inst @auto_coeff
+#define_spi_coeff F0_b1_@inst @auto_coeff
+#define_spi_coeff F0_b2_@inst @auto_coeff
+#define_spi_coeff F0_a1_@inst @auto_coeff
+#define_spi_coeff F0_a2_@inst @auto_coeff
+#define_spi_coeff F1_b0_@inst @auto_coeff
+#define_spi_coeff F1_b1_@inst @auto_coeff
+#define_spi_coeff F1_b2_@inst @auto_coeff
+#define_spi_coeff F1_a1_@inst @auto_coeff
+#define_spi_coeff F1_a2_@inst @auto_coeff
+#define_spi_coeff F2_b0_@inst @auto_coeff
+#define_spi_coeff F2_b1_@inst @auto_coeff
+#define_spi_coeff F2_b2_@inst @auto_coeff
+#define_spi_coeff F2_a1_@inst @auto_coeff
+#define_spi_coeff F2_a2_@inst @auto_coeff
+#define_spi_coeff F3_b0_@inst @auto_coeff
+#define_spi_coeff F3_b1_@inst @auto_coeff
+#define_spi_coeff F3_b2_@inst @auto_coeff
+#define_spi_coeff F3_a1_@inst @auto_coeff
+#define_spi_coeff F3_a2_@inst @auto_coeff
+#define_spi_coeff F4_b0_@inst @auto_coeff
+#define_spi_coeff F4_b1_@inst @auto_coeff
+#define_spi_coeff F4_b2_@inst @auto_coeff
+#define_spi_coeff F4_a1_@inst @auto_coeff
+#define_spi_coeff F4_a2_@inst @auto_coeff
+#define_spi_coeff F5_b0_@inst @auto_coeff
+#define_spi_coeff F5_b1_@inst @auto_coeff
+#define_spi_coeff F5_b2_@inst @auto_coeff
+#define_spi_coeff F5_a1_@inst @auto_coeff
+#define_spi_coeff F5_a2_@inst @auto_coeff
+#define_spi_coeff F6_b0_@inst @auto_coeff
+#define_spi_coeff F6_b1_@inst @auto_coeff
+#define_spi_coeff F6_b2_@inst @auto_coeff
+#define_spi_coeff F6_a1_@inst @auto_coeff
+#define_spi_coeff F6_a2_@inst @auto_coeff
+#set_shiftreg_len 2
+#define_data biquad1_in_zm2_@inst  auto
+#define_data biquad1_in_zm1_@inst  auto
+#define_data _in  auto
+#end_set_shiftreg
+#set_shiftreg_len 2
+#define_data biquad10_out_zm2_@inst auto
+#define_data biquad10_out_zm1_@inst auto
+#define_data biquad10_out_@inst auto
+#end_set_shiftreg
+#set_shiftreg_len 2
+#define_data biquad20_out_zm2_@inst auto
+#define_data biquad20_out_zm1_@inst auto
+#define_data biquad20_out_@inst auto
+#end_set_shiftreg
+#set_shiftreg_len 2
+#define_data biquad30_out_zm2_@inst auto
+#define_data biquad30_out_zm1_@inst auto
+#define_data biquad30_out_@inst auto
+#end_set_shiftreg
+#define_data rmshi0_zm1_@inst auto
+#define_data rmshi0_@inst auto
+#define_data rmslo0_zm1_@inst auto
+#define_data rmslo0_@inst auto
+#define_data held0_db_zm1_@inst auto
+#define_data held0_db_@inst auto
+#set_shiftreg_len 2
+#define_data biquad11_out_zm2_@inst auto
+#define_data biquad11_out_zm1_@inst auto
+#define_data biquad11_out_@inst auto
+#end_set_shiftreg
+#set_shiftreg_len 2
+#define_data biquad21_out_zm2_@inst auto
+#define_data biquad21_out_zm1_@inst auto
+#define_data biquad21_out_@inst auto
+#end_set_shiftreg
+#set_shiftreg_len 2
+#define_data biquad31_out_zm2_@inst auto
+#define_data biquad31_out_zm1_@inst auto
+#define_data biquad31_out_@inst auto
+#end_set_shiftreg
+#define_data rmshi1_zm1_@inst auto
+#define_data rmshi1_@inst auto
+#define_data rmslo1_zm1_@inst auto
+#define_data rmslo1_@inst auto
+#define_data held1_db_zm1_@inst auto
+#define_data held1_db_@inst auto
+#set_shiftreg_len 2
+#define_data biquad12_out_zm2_@inst auto
+#define_data biquad12_out_zm1_@inst auto
+#define_data biquad12_out_@inst auto
+#end_set_shiftreg
+#set_shiftreg_len 2
+#define_data biquad22_out_zm2_@inst auto
+#define_data biquad22_out_zm1_@inst auto
+#define_data biquad22_out_@inst auto
+#end_set_shiftreg
+#set_shiftreg_len 2
+#define_data biquad32_out_zm2_@inst auto
+#define_data biquad32_out_zm1_@inst auto
+#define_data biquad32_out_@inst auto
+#end_set_shiftreg
+#define_data rmshi2_zm1_@inst auto
+#define_data rmshi2_@inst auto
+#define_data rmslo2_zm1_@inst auto
+#define_data rmslo2_@inst auto
+#define_data held2_db_zm1_@inst auto
+#define_data held2_db_@inst auto
+#set_shiftreg_len 2
+#define_data biquad13_out_zm2_@inst auto
+#define_data biquad13_out_zm1_@inst auto
+#define_data biquad13_out_@inst auto
+#end_set_shiftreg
+#set_shiftreg_len 2
+#define_data biquad23_out_zm2_@inst auto
+#define_data biquad23_out_zm1_@inst auto
+#define_data biquad23_out_@inst auto
+#end_set_shiftreg
+#set_shiftreg_len 2
+#define_data biquad33_out_zm2_@inst auto
+#define_data biquad33_out_zm1_@inst auto
+#define_data biquad33_out_@inst auto
+#end_set_shiftreg
+#define_data rmshi3_zm1_@inst auto
+#define_data rmshi3_@inst auto
+#define_data rmslo3_zm1_@inst auto
+#define_data rmslo3_@inst auto
+#define_data held3_db_zm1_@inst auto
+#define_data held3_db_@inst auto
+#set_shiftreg_len 2
+#define_data biquad14_out_zm2_@inst auto
+#define_data biquad14_out_zm1_@inst auto
+#define_data biquad14_out_@inst auto
+#end_set_shiftreg
+#set_shiftreg_len 2
+#define_data biquad24_out_zm2_@inst auto
+#define_data biquad24_out_zm1_@inst auto
+#define_data biquad24_out_@inst auto
+#end_set_shiftreg
+#set_shiftreg_len 2
+#define_data biquad34_out_zm2_@inst auto
+#define_data biquad34_out_zm1_@inst auto
+#define_data biquad34_out_@inst auto
+#end_set_shiftreg
+#define_data rmshi4_zm1_@inst auto
+#define_data rmshi4_@inst auto
+#define_data rmslo4_zm1_@inst auto
+#define_data rmslo4_@inst auto
+#define_data held4_db_zm1_@inst auto
+#define_data held4_db_@inst auto
+#set_shiftreg_len 2
+#define_data biquad15_out_zm2_@inst auto
+#define_data biquad15_out_zm1_@inst auto
+#define_data biquad15_out_@inst auto
+#end_set_shiftreg
+#set_shiftreg_len 2
+#define_data biquad25_out_zm2_@inst auto
+#define_data biquad25_out_zm1_@inst auto
+#define_data biquad25_out_@inst auto
+#end_set_shiftreg
+#set_shiftreg_len 2
+#define_data biquad35_out_zm2_@inst auto
+#define_data biquad35_out_zm1_@inst auto
+#define_data biquad35_out_@inst auto
+#end_set_shiftreg
+#define_data rmshi5_zm1_@inst auto
+#define_data rmshi5_@inst auto
+#define_data rmslo5_zm1_@inst auto
+#define_data rmslo5_@inst auto
+#define_data held5_db_zm1_@inst auto
+#define_data held5_db_@inst auto
+#set_shiftreg_len 2
+#define_data biquad16_out_zm2_@inst auto
+#define_data biquad16_out_zm1_@inst auto
+#define_data biquad16_out_@inst auto
+#end_set_shiftreg
+#set_shiftreg_len 2
+#define_data biquad26_out_zm2_@inst auto
+#define_data biquad26_out_zm1_@inst auto
+#define_data biquad26_out_@inst auto
+#end_set_shiftreg
+#set_shiftreg_len 2
+#define_data biquad36_out_zm2_@inst auto
+#define_data biquad36_out_zm1_@inst auto
+#define_data biquad36_out_@inst auto
+#end_set_shiftreg
+#define_data rmshi6_zm1_@inst auto
+#define_data rmshi6_@inst auto
+#define_data rmslo6_zm1_@inst auto
+#define_data rmslo6_@inst auto
+#define_data held6_db_zm1_@inst auto
+#define_data held6_db_@inst auto
+#define_data x_sq_hi auto
+#define_data x_sq_lo auto
+#define_data dbout auto
+#define_data _out auto
+accum0 = 0 + coeff[F0_a1_@inst]*data[biquad10_out_zm1_@inst];
+accum0 = accum0 + coeff[F0_a2_@inst]*data[biquad10_out_zm2_@inst];
+accum0 = accum0 + coeff[F0_b0_@inst]*data[_in];
+accum0 = accum0 + coeff[F0_b1_@inst]*data[biquad1_in_zm1_@inst];
+accum0 = accum0 + coeff[F0_b2_@inst]*data[biquad1_in_zm2_@inst];
+data[biquad10_out_@inst] = accum0;
+accum0 = 0 + coeff[F0_a1_@inst]*data[biquad20_out_zm1_@inst];
+accum0 = accum0 + coeff[F0_a2_@inst]*data[biquad20_out_zm2_@inst];
+accum0 = accum0 + coeff[F0_b0_@inst]*data[biquad10_out_@inst];
+accum0 = accum0 + coeff[F0_b1_@inst]*data[biquad10_out_zm1_@inst];
+accum0 = accum0 + coeff[F0_b2_@inst]*data[biquad10_out_zm2_@inst];
+data[biquad20_out_@inst] = accum0;
+accum0 = 0 + coeff[F0_a1_@inst]*data[biquad30_out_zm1_@inst];
+accum0 = accum0 + coeff[F0_a2_@inst]*data[biquad30_out_zm2_@inst];
+accum0 = accum0 + coeff[F0_b0_@inst]*data[biquad20_out_@inst];
+accum0 = accum0 + coeff[F0_b1_@inst]*data[biquad20_out_zm1_@inst];
+accum0 = accum0 + coeff[F0_b2_@inst]*data[biquad20_out_zm2_@inst];
+data[biquad30_out_@inst] = accum0;
+yreg = data[biquad30_out_@inst];
+accum0 = 0 + coeff[yreg]*data[biquad30_out_@inst];
+nop;
+data[x_sq_hi] = accum0;
+data[x_sq_lo] = accum0_shiftleft23;
+accum0 = 0 + coeff[2_POW_P0]*data[rmslo0_zm1_@inst];
+accum0 = accum0 - coeff[TCONST_@inst]*data[rmslo0_zm1_@inst];
+accum0 = accum0 + coeff[TCONST_@inst]*data[x_sq_lo];
+accum0 = accum0_shiftright23 + coeff[2_POW_P0]*data[rmshi0_zm1_@inst];
+accum0 = accum0 - coeff[TCONST_@inst]*data[rmshi0_zm1_@inst];
+dbreg = accum0 + coeff[TCONST_@inst]*data[x_sq_hi];
+accum0 = accum0 + coeff[TCONST_@inst]*data[x_sq_hi];
+nop;
+data[rmshi0_@inst] = accum0;
+data[rmslo0_@inst] = accum0_shiftleft23;
+data[dbout] = db;
+accum0 = 0 + coeff[2_POW_P0]*data[held0_db_zm1_@inst];
+accum0 = accum0 - coeff[decay_@inst]*data[ONE];
+data[held0_db_@inst] = accum0;
+accum0 = accum0 - coeff[2_POW_P0]*data[dbout], ucr;
+accum0 = 0 + coeff[2_POW_P0]*data[dbout];
+data[held0_db_@inst] = accum0, skip, acc0_gt_0;
+nop;
+accum0 = 0 + coeff[2_POW_P0]*data[held0_db_@inst];
+#write_trap_file @inst rta0_out mult_out
+accum0 = 0 + coeff[F1_a1_@inst]*data[biquad11_out_zm1_@inst];
+accum0 = accum0 + coeff[F1_a2_@inst]*data[biquad11_out_zm2_@inst];
+accum0 = accum0 + coeff[F1_b0_@inst]*data[_in];
+accum0 = accum0 + coeff[F1_b1_@inst]*data[biquad1_in_zm1_@inst];
+accum0 = accum0 + coeff[F1_b2_@inst]*data[biquad1_in_zm2_@inst];
+data[biquad11_out_@inst] = accum0;
+accum0 = 0 + coeff[F1_a1_@inst]*data[biquad21_out_zm1_@inst];
+accum0 = accum0 + coeff[F1_a2_@inst]*data[biquad21_out_zm2_@inst];
+accum0 = accum0 + coeff[F1_b0_@inst]*data[biquad11_out_@inst];
+accum0 = accum0 + coeff[F1_b1_@inst]*data[biquad11_out_zm1_@inst];
+accum0 = accum0 + coeff[F1_b2_@inst]*data[biquad11_out_zm2_@inst];
+data[biquad21_out_@inst] = accum0;
+accum0 = 0 + coeff[F1_a1_@inst]*data[biquad31_out_zm1_@inst];
+accum0 = accum0 + coeff[F1_a2_@inst]*data[biquad31_out_zm2_@inst];
+accum0 = accum0 + coeff[F1_b0_@inst]*data[biquad21_out_@inst];
+accum0 = accum0 + coeff[F1_b1_@inst]*data[biquad21_out_zm1_@inst];
+accum0 = accum0 + coeff[F1_b2_@inst]*data[biquad21_out_zm2_@inst];
+data[biquad31_out_@inst] = accum0;
+yreg = data[biquad31_out_@inst];
+accum0 = 0 + coeff[yreg]*data[biquad31_out_@inst];
+nop;
+data[x_sq_hi] = accum0;
+data[x_sq_lo] = accum0_shiftleft23;
+accum0 = 0 + coeff[2_POW_P0]*data[rmslo1_zm1_@inst];
+accum0 = accum0 - coeff[TCONST_@inst]*data[rmslo1_zm1_@inst];
+accum0 = accum0 + coeff[TCONST_@inst]*data[x_sq_lo];
+accum0 = accum0_shiftright23 + coeff[2_POW_P0]*data[rmshi1_zm1_@inst];
+accum0 = accum0 - coeff[TCONST_@inst]*data[rmshi1_zm1_@inst];
+dbreg = accum0 + coeff[TCONST_@inst]*data[x_sq_hi];
+accum0 = accum0 + coeff[TCONST_@inst]*data[x_sq_hi];
+nop;
+data[rmshi1_@inst] = accum0;
+data[rmslo1_@inst] = accum0_shiftleft23;
+data[dbout] = db;
+accum0 = 0 + coeff[2_POW_P0]*data[held1_db_zm1_@inst];
+accum0 = accum0 - coeff[decay_@inst]*data[ONE];
+data[held1_db_@inst] = accum0;
+accum0 = accum0 - coeff[2_POW_P0]*data[dbout], ucr;
+accum0 = 0 + coeff[2_POW_P0]*data[dbout];
+data[held1_db_@inst] = accum0, skip, acc0_gt_0;
+nop;
+accum0 = 0 + coeff[2_POW_P0]*data[held1_db_@inst];
+#write_trap_file @inst rta1_out mult_out
+accum0 = 0 + coeff[F2_a1_@inst]*data[biquad12_out_zm1_@inst];
+accum0 = accum0 + coeff[F2_a2_@inst]*data[biquad12_out_zm2_@inst];
+accum0 = accum0 + coeff[F2_b0_@inst]*data[_in];
+accum0 = accum0 + coeff[F2_b1_@inst]*data[biquad1_in_zm1_@inst];
+accum0 = accum0 + coeff[F2_b2_@inst]*data[biquad1_in_zm2_@inst];
+data[biquad12_out_@inst] = accum0;
+accum0 = 0 + coeff[F2_a1_@inst]*data[biquad22_out_zm1_@inst];
+accum0 = accum0 + coeff[F2_a2_@inst]*data[biquad22_out_zm2_@inst];
+accum0 = accum0 + coeff[F2_b0_@inst]*data[biquad12_out_@inst];
+accum0 = accum0 + coeff[F2_b1_@inst]*data[biquad12_out_zm1_@inst];
+accum0 = accum0 + coeff[F2_b2_@inst]*data[biquad12_out_zm2_@inst];
+data[biquad22_out_@inst] = accum0;
+accum0 = 0 + coeff[F2_a1_@inst]*data[biquad32_out_zm1_@inst];
+accum0 = accum0 + coeff[F2_a2_@inst]*data[biquad32_out_zm2_@inst];
+accum0 = accum0 + coeff[F2_b0_@inst]*data[biquad22_out_@inst];
+accum0 = accum0 + coeff[F2_b1_@inst]*data[biquad22_out_zm1_@inst];
+accum0 = accum0 + coeff[F2_b2_@inst]*data[biquad22_out_zm2_@inst];
+data[biquad32_out_@inst] = accum0;
+yreg = data[biquad32_out_@inst];
+accum0 = 0 + coeff[yreg]*data[biquad32_out_@inst];
+nop;
+data[x_sq_hi] = accum0;
+data[x_sq_lo] = accum0_shiftleft23;
+accum0 = 0 + coeff[2_POW_P0]*data[rmslo2_zm1_@inst];
+accum0 = accum0 - coeff[TCONST_@inst]*data[rmslo2_zm1_@inst];
+accum0 = accum0 + coeff[TCONST_@inst]*data[x_sq_lo];
+accum0 = accum0_shiftright23 + coeff[2_POW_P0]*data[rmshi2_zm1_@inst];
+accum0 = accum0 - coeff[TCONST_@inst]*data[rmshi2_zm1_@inst];
+dbreg = accum0 + coeff[TCONST_@inst]*data[x_sq_hi];
+accum0 = accum0 + coeff[TCONST_@inst]*data[x_sq_hi];
+nop;
+data[rmshi2_@inst] = accum0;
+data[rmslo2_@inst] = accum0_shiftleft23;
+data[dbout] = db;
+accum0 = 0 + coeff[2_POW_P0]*data[held2_db_zm1_@inst];
+accum0 = accum0 - coeff[decay_@inst]*data[ONE];
+data[held2_db_@inst] = accum0;
+accum0 = accum0 - coeff[2_POW_P0]*data[dbout], ucr;
+accum0 = 0 + coeff[2_POW_P0]*data[dbout];
+data[held2_db_@inst] = accum0, skip, acc0_gt_0;
+nop;
+accum0 = 0 + coeff[2_POW_P0]*data[held2_db_@inst];
+#write_trap_file @inst rta2_out mult_out
+accum0 = 0 + coeff[F3_a1_@inst]*data[biquad13_out_zm1_@inst];
+accum0 = accum0 + coeff[F3_a2_@inst]*data[biquad13_out_zm2_@inst];
+accum0 = accum0 + coeff[F3_b0_@inst]*data[_in];
+accum0 = accum0 + coeff[F3_b1_@inst]*data[biquad1_in_zm1_@inst];
+accum0 = accum0 + coeff[F3_b2_@inst]*data[biquad1_in_zm2_@inst];
+data[biquad13_out_@inst] = accum0;
+accum0 = 0 + coeff[F3_a1_@inst]*data[biquad23_out_zm1_@inst];
+accum0 = accum0 + coeff[F3_a2_@inst]*data[biquad23_out_zm2_@inst];
+accum0 = accum0 + coeff[F3_b0_@inst]*data[biquad13_out_@inst];
+accum0 = accum0 + coeff[F3_b1_@inst]*data[biquad13_out_zm1_@inst];
+accum0 = accum0 + coeff[F3_b2_@inst]*data[biquad13_out_zm2_@inst];
+data[biquad23_out_@inst] = accum0;
+accum0 = 0 + coeff[F3_a1_@inst]*data[biquad33_out_zm1_@inst];
+accum0 = accum0 + coeff[F3_a2_@inst]*data[biquad33_out_zm2_@inst];
+accum0 = accum0 + coeff[F3_b0_@inst]*data[biquad23_out_@inst];
+accum0 = accum0 + coeff[F3_b1_@inst]*data[biquad23_out_zm1_@inst];
+accum0 = accum0 + coeff[F3_b2_@inst]*data[biquad23_out_zm2_@inst];
+data[biquad33_out_@inst] = accum0;
+yreg = data[biquad33_out_@inst];
+accum0 = 0 + coeff[yreg]*data[biquad33_out_@inst];
+nop;
+data[x_sq_hi] = accum0;
+data[x_sq_lo] = accum0_shiftleft23;
+accum0 = 0 + coeff[2_POW_P0]*data[rmslo3_zm1_@inst];
+accum0 = accum0 - coeff[TCONST_@inst]*data[rmslo3_zm1_@inst];
+accum0 = accum0 + coeff[TCONST_@inst]*data[x_sq_lo];
+accum0 = accum0_shiftright23 + coeff[2_POW_P0]*data[rmshi3_zm1_@inst];
+accum0 = accum0 - coeff[TCONST_@inst]*data[rmshi3_zm1_@inst];
+dbreg = accum0 + coeff[TCONST_@inst]*data[x_sq_hi];
+accum0 = accum0 + coeff[TCONST_@inst]*data[x_sq_hi];
+nop;
+data[rmshi3_@inst] = accum0;
+data[rmslo3_@inst] = accum0_shiftleft23;
+data[dbout] = db;
+accum0 = 0 + coeff[2_POW_P0]*data[held3_db_zm1_@inst];
+accum0 = accum0 - coeff[decay_@inst]*data[ONE];
+data[held3_db_@inst] = accum0;
+accum0 = accum0 - coeff[2_POW_P0]*data[dbout], ucr;
+accum0 = 0 + coeff[2_POW_P0]*data[dbout];
+data[held3_db_@inst] = accum0, skip, acc0_gt_0;
+nop;
+accum0 = 0 + coeff[2_POW_P0]*data[held3_db_@inst];
+#write_trap_file @inst rta3_out mult_out
+accum0 = 0 + coeff[F4_a1_@inst]*data[biquad14_out_zm1_@inst];
+accum0 = accum0 + coeff[F4_a2_@inst]*data[biquad14_out_zm2_@inst];
+accum0 = accum0 + coeff[F4_b0_@inst]*data[_in];
+accum0 = accum0 + coeff[F4_b1_@inst]*data[biquad1_in_zm1_@inst];
+accum0 = accum0 + coeff[F4_b2_@inst]*data[biquad1_in_zm2_@inst];
+data[biquad14_out_@inst] = accum0;
+accum0 = 0 + coeff[F4_a1_@inst]*data[biquad24_out_zm1_@inst];
+accum0 = accum0 + coeff[F4_a2_@inst]*data[biquad24_out_zm2_@inst];
+accum0 = accum0 + coeff[F4_b0_@inst]*data[biquad14_out_@inst];
+accum0 = accum0 + coeff[F4_b1_@inst]*data[biquad14_out_zm1_@inst];
+accum0 = accum0 + coeff[F4_b2_@inst]*data[biquad14_out_zm2_@inst];
+data[biquad24_out_@inst] = accum0;
+accum0 = 0 + coeff[F4_a1_@inst]*data[biquad34_out_zm1_@inst];
+accum0 = accum0 + coeff[F4_a2_@inst]*data[biquad34_out_zm2_@inst];
+accum0 = accum0 + coeff[F4_b0_@inst]*data[biquad24_out_@inst];
+accum0 = accum0 + coeff[F4_b1_@inst]*data[biquad24_out_zm1_@inst];
+accum0 = accum0 + coeff[F4_b2_@inst]*data[biquad24_out_zm2_@inst];
+data[biquad34_out_@inst] = accum0;
+yreg = data[biquad34_out_@inst];
+accum0 = 0 + coeff[yreg]*data[biquad34_out_@inst];
+nop;
+data[x_sq_hi] = accum0;
+data[x_sq_lo] = accum0_shiftleft23;
+accum0 = 0 + coeff[2_POW_P0]*data[rmslo4_zm1_@inst];
+accum0 = accum0 - coeff[TCONST_@inst]*data[rmslo4_zm1_@inst];
+accum0 = accum0 + coeff[TCONST_@inst]*data[x_sq_lo];
+accum0 = accum0_shiftright23 + coeff[2_POW_P0]*data[rmshi4_zm1_@inst];
+accum0 = accum0 - coeff[TCONST_@inst]*data[rmshi4_zm1_@inst];
+dbreg = accum0 + coeff[TCONST_@inst]*data[x_sq_hi];
+accum0 = accum0 + coeff[TCONST_@inst]*data[x_sq_hi];
+nop;
+data[rmshi4_@inst] = accum0;
+data[rmslo4_@inst] = accum0_shiftleft23;
+data[dbout] = db;
+accum0 = 0 + coeff[2_POW_P0]*data[held4_db_zm1_@inst];
+accum0 = accum0 - coeff[decay_@inst]*data[ONE];
+data[held4_db_@inst] = accum0;
+accum0 = accum0 - coeff[2_POW_P0]*data[dbout], ucr;
+accum0 = 0 + coeff[2_POW_P0]*data[dbout];
+data[held4_db_@inst] = accum0, skip, acc0_gt_0;
+nop;
+accum0 = 0 + coeff[2_POW_P0]*data[held4_db_@inst];
+#write_trap_file @inst rta4_out mult_out
+accum0 = 0 + coeff[F5_a1_@inst]*data[biquad15_out_zm1_@inst];
+accum0 = accum0 + coeff[F5_a2_@inst]*data[biquad15_out_zm2_@inst];
+accum0 = accum0 + coeff[F5_b0_@inst]*data[_in];
+accum0 = accum0 + coeff[F5_b1_@inst]*data[biquad1_in_zm1_@inst];
+accum0 = accum0 + coeff[F5_b2_@inst]*data[biquad1_in_zm2_@inst];
+data[biquad15_out_@inst] = accum0;
+accum0 = 0 + coeff[F5_a1_@inst]*data[biquad25_out_zm1_@inst];
+accum0 = accum0 + coeff[F5_a2_@inst]*data[biquad25_out_zm2_@inst];
+accum0 = accum0 + coeff[F5_b0_@inst]*data[biquad15_out_@inst];
+accum0 = accum0 + coeff[F5_b1_@inst]*data[biquad15_out_zm1_@inst];
+accum0 = accum0 + coeff[F5_b2_@inst]*data[biquad15_out_zm2_@inst];
+data[biquad25_out_@inst] = accum0;
+accum0 = 0 + coeff[F5_a1_@inst]*data[biquad35_out_zm1_@inst];
+accum0 = accum0 + coeff[F5_a2_@inst]*data[biquad35_out_zm2_@inst];
+accum0 = accum0 + coeff[F5_b0_@inst]*data[biquad25_out_@inst];
+accum0 = accum0 + coeff[F5_b1_@inst]*data[biquad25_out_zm1_@inst];
+accum0 = accum0 + coeff[F5_b2_@inst]*data[biquad25_out_zm2_@inst];
+data[biquad35_out_@inst] = accum0;
+yreg = data[biquad35_out_@inst];
+accum0 = 0 + coeff[yreg]*data[biquad35_out_@inst];
+nop;
+data[x_sq_hi] = accum0;
+data[x_sq_lo] = accum0_shiftleft23;
+accum0 = 0 + coeff[2_POW_P0]*data[rmslo5_zm1_@inst];
+accum0 = accum0 - coeff[TCONST_@inst]*data[rmslo5_zm1_@inst];
+accum0 = accum0 + coeff[TCONST_@inst]*data[x_sq_lo];
+accum0 = accum0_shiftright23 + coeff[2_POW_P0]*data[rmshi5_zm1_@inst];
+accum0 = accum0 - coeff[TCONST_@inst]*data[rmshi5_zm1_@inst];
+dbreg = accum0 + coeff[TCONST_@inst]*data[x_sq_hi];
+accum0 = accum0 + coeff[TCONST_@inst]*data[x_sq_hi];
+nop;
+data[rmshi5_@inst] = accum0;
+data[rmslo5_@inst] = accum0_shiftleft23;
+data[dbout] = db;
+accum0 = 0 + coeff[2_POW_P0]*data[held5_db_zm1_@inst];
+accum0 = accum0 - coeff[decay_@inst]*data[ONE];
+data[held5_db_@inst] = accum0;
+accum0 = accum0 - coeff[2_POW_P0]*data[dbout], ucr;
+accum0 = 0 + coeff[2_POW_P0]*data[dbout];
+data[held5_db_@inst] = accum0, skip, acc0_gt_0;
+nop;
+accum0 = 0 + coeff[2_POW_P0]*data[held5_db_@inst];
+#write_trap_file @inst rta5_out mult_out
+accum0 = 0 + coeff[F6_a1_@inst]*data[biquad16_out_zm1_@inst];
+accum0 = accum0 + coeff[F6_a2_@inst]*data[biquad16_out_zm2_@inst];
+accum0 = accum0 + coeff[F6_b0_@inst]*data[_in];
+accum0 = accum0 + coeff[F6_b1_@inst]*data[biquad1_in_zm1_@inst];
+accum0 = accum0 + coeff[F6_b2_@inst]*data[biquad1_in_zm2_@inst];
+data[biquad16_out_@inst] = accum0;
+accum0 = 0 + coeff[F6_a1_@inst]*data[biquad26_out_zm1_@inst];
+accum0 = accum0 + coeff[F6_a2_@inst]*data[biquad26_out_zm2_@inst];
+accum0 = accum0 + coeff[F6_b0_@inst]*data[biquad16_out_@inst];
+accum0 = accum0 + coeff[F6_b1_@inst]*data[biquad16_out_zm1_@inst];
+accum0 = accum0 + coeff[F6_b2_@inst]*data[biquad16_out_zm2_@inst];
+data[biquad26_out_@inst] = accum0;
+accum0 = 0 + coeff[F6_a1_@inst]*data[biquad36_out_zm1_@inst];
+accum0 = accum0 + coeff[F6_a2_@inst]*data[biquad36_out_zm2_@inst];
+accum0 = accum0 + coeff[F6_b0_@inst]*data[biquad26_out_@inst];
+accum0 = accum0 + coeff[F6_b1_@inst]*data[biquad26_out_zm1_@inst];
+accum0 = accum0 + coeff[F6_b2_@inst]*data[biquad26_out_zm2_@inst];
+data[biquad36_out_@inst] = accum0;
+yreg = data[biquad36_out_@inst];
+accum0 = 0 + coeff[yreg]*data[biquad36_out_@inst];
+nop;
+data[x_sq_hi] = accum0;
+data[x_sq_lo] = accum0_shiftleft23;
+accum0 = 0 + coeff[2_POW_P0]*data[rmslo6_zm1_@inst];
+accum0 = accum0 - coeff[TCONST_@inst]*data[rmslo6_zm1_@inst];
+accum0 = accum0 + coeff[TCONST_@inst]*data[x_sq_lo];
+accum0 = accum0_shiftright23 + coeff[2_POW_P0]*data[rmshi6_zm1_@inst];
+accum0 = accum0 - coeff[TCONST_@inst]*data[rmshi6_zm1_@inst];
+dbreg = accum0 + coeff[TCONST_@inst]*data[x_sq_hi];
+accum0 = accum0 + coeff[TCONST_@inst]*data[x_sq_hi];
+nop;
+data[rmshi6_@inst] = accum0;
+data[rmslo6_@inst] = accum0_shiftleft23;
+data[dbout] = db;
+accum0 = 0 + coeff[2_POW_P0]*data[held6_db_zm1_@inst];
+accum0 = accum0 - coeff[decay_@inst]*data[ONE];
+data[held6_db_@inst] = accum0;
+accum0 = accum0 - coeff[2_POW_P0]*data[dbout], ucr;
+accum0 = 0 + coeff[2_POW_P0]*data[dbout];
+data[held6_db_@inst] = accum0, skip, acc0_gt_0;
+nop;
+accum0 = 0 + coeff[2_POW_P0]*data[held6_db_@inst];
+#write_trap_file @inst rta6_out mult_out
+accum0 = 0 + coeff[2_POW_P0]*data[_in];
+data[_out] = accum0;
+nop;

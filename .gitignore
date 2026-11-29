@@ -1,0 +1,6 @@
+/target
+/engine/target
+**/target/
+**/*.rs.bk
+/.claude/worktrees/
+/target-split

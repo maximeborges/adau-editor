@@ -1,0 +1,5 @@
+START_CELL 
+#define_spi_coeff ison_@inst @auto_coeff
+#define_data _out auto
+accum0 = 0 + coeff[ison_@inst]*data[one];
+data[_out] = accum0;

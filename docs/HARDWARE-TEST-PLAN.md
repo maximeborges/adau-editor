@@ -1,0 +1,155 @@
+# Hardware test plan
+
+Checks that need a real ADAU1701 board. Everything here is either unit-tested against mocks only,
+or ASSUMED in the simulator. Run the steps in order: each one relies on the previous ones, and the
+risky step (writing the EEPROM) comes after the safe ones (RAM only, gone at power-off).
+
+Record the result of each step in the table at the end (or in an issue), with the editor version
+(**Help ▸ About adau-editor**), the programmer and the board.
+
+## What you need
+
+- An ADAU1701 board with a self-boot EEPROM and an I2C/SPI header, e.g. the ADI EVAL-ADAU1701, a
+  generic "ADAU1701 DSP" module, or a commercial amplifier built on the ADAU1701.
+- An ADI USBi or a clone. Optional: an ESP32 (or similar) running a SigmaTCP bridge, for the TCP
+  steps.
+- An audio source and analyser: a PC sound card with REW or Audacity, or a phone signal generator
+  plus a scope or multimeter. Headphones or a small speaker for listening checks, at low volume.
+- Optional: a second board or spare EEPROMs (24C16 = 2 KB and 24C64 = 8 KB) for the capacity
+  checks; `usbmon` + Wireshark/tshark to capture traffic if something misbehaves.
+- Linux: the udev rule installed (see [FLASHING.md](FLASHING.md#linux-setup-nusb-permissions)).
+
+Before starting, back up whatever the board runs now: read its EEPROM with SigmaStudio or an
+EEPROM programmer, so you can always restore the original program.
+
+## 1. Connection and identification
+
+1. Plug in the USBi with the board powered. **Expect:** the Device area shows the programmer as
+   present (genuine USBi: after its firmware loads, `0456:7031`).
+2. Unplug and re-plug while the editor runs. **Expect:** the status follows within a second or two,
+   no error dialogs, no hang.
+3. Without the udev rule (Linux): **expect** a permission error that names the rule to install.
+
+## 2. Live download (RAM only)
+
+1. Open **File ▸ Examples ▸ Minimal: one filter** (input → filter → DAC). Configure the Input and
+   DAC channels for your board. **Download (live)**.
+   **Expect:** success, progress bar to 100 %, audio passes through with the filter's response
+   (sweep it).
+2. Open **2-way active crossover**, download. **Expect:** low frequencies only on the woofer DACs,
+   highs only on the tweeter DACs; the tweeter delay is audible on an impulse (10 samples).
+3. Press **Cancel** during a download. **Expect:** "Download cancelled — DSP stopped"; a new
+   download then works.
+4. Pull the USB cable during a download. **Expect:** an error, no hang; reconnect and download
+   again works.
+5. Program read-back: after a download, re-open the same project and connect. **Expect:** the editor
+   recognises that the DSP already runs this program (Live can start without a re-download). If
+   your clone can't read program RAM, it should fall back to "unknown → Download", not to an error.
+
+## 3. Live tuning (safeload and direct writes)
+
+1. With the crossover running and **Live** on, feed a 1 kHz sine and drag a band gain slowly and
+   quickly. **Expect:** the level follows smoothly with no clicks, pops or dropouts (safeload, the
+   default).
+2. Turn **Device ▸ Glitch-free live tuning (safeload)** off and repeat. **Expect:** the level still follows; small clicks
+   while dragging are acceptable (direct writes), wrong levels or noise are not.
+3. Change a crossover frequency while playing pink noise. **Expect:** the response changes, no
+   instability.
+4. Make a change that alters the program (add a cell) while Live is on. **Expect:** the editor falls
+   back to a full download, audio resumes with the new program.
+5. Watch the RAM state: after several minutes of tuning, **Download (live)** again and compare by ear
+   / by measurement. **Expect:** identical behaviour (no stale coefficients).
+6. Delay at 0: In → Delay (Reserve more: 480 samples) → DAC, Optimised compiler, Live on. Sweep
+   the Delay from 10 ms down to 0 and back while playing a click track, with the dry input on
+   another DAC. **Expect:** at 0 the output lines up with the dry signal (a wire), no re-download.
+   Then switch to Compatible (or download a SigmaStudio build) at Delay 0. **Expected from the
+   simulator, unconfirmed:** not the input, but a neighbouring cell's samples or the input about
+   43 ms (2045 samples) late, depending on the layout.
+
+## 4. Meters (readback)
+
+**Known not to work yet.** Meters read parameter RAM at a data-RAM address, and the ADAU1701's data
+RAM isn't readable from the control port, so on a board they show unrelated coefficients (see
+[internals/LIVE-READBACK-PLAN.md](internals/LIVE-READBACK-PLAN.md)). Skip this section until meters
+move to the data-capture registers; then run these steps.
+
+1. Add a DC source (e.g. 0.5) into a ReadBack cell (or a level meter on a pin), download, turn
+   **Meters** on. **Expect:** the meter reads 0.5 (5.23); change the DC value with Live on and the
+   meter follows.
+2. Limiter: feed a sine above the limiter threshold. **Expect:** the live ratio and active flag
+   react; below the threshold they return to idle.
+3. Leave Meters on for 10 minutes. **Expect:** no USB errors, no growing lag in the UI.
+
+## 5. GPIO and aux ADC (selectors, pots)
+
+1. **GPIO 2-way switch** example: wire a switch or jumper to MP2 (with the pull-up/pull-down your
+   board needs). **Expect:** toggling the pin changes case; with Meters on, the case lights green.
+   This confirms the GPIO input level encoding (simulator assumes a high pin reads 1.0 in 5.23).
+2. **GPIO source select**: MP2 + MP3, all four codes. **Expect:** each code selects its source,
+   clickless.
+3. **2.1 system + pot**: a pot on aux ADC 0. **Expect:** the sub level follows the pot, zero at one
+   end. Note which physical pin aux ADC 0 is on: the editor assumes the datasheet mapping
+   `AUX_ADC_PINS = [9, 2, 3, 8]`, which isn't confirmed. Check the other channels too if you can.
+4. **Tone control + volume**: same pot as master volume; shelves change the response as shown.
+
+## 6. Writing the EEPROM
+
+Only after steps 1–5 pass. Keep your backup from the start at hand.
+
+1. Device ▸ Connection: set the EEPROM **Size** to your chip's real size, and its **Page size** and
+   **Address** to its datasheet's (note the part number and page size in the results).
+2. **Write EEPROM** (arm, then confirm within 5 s). **Expect:** progress bar through write then
+   read-back, "written and verified". If the result is "written, unverified", note it: your
+   programmer can't read the EEPROM back the way we ask (read framing not capture-verified).
+3. Power-cycle the board with the USBi unplugged. **Expect:** the board boots into the program and
+   sounds exactly like the live download. This is the first real test of our self-boot image.
+4. Capacity: on a 2 KB EEPROM (24C16) with the size set to 2048, write a program bigger than 2 KB.
+   **Expect:** refused before anything is written. With a program that fits (over 256 bytes, so
+   it spans several 24C16 blocks), step 2 verifies and step 3 passes.
+5. Cancel mid-write and confirm the warning. **Expect:** the "partially written" warning stays in
+   the Device area; power-cycling does NOT boot the program; a full rewrite then boots again.
+6. Close the window during a write. **Expect:** the transfer-in-progress dialog; "Close when
+   finished" closes after the write and the board boots. If the write fails (pull the cable),
+   the window stays open with the error.
+7. Hardware registers: change the serial input format or the sample rate in the Hardware panel,
+   write the EEPROM, power-cycle. **Expect:** the board boots with the new setting (each friendly
+   control is datasheet-grounded but not byte-verified against SigmaStudio).
+8. Compare with SigmaStudio (optional, if you have it): export the project to `.dspproj`, write the
+   EEPROM from SigmaStudio, read both EEPROMs back. **Expect:** identical bytes.
+
+## 7. TCP bridge
+
+Requires a SigmaTCP-speaking bridge (see [FLASHING.md](FLASHING.md#tcpip-sigmatcp-transport)).
+
+1. Device ▸ Connection ▸ TCP, the bridge's address. **Expect:** connects; Download (live) works
+   (repeat step 2.1).
+2. Live tuning and meters over TCP (steps 3.1 and 4.1). **Expect:** same behaviour, more latency is
+   fine.
+3. Unplug the bridge's network during Meters, then reconnect. **Expect:** errors while it's gone,
+   then the editor reconnects by itself (no stale or shifted meter values).
+4. EEPROM over TCP, if your bridge supports it: write, read back, power-cycle (step 6.2–6.3).
+
+## 8. Windows
+
+1. Install the release build on Windows. **Expect:** no console window behind the editor.
+2. USBi through SigmaStudio's own driver (CyUSB): steps 1–2 with SigmaStudio installed and its
+   driver untouched. **Expect:** the top bar shows **USBi (SigmaStudio driver)**, Device ▸ USBi
+   Driver says no switch is needed, and SigmaStudio still works afterwards.
+3. Board unplugged from the USBi (USBi still on USB), through either driver: Download (live).
+   **Expect:** at once "no I2C device answered at 0x34" (the USBi's I2C status), not a timeout.
+4. Device ▸ USBi Driver ▸ Use WinUSB, accept the administrator prompt. **Expect:** the top bar
+   shows **USBi (WinUSB)** and steps 1–2 work. Then **Use SigmaStudio's driver**. **Expect:**
+   back to **USBi (SigmaStudio driver)**, SigmaStudio works again. (The driver switch itself is
+   tested on real Windows; steps 1–2 through each
+   driver and step 2's CyUSB path still need a run.)
+5. On a PC without SigmaStudio: **Use WinUSB**, then steps 1–2.
+6. Simulation audio output and input on Windows (WASAPI).
+
+## Results
+
+| Step | Board | Programmer | OS | Result | Notes |
+|------|-------|------------|----|--------|-------|
+| 8.4 (switch only) | — | USBi | Windows | Pass | Device ▸ USBi Driver switch confirmed; transfers not part of the report |
+
+When a step fails, a `usbmon` capture of the same action done by SigmaStudio is the most useful
+thing to attach (see [FLASHING.md](FLASHING.md#re-capturing-if-a-different-cloneboard-differs)).

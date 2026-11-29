@@ -1,0 +1,145 @@
+START_CELL 
+#define_spi_coeff 0B1_@inst @auto_coeff
+#define_spi_coeff 1B1_@inst @auto_coeff
+#define_spi_coeff 2B1_@inst @auto_coeff
+#define_spi_coeff 1A1_@inst @auto_coeff
+#define_spi_coeff 2A1_@inst @auto_coeff
+
+#set_shiftreg_len 2
+#define_data biquad_in_zm2_XU1_@inst auto
+#define_data biquad_in_zm1_XU1_@inst auto
+#define_data _in auto
+#end_set_shiftreg
+#set_shiftreg_len 2
+#define_data biquad_in_zm2_XU_21_@inst auto
+#define_data biquad_in_zm1_XU_21_@inst auto
+#define_data _in auto
+#end_set_shiftreg
+#set_shiftreg_len 2
+#define_data biquad_in_zm2_XU_31_@inst auto
+#define_data biquad_in_zm1_XU_31_@inst auto
+#define_data _in auto
+#end_set_shiftreg
+#set_shiftreg_len 2
+#define_data biquad_in_zm2_XU_41_@inst auto
+#define_data biquad_in_zm1_XU_41_@inst auto
+#define_data _in auto
+#end_set_shiftreg
+#set_shiftreg_len 2
+#define_data biquad_in_zm2_XU_51_@inst auto
+#define_data biquad_in_zm1_XU_51_@inst auto
+#define_data _in auto
+#end_set_shiftreg
+#set_shiftreg_len 2
+#define_data biquad_in_zm2_XU_61_@inst auto
+#define_data biquad_in_zm1_XU_61_@inst auto
+#define_data _in auto
+#end_set_shiftreg
+#set_shiftreg_len 2
+#define_data biquad_out_zm2_XU1_@inst auto
+#define_data biquad_out_zm1_XU1_@inst auto
+#define_data _out auto
+#end_set_shiftreg
+#define_data iir_data_delayoutput2_lo_XU1_@inst auto
+#define_data iir_data_delayoutput1_lo_XU1_@inst auto
+#define_data iir_data_delayoutput0_lo_XU1_@inst auto
+#set_shiftreg_len 2
+#define_data biquad_out_zm2_XU_21_@inst auto
+#define_data biquad_out_zm1_XU_21_@inst auto
+#define_data _out auto
+#end_set_shiftreg
+#define_data iir_data_delayoutput2_lo_XU_21_@inst auto
+#define_data iir_data_delayoutput1_lo_XU_21_@inst auto
+#define_data iir_data_delayoutput0_lo_XU_21_@inst auto
+#set_shiftreg_len 2
+#define_data biquad_out_zm2_XU_31_@inst auto
+#define_data biquad_out_zm1_XU_31_@inst auto
+#define_data _out auto
+#end_set_shiftreg
+#define_data iir_data_delayoutput2_lo_XU_31_@inst auto
+#define_data iir_data_delayoutput1_lo_XU_31_@inst auto
+#define_data iir_data_delayoutput0_lo_XU_31_@inst auto
+#set_shiftreg_len 2
+#define_data biquad_out_zm2_XU_41_@inst auto
+#define_data biquad_out_zm1_XU_41_@inst auto
+#define_data _out auto
+#end_set_shiftreg
+#define_data iir_data_delayoutput2_lo_XU_41_@inst auto
+#define_data iir_data_delayoutput1_lo_XU_41_@inst auto
+#define_data iir_data_delayoutput0_lo_XU_41_@inst auto
+#set_shiftreg_len 2
+#define_data biquad_out_zm2_XU_51_@inst auto
+#define_data biquad_out_zm1_XU_51_@inst auto
+#define_data _out auto
+#end_set_shiftreg
+#define_data iir_data_delayoutput2_lo_XU_51_@inst auto
+#define_data iir_data_delayoutput1_lo_XU_51_@inst auto
+#define_data iir_data_delayoutput0_lo_XU_51_@inst auto
+#set_shiftreg_len 2
+#define_data biquad_out_zm2_XU_61_@inst auto
+#define_data biquad_out_zm1_XU_61_@inst auto
+#define_data _out auto
+#end_set_shiftreg
+#define_data iir_data_delayoutput2_lo_XU_61_@inst auto
+#define_data iir_data_delayoutput1_lo_XU_61_@inst auto
+#define_data iir_data_delayoutput0_lo_XU_61_@inst auto
+accum0 = 0 + coeff[1A1_@inst]*data[iir_data_delayoutput1_lo_XU1_@inst];
+accum0 = accum0 + coeff[2A1_@inst]*data[iir_data_delayoutput2_lo_XU1_@inst];
+accum0 = accum0_shiftright23 + coeff[1A1_@inst]*data[biquad_out_zm1_XU1_@inst];
+accum0 = accum0 + coeff[2A1_@inst]*data[biquad_out_zm2_XU1_@inst];
+accum0 = accum0 + coeff[0B1_@inst]*data[_in];
+accum0 = accum0 + coeff[1B1_@inst]*data[biquad_in_zm1_XU1_@inst];
+accum0 = accum0 + coeff[2B1_@inst]*data[biquad_in_zm2_XU1_@inst];
+nop
+data[_out] = accum0;
+data[iir_data_delayoutput0_lo_XU1_@inst] = accum0_shiftleft23;
+accum0 = 0 + coeff[1A1_@inst]*data[iir_data_delayoutput1_lo_XU_21_@inst];
+accum0 = accum0 + coeff[2A1_@inst]*data[iir_data_delayoutput2_lo_XU_21_@inst];
+accum0 = accum0_shiftright23 + coeff[1A1_@inst]*data[biquad_out_zm1_XU_21_@inst];
+accum0 = accum0 + coeff[2A1_@inst]*data[biquad_out_zm2_XU_21_@inst];
+accum0 = accum0 + coeff[0B1_@inst]*data[_in];
+accum0 = accum0 + coeff[1B1_@inst]*data[biquad_in_zm1_XU_21_@inst];
+accum0 = accum0 + coeff[2B1_@inst]*data[biquad_in_zm2_XU_21_@inst];
+nop
+data[_out] = accum0;
+data[iir_data_delayoutput0_lo_XU_21_@inst] = accum0_shiftleft23;
+accum0 = 0 + coeff[1A1_@inst]*data[iir_data_delayoutput1_lo_XU_31_@inst];
+accum0 = accum0 + coeff[2A1_@inst]*data[iir_data_delayoutput2_lo_XU_31_@inst];
+accum0 = accum0_shiftright23 + coeff[1A1_@inst]*data[biquad_out_zm1_XU_31_@inst];
+accum0 = accum0 + coeff[2A1_@inst]*data[biquad_out_zm2_XU_31_@inst];
+accum0 = accum0 + coeff[0B1_@inst]*data[_in];
+accum0 = accum0 + coeff[1B1_@inst]*data[biquad_in_zm1_XU_31_@inst];
+accum0 = accum0 + coeff[2B1_@inst]*data[biquad_in_zm2_XU_31_@inst];
+nop
+data[_out] = accum0;
+data[iir_data_delayoutput0_lo_XU_31_@inst] = accum0_shiftleft23;
+accum0 = 0 + coeff[1A1_@inst]*data[iir_data_delayoutput1_lo_XU_41_@inst];
+accum0 = accum0 + coeff[2A1_@inst]*data[iir_data_delayoutput2_lo_XU_41_@inst];
+accum0 = accum0_shiftright23 + coeff[1A1_@inst]*data[biquad_out_zm1_XU_41_@inst];
+accum0 = accum0 + coeff[2A1_@inst]*data[biquad_out_zm2_XU_41_@inst];
+accum0 = accum0 + coeff[0B1_@inst]*data[_in];
+accum0 = accum0 + coeff[1B1_@inst]*data[biquad_in_zm1_XU_41_@inst];
+accum0 = accum0 + coeff[2B1_@inst]*data[biquad_in_zm2_XU_41_@inst];
+nop
+data[_out] = accum0;
+data[iir_data_delayoutput0_lo_XU_41_@inst] = accum0_shiftleft23;
+accum0 = 0 + coeff[1A1_@inst]*data[iir_data_delayoutput1_lo_XU_51_@inst];
+accum0 = accum0 + coeff[2A1_@inst]*data[iir_data_delayoutput2_lo_XU_51_@inst];
+accum0 = accum0_shiftright23 + coeff[1A1_@inst]*data[biquad_out_zm1_XU_51_@inst];
+accum0 = accum0 + coeff[2A1_@inst]*data[biquad_out_zm2_XU_51_@inst];
+accum0 = accum0 + coeff[0B1_@inst]*data[_in];
+accum0 = accum0 + coeff[1B1_@inst]*data[biquad_in_zm1_XU_51_@inst];
+accum0 = accum0 + coeff[2B1_@inst]*data[biquad_in_zm2_XU_51_@inst];
+nop
+data[_out] = accum0;
+data[iir_data_delayoutput0_lo_XU_51_@inst] = accum0_shiftleft23;
+accum0 = 0 + coeff[1A1_@inst]*data[iir_data_delayoutput1_lo_XU_61_@inst];
+accum0 = accum0 + coeff[2A1_@inst]*data[iir_data_delayoutput2_lo_XU_61_@inst];
+accum0 = accum0_shiftright23 + coeff[1A1_@inst]*data[biquad_out_zm1_XU_61_@inst];
+accum0 = accum0 + coeff[2A1_@inst]*data[biquad_out_zm2_XU_61_@inst];
+accum0 = accum0 + coeff[0B1_@inst]*data[_in];
+accum0 = accum0 + coeff[1B1_@inst]*data[biquad_in_zm1_XU_61_@inst];
+accum0 = accum0 + coeff[2B1_@inst]*data[biquad_in_zm2_XU_61_@inst];
+nop
+data[_out] = accum0;
+data[iir_data_delayoutput0_lo_XU_61_@inst] = accum0_shiftleft23;

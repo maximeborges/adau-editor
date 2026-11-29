@@ -1,0 +1,17 @@
+#!/bin/sh
+# Cheap formatting check before each commit (well under a second): rustfmt only, and only when Rust
+# files are staged. clippy runs in pre-push and CI.
+#
+# Enable once per clone:   git config core.hooksPath .githooks
+# Skip for one commit:     git commit --no-verify
+#
+# Note: checks the working tree, so unstaged edits to staged files are checked too.
+
+git diff --cached --name-only --diff-filter=ACMR -- '*.rs' | grep -q . || exit 0
+
+if ! cargo fmt --all -- --check >/dev/null 2>&1; then
+    printf '\n\033[1;31mpre-commit: code is not rustfmt-formatted\033[0m\n' >&2
+    printf 'Fix it with: cargo fmt --all   (then git add the changes)\n' >&2
+    printf '(or commit anyway with: git commit --no-verify)\n\n' >&2
+    exit 1
+fi

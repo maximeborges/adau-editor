@@ -1,0 +1,63 @@
+START_CELL 
+#define_data _in auto
+#define_data _out auto
+#define_spi_coeff mask_@inst @auto_coeff
+#define_spi_coeff tau_@inst @auto_coeff
+#define_spi_coeff scale_@inst @auto_coeff
+#define_spi_coeff onemtau_@inst @auto_coeff
+#define_spi_coeff tabpts_@inst @auto_coeff
+#define_spi_coeff tabptsp1_@inst @auto_coeff
+#increment_autocoeff 510
+#define_data theta_@inst auto
+#define_data delta auto
+#define_data index_HI_@inst auto
+#define_data index_LO_@inst auto
+#define_data temp auto
+#define_data flag_@inst auto
+#define_data tanh_@inst auto
+accum0 = 0 + coeff[2_POW_P0]*data[_in];
+nop;
+accum0 = accum0_abs - coeff[tau_@inst]*data[one];
+data[temp] = accum0;
+accum0 = 0 + coeff[scale_@inst]*data[temp], ucr;
+nop;
+accum0 = accum0_abs + coeff[2_POW_P0]*data[zero];
+data[theta_@inst] = accum0;
+accum0 = 0 + coeff[2_POW_P0]*data[one];
+accum0 = 0 - coeff[2_POW_P0]*data[one], skip, acc0_gt_0;
+data[flag_@inst] = accum0;
+accum0 = 0 + coeff[2_POW_M15]*data[theta_@inst];
+xreg = coeff[mask_@inst];
+data[index_HI_@inst] = accum0_and_xreg;
+data[index_LO_@inst] = accum0_shiftleft23;
+yreg = data[index_HI_@inst];
+nop;
+xreg = coeff[tabptsp1_@inst + yreg];
+accum0 = 0 + coeff[2_POW_P0]*data[xreg];
+xreg = coeff[tabpts_@inst + yreg];
+accum0 = accum0 - coeff[2_POW_P0]*data[xreg];
+data[delta] = accum0;
+yreg = data[index_LO_@inst];
+accum0 = 0 + coeff[yreg]*data[delta];
+accum0 = accum0 + coeff[2_POW_P0]*data[xreg];
+data[temp] = accum0;
+yreg = data[temp];
+accum0 = 0 + coeff[yreg]*data[flag_@inst];
+data[tanh_@inst] = accum0;
+accum0 = 0 + coeff[2_POW_P1]*data[one];
+accum0 = accum0 - coeff[2_POW_M8]*data[one];
+accum1 = 0 + coeff[2_POW_P0]*data[theta_@inst], ucr;
+accum0 = 0 + coeff[2_POW_P0]*data[flag_@inst];
+data[tanh_@inst] = accum0, skip, acc0_gt_acc1;
+accum0 = 0 + coeff[tau_@inst]*data[one];
+accum1 = 0 + coeff[2_POW_P0]*data[_in],ucr;
+data[_out] = accum1;
+accum0 = 0 + coeff[onemtau_@inst]*data[tanh_@inst];
+accum0 = accum0 + coeff[tau_@inst]*data[one];
+data[_out] = accum0, skip, acc0_gt_acc1;
+accum1 = 0 - coeff[tau_@inst]*data[one];
+accum0 = 0 + coeff[2_POW_P0]*data[_in],ucr;
+accum0 = 0 - coeff[onemtau_@inst]*data[tanh_@inst];
+accum0 = accum0 - coeff[tau_@inst]*data[one];
+data[_out] = accum0, skip, acc0_gt_acc1;
+nop

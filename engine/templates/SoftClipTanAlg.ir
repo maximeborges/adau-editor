@@ -1,0 +1,53 @@
+START_CELL 
+#define_data _in auto
+#define_data _out auto
+#define_spi_coeff tau_@inst @auto_coeff
+#define_spi_coeff tauinv_@inst @auto_coeff
+#define_spi_coeff onemtau_@inst @auto_coeff
+#define_spi_coeff taylor1_@inst @auto_coeff
+#define_spi_coeff taylor2_@inst @auto_coeff
+#define_spi_coeff taylor3_@inst @auto_coeff
+#define_spi_coeff taylor4_@inst @auto_coeff
+#define_data taninput_@inst auto
+#define_data x2_@inst auto
+#define_data x3_@inst auto
+#define_data x5_@inst auto
+#define_data x7_@inst auto
+#define_data x9_@inst auto
+#define_data temp auto
+#define_data tanh_@inst auto
+accum0 = 0 + coeff[2_POW_P0]*data[_in];
+nop;
+accum0 = accum0_abs - coeff[tau_@inst]*data[one];
+data[temp] = accum0;
+accum0 = 0 + coeff[tauinv_@inst]*data[temp];
+data[taninput_@inst] = accum0;
+yreg = data[taninput_@inst];
+accum0 = 0 + coeff[yreg]*data[taninput_@inst];
+data[x2_@inst] = accum0;
+yreg = data[x2_@inst];
+accum0 = 0 + coeff[yreg]*data[taninput_@inst];
+data[x3_@inst] = accum0;
+accum0 = 0 + coeff[yreg]*data[x3_@inst];
+data[x5_@inst] = accum0;
+accum0 = 0 + coeff[yreg]*data[x5_@inst];
+data[x7_@inst] = accum0;
+accum0 = 0 + coeff[yreg]*data[x7_@inst];
+data[x9_@inst] = accum0;
+accum0 = 0 + coeff[2_POW_P0]*data[taninput_@inst];
+accum0 = accum0 - coeff[taylor1_@inst]*data[x3_@inst];
+accum0 = accum0 + coeff[taylor2_@inst]*data[x5_@inst];
+accum0 = accum0 - coeff[taylor3_@inst]*data[x7_@inst];
+accum0 = accum0 + coeff[taylor4_@inst]*data[x9_@inst];
+data[tanh_@inst] = accum0;
+accum0 = 0 + coeff[tau_@inst]*data[one];
+accum1 = 0 + coeff[2_POW_P0]*data[_in],ucr;
+data[_out] = accum1;
+accum0 = 0 + coeff[onemtau_@inst]*data[tanh_@inst];
+accum0 = accum0 + coeff[tau_@inst]*data[one];
+data[_out] = accum0, skip, acc0_gt_acc1;
+accum1 = 0 - coeff[tau_@inst]*data[one];
+accum0 = 0 + coeff[2_POW_P0]*data[_in],ucr;
+accum0 = 0 - coeff[onemtau_@inst]*data[tanh_@inst];
+accum0 = accum0 - coeff[tau_@inst]*data[one];
+data[_out] = accum0, skip, acc0_gt_acc1;

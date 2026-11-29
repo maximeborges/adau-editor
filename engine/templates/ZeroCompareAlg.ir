@@ -1,0 +1,8 @@
+START_CELL 
+#define_data _in auto
+#define_data _out auto
+#define_spi_coeff output1 @auto_coeff
+accum0 = 0 + coeff[2_POW_P0]*data[_in], ucr;
+accum0 = 0 + coeff[output1]*data[one];
+accum0 = 0 + coeff[2_POW_P0]*data[zero], skip, acc0_eq_0;
+data[_out] = accum0;

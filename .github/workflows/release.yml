@@ -1,0 +1,152 @@
+name: Release
+
+# Push a semver tag matching the editor's Cargo version, e.g. `v0.1.0-alpha.1`:
+#   git tag v0.1.0-alpha.1 && git push origin v0.1.0-alpha.1
+# → Linux + Windows archives, SHA256SUMS, and a GitHub Release (a pre-release when the version has a
+# `-` suffix). Notes come from the matching CHANGELOG.md section, else GitHub's generated notes.
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: 0
+
+jobs:
+  version:
+    name: check tag = Cargo version
+    runs-on: ubuntu-22.04
+    outputs:
+      version: ${{ steps.v.outputs.version }}
+      prerelease: ${{ steps.v.outputs.prerelease }}
+    steps:
+      - uses: actions/checkout@v7
+      - id: v
+        name: Compare the tag with editor/Cargo.toml
+        run: |
+          tag="${GITHUB_REF_NAME}"
+          version=$(cargo metadata --no-deps --format-version 1 \
+            | jq -r '.packages[] | select(.name == "adau-editor") | .version')
+          echo "tag=$tag  adau-editor version=$version"
+          if [ "$tag" != "v$version" ]; then
+            echo "::error::tag $tag does not match the editor version v$version (editor/Cargo.toml); bump the version or fix the tag"
+            exit 1
+          fi
+          if ! echo "$version" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?(\+[0-9A-Za-z.-]+)?$'; then
+            echo "::error::$version is not a semver version"
+            exit 1
+          fi
+          case "$version" in
+            *-*) prerelease=true ;;
+            *) prerelease=false ;;
+          esac
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "prerelease=$prerelease" >> "$GITHUB_OUTPUT"
+
+  linux:
+    name: build Linux x86-64
+    needs: version
+    # Oldest supported runner: the binary runs on glibc 2.35 and newer.
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v7
+      - name: Install ALSA headers
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq libasound2-dev pkg-config
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: Build
+        run: cargo build --release --locked -p adau-editor
+      - name: Package
+        run: |
+          name="adau-editor-${GITHUB_REF_NAME}-linux-x86_64"
+          dir="dist/$name"
+          mkdir -p "$dir"
+          cp target/release/adau-editor "$dir/"
+          cp packaging/linux/* packaging/adau-editor.svg \
+             README.md CHANGELOG.md LICENSE-MIT LICENSE-APACHE THIRD-PARTY-LICENSES.md "$dir/"
+          tar -C dist -czf "dist/$name.tar.gz" "$name"
+          tar -tzf "dist/$name.tar.gz"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: linux
+          path: dist/*.tar.gz
+          if-no-files-found: error
+
+  windows:
+    name: build Windows x86-64
+    needs: version
+    # The proven mingw cross-build (glow renderer; see editor/Cargo.toml).
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v7
+      - name: Install mingw-w64
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq gcc-mingw-w64-x86-64 zip
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: x86_64-pc-windows-gnu
+      - uses: Swatinem/rust-cache@v2
+      - name: Build
+        run: cargo build --release --locked -p adau-editor --target x86_64-pc-windows-gnu
+      - name: Package
+        run: |
+          name="adau-editor-${GITHUB_REF_NAME}-windows-x86_64"
+          dir="dist/$name"
+          mkdir -p "$dir"
+          cp target/x86_64-pc-windows-gnu/release/adau-editor.exe "$dir/"
+          cp README.md CHANGELOG.md LICENSE-MIT LICENSE-APACHE THIRD-PARTY-LICENSES.md "$dir/"
+          (cd dist && zip -qr "$name.zip" "$name")
+          unzip -l "dist/$name.zip"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: windows
+          path: dist/*.zip
+          if-no-files-found: error
+
+  release:
+    name: publish GitHub Release
+    needs: [version, linux, windows]
+    runs-on: ubuntu-22.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          path: dist
+          merge-multiple: true
+      - name: Checksums
+        working-directory: dist
+        run: |
+          sha256sum -- *.tar.gz *.zip > SHA256SUMS
+          cat SHA256SUMS
+      - name: Release notes from CHANGELOG.md
+        id: notes
+        env:
+          VERSION: ${{ needs.version.outputs.version }}
+        run: |
+          # The `## [VERSION]` section up to the next `## ` heading, minus link references.
+          awk -v v="$VERSION" '
+            /^## / { if (found) exit; if (index($0, "## [" v "]") == 1) { found = 1; next } }
+            found && !/^\[[^]]+\]: / { print }
+          ' CHANGELOG.md > notes.md || true
+          if grep -q '[^[:space:]]' notes.md; then
+            echo "Using CHANGELOG.md section for $VERSION:"; cat notes.md
+            echo "file=notes.md" >> "$GITHUB_OUTPUT"
+          else
+            echo "No CHANGELOG.md section for $VERSION; using generated notes."
+            echo "file=" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Create release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PRERELEASE: ${{ needs.version.outputs.prerelease }}
+          NOTES_FILE: ${{ steps.notes.outputs.file }}
+        run: |
+          args=(--title "adau-editor ${GITHUB_REF_NAME}" --verify-tag)
+          if [ "$PRERELEASE" = "true" ]; then args+=(--prerelease); fi
+          if [ -n "$NOTES_FILE" ]; then args+=(--notes-file "$NOTES_FILE"); else args+=(--generate-notes); fi
+          gh release create "$GITHUB_REF_NAME" "${args[@]}" dist/*.tar.gz dist/*.zip dist/SHA256SUMS

@@ -1,0 +1,6 @@
+START_CELL 
+#define_spi_coeff _@inst @auto_coeff
+#define_data _out auto
+xreg = coeff[_@inst];
+accum0 = 0 + coeff[2_POW_P0]*data[xreg];
+data[_out] = accum0;

@@ -1,0 +1,15 @@
+START_CELL 
+#define_data _in auto
+#define_data _in auto
+#define_data _in auto
+#define_data _out auto
+accum1 = 0 + coeff[2_POW_P0]*data[_in];
+data[_out] = accum1;
+accum0 = 0 + coeff[2_POW_P0]*data[_in], ucr;
+nop
+data[_out] = accum0, skip, acc0_gt_acc1;
+accum0 = 0 + coeff[2_POW_P0]*data[_in];
+accum1 = 0 + coeff[2_POW_P0]*data[_in], ucr;
+nop
+data[_out] = accum1, skip, acc0_gt_acc1;
+nop

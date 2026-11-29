@@ -1,0 +1,23 @@
+START_CELL 
+#define_spi_coeff spread_level_@inst @auto_coeff
+#define_spi_coeff alpha_spread_@inst @auto_coeff
+#define_data _in auto
+#define_data _in auto
+#define_data _out auto
+#define_data _out auto
+#define_data spread_zm1_@inst auto
+#define_data spread_@inst auto
+#define_data temp auto
+accum0 = 0 + coeff[2_POW_P0]*data[_in];
+accum0 = accum0 - coeff[spread_level_@inst]*data[spread_zm1_@inst];
+data[_out] = accum0;
+accum0 = 0 + coeff[2_POW_P0]*data[_in];
+accum0 = accum0 + coeff[spread_level_@inst]*data[spread_zm1_@inst];
+data[_out] = accum0;
+accum0 = 0 + coeff[2_POW_P0]*data[_in];
+accum0 = accum0 - coeff[2_POW_P0]*data[_in];
+accum0 = accum0 - coeff[2_POW_P0]*data[spread_zm1_@inst];
+data[temp] = accum0;
+accum0 = 0 + coeff[alpha_spread_@inst]*data[temp];
+accum0 = accum0 + coeff[2_POW_P0]*data[spread_zm1_@inst];
+data[spread_@inst] = accum0;

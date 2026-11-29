@@ -1,0 +1,9 @@
+START_CELL 
+#define_spi_coeff _@inst @auto_coeff
+#define_data _out auto
+xreg = coeff[_@inst];
+nop;
+accum0 = 0 + coeff[2_POW_P0]*data[xreg];
+nop;
+#write_trap_file @inst _out mult_out
+data[_out] = accum0;

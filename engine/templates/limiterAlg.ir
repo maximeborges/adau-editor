@@ -1,0 +1,114 @@
+START_CELL 
+#define_spi_coeff slope_1_@inst @auto_coeff
+#define_spi_coeff inter_1_@inst @auto_coeff
+#define_spi_coeff slope_2_@inst @auto_coeff
+#define_spi_coeff inter_2_@inst @auto_coeff
+#define_spi_coeff slope_3_@inst @auto_coeff
+#define_spi_coeff inter_3_@inst @auto_coeff
+#define_spi_coeff slope_4_@inst @auto_coeff
+#define_spi_coeff inter_4_@inst @auto_coeff
+#define_spi_coeff comp1_@inst @auto_coeff
+#define_spi_coeff comp2_@inst @auto_coeff
+#define_spi_coeff comp3_@inst @auto_coeff
+#define_data temp auto
+#define_spi_coeff threshold_@inst @auto_coeff
+#define_spi_coeff RMS_MONO_TCONST_@inst @auto_coeff
+#define_spi_coeff decay_@inst @auto_coeff
+#define_spi_coeff decaycomplement_@inst @auto_coeff
+#define_data _in auto
+#define_data _out auto
+#define_data _out auto
+#define_data _out auto
+#set_shiftreg_len 1
+#define_data ratio_zm1_@inst auto
+#define_data ratio_@inst auto
+#end_set_shiftreg
+#set_shiftreg_len 1
+#define_data rmshi_zm1_@inst auto
+#define_data rmshi_@inst auto
+#end_set_shiftreg
+#set_shiftreg_len 1
+#define_data rmslo_zm1_@inst auto
+#define_data rmslo_@inst auto
+#end_set_shiftreg
+#define_data x_sq_lo auto
+#define_data x_sq_hi auto
+#define_data filter_out auto
+accum0 = 0 + coeff[2_POW_P0]*data[_in];
+nop
+data[x_sq_hi] = accum0_abs;
+accum0 = accum0 + coeff[2_POW_P0]*data[zero];
+data[x_sq_lo] = accum0_shiftleft23;
+accum0 = 0 + coeff[2_POW_P0]*data[rmslo_zm1_@inst];
+accum0 = accum0 - coeff[RMS_MONO_TCONST_@inst]*data[rmslo_zm1_@inst];
+accum0 = accum0 + coeff[RMS_MONO_TCONST_@inst]*data[x_sq_lo];
+accum0 = accum0_shiftright23 + coeff[2_POW_P0]*data[rmshi_zm1_@inst];
+accum0 = accum0 - coeff[RMS_MONO_TCONST_@inst]*data[rmshi_zm1_@inst];
+accum0 = accum0 + coeff[RMS_MONO_TCONST_@inst]*data[x_sq_hi];
+nop
+data[rmshi_@inst] = accum0;
+data[rmslo_@inst] = accum0_shiftleft23;
+data[filter_out] = accum0;
+accum1 = 0 + coeff[comp1_@inst]*data[one];
+accum0 = 0 + coeff[2_POW_P0]*data[filter_out], ucr;
+accum0 = 0 + coeff[slope_1_@inst]*data[filter_out];
+accum0 = accum0 + coeff[inter_1_@inst]*data[one];
+data[temp] = accum0;
+accum0 = 0 + coeff[slope_2_@inst]*data[filter_out];
+accum0 = accum0 + coeff[inter_2_@inst]*data[one];
+data[temp] = accum0, skip, acc0_gt_acc1;
+accum1 = 0 + coeff[comp2_@inst]*data[one];
+accum0 = 0 + coeff[2_POW_P0]*data[filter_out], ucr;
+accum0 = 0 + coeff[slope_3_@inst]*data[filter_out];
+accum0 = accum0 + coeff[inter_3_@inst]*data[one];
+data[temp] = accum0, skip, acc0_gt_acc1;
+accum1 = 0 + coeff[comp3_@inst]*data[one];
+accum0 = 0 + coeff[2_POW_P0]*data[filter_out], ucr;
+accum0 = 0 + coeff[slope_4_@inst]*data[filter_out];
+accum0 = accum0 + coeff[inter_4_@inst]*data[one];
+data[temp] = accum0, skip, acc0_gt_acc1;
+nop
+yreg = data[temp];
+accum0 = 0 - coeff[yreg]*data[filter_out];
+accum0 = accum0 + coeff[2_POW_P1]*data[one];
+data[temp] = accum0;
+accum0 = 0 + coeff[yreg]*data[temp];
+data[temp] = accum0;
+yreg = data[temp];
+accum0 = 0 - coeff[yreg]*data[filter_out];
+accum0 = accum0 + coeff[2_POW_P1]*data[one];
+data[temp] = accum0;
+accum0 = 0 + coeff[yreg]*data[temp];
+data[temp] = accum0;
+yreg = data[temp];
+accum0 = 0 - coeff[yreg]*data[filter_out];
+accum0 = accum0 + coeff[2_POW_P1]*data[one];
+data[temp] = accum0;
+accum0 = 0 + coeff[yreg]*data[temp];
+data[temp] = accum0;
+yreg = data[temp];
+xreg = coeff[threshold_@inst];
+accum0 = 0 + coeff[yreg]*data[xreg];
+data[ratio_@inst] = accum0;
+nop
+accum1 = 0 + coeff[2_POW_P0]*data[ratio_@inst];
+accum0 = 0 + coeff[2_POW_P0]*data[one], ucr;
+nop
+data[ratio_@inst] = accum0, skip, acc0_gt_acc1;
+nop
+accum1 = 0 + coeff[2_POW_P0]*data[ratio_@inst];
+accum0 = 0 + coeff[2_POW_P0]*data[ratio_zm1_@inst], ucr;
+accum0 = 0 + coeff[decay_@inst]*data[ratio_@inst];
+accum0 = accum0 - coeff[decay_@inst]*data[ratio_zm1_@inst];
+accum0 = accum0 + coeff[2_POW_P0]*data[ratio_zm1_@inst];
+data[ratio_@inst]= accum0, skip, acc0_gt_acc1
+nop
+accum0 = 0 + coeff[2_POW_P0]*data[ratio_@inst];
+data[_out] =accum0;
+accum0 = accum0 - coeff[decaycomplement_@inst]*data[one], ucr;
+accum0 = 0 + coeff[2_POW_P0]*data[one]
+accum0 = 0 + coeff[2_POW_P0]*data[zero], skip, acc0_lte_0;
+data[_out] = accum0
+yreg = data[ratio_@inst];
+accum0 = 0 + coeff[yreg]*data[_in];
+data[_out] = accum0;

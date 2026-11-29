@@ -1,0 +1,11 @@
+START_CELL 
+#define_data _in auto
+#define_data _out auto
+#define_data _out auto
+#define_spi_coeff LowInvert_@inst @auto_coeff
+accum0 = 0 + coeff[LowInvert_@inst] * data[_in];
+nop
+data[biquad_in_zm0_0_@inst] = accum0
+accum0 = 0 + coeff[LowInvert_@inst] * data[_in];
+nop
+data[biquad_in_zm0_0_@inst] = accum0

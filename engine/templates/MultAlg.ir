@@ -1,0 +1,10 @@
+START_CELL 
+#define_data _in auto
+#define_data _in auto
+#define_data _out auto
+#define_data channelone auto
+accum0 = 0 + coeff[2_POW_P0]*data[_in];
+data[channelone] = accum0;
+yreg = data[channelone];
+accum0 = 0 + coeff[yreg]*data[_in];
+data[_out] = accum0;

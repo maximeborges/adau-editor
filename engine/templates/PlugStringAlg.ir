@@ -1,0 +1,40 @@
+START_CELL 
+#define_data _in auto
+#define_data _out auto
+#define_data iir_data_delayoutput1_lo auto
+#define_data iir_data_delayoutput0_lo auto
+#define_data feedback_zm1 auto
+#define_data feedback auto
+#define_data old_in_zm1 auto
+#define_data old_in_zmp1 auto
+#define_data old_in auto
+#define_data triggerout auto
+#define_spi_coeff feedbackgain @auto_coeff
+#define_spi_coeff FistOrderSingle101 @auto_coeff
+#define_spi_coeff FistOrderSingle121 @auto_coeff
+#define_data buffer auto
+#auto = auto + 350
+#define_spi_coeff pbuffer @auto_coeff
+#define_data lowpassinput_zm1 auto
+#define_data lowpassinput auto
+#define_data lowpassout auto
+accum0 = 0 + coeff[2_POW_P0]*data[_in];
+data[old_in]=accum0;
+accum0 = accum0 - coeff[2_POW_P0]*data[old_in_zm1];
+accum0 = accum0 + coeff[feedbackgain]*data[feedback_zm1];
+data[triggerout]=accum0;
+nop;
+data[_out]=accum0;
+accum0 = 0 + coeff[FistOrderSingle121]*data[iir_data_delayoutput1_lo]
+accum0 = accum0_shiftright23 + coeff[FistOrderSingle121]*data[lowpassinput_zm1];
+accum0 = accum0 + coeff[FistOrderSingle101]*data[triggerout];
+data[lowpassout]=accum0;
+nop;
+data[iir_data_delayoutput0_lo] = accum0_shiftleft23;
+xreg = coeff[pbuffer];
+accum0 = 0 + coeff[2_POW_P0]*data[buffer];
+data[lowpassinput]=accum0;
+accum0 = 0 + coeff[2_POW_P0]*data[lowpassout];
+data[buffer + xreg] = accum0;
+nop;
+data[feedback] = accum0

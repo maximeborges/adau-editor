@@ -1,0 +1,51 @@
+START_CELL 
+#define_spi_coeff TCONST_@inst @auto_coeff
+#define_spi_coeff hold_@inst @auto_coeff
+#define_spi_coeff decay_@inst @auto_coeff
+#define_data _in  auto
+#define_data rmshi_zm1_@inst auto
+#define_data rmshi_@inst auto
+#define_data rmslo_zm1_@inst auto
+#define_data rmslo_@inst auto
+#define_data held_db_zm1_@inst auto
+#define_data held_db_@inst auto
+#define_data hold_count_zm1_@inst auto
+#define_data hold_count_@inst auto
+#define_data x_sq_hi auto
+#define_data x_sq_lo auto
+#define_data dbout auto
+#define_data _out auto
+yreg = data[_in];
+accum0 = 0 + coeff[yreg]*data[_in];
+nop;
+data[x_sq_hi] = accum0;
+data[x_sq_lo] = accum0_shiftleft23;
+accum0 = 0 + coeff[2_POW_P0]*data[rmslo_zm1_@inst];
+accum0 = accum0 - coeff[TCONST_@inst]*data[rmslo_zm1_@inst];
+accum0 = accum0 + coeff[TCONST_@inst]*data[x_sq_lo];
+accum0 = accum0_shiftright23 + coeff[2_POW_P0]*data[rmshi_zm1_@inst];
+accum0 = accum0 - coeff[TCONST_@inst]*data[rmshi_zm1_@inst];
+dbreg = accum0 + coeff[TCONST_@inst]*data[x_sq_hi];
+accum0 = accum0 + coeff[TCONST_@inst]*data[x_sq_hi];
+nop;
+data[rmshi_@inst] = accum0;
+data[rmslo_@inst] = accum0_shiftleft23;
+data[dbout] = db;
+accum0 = 0 + coeff[2_POW_P0]*data[hold_count_zm1_@inst], ucr;
+data[hold_count_@inst] = accum0;
+accum0 = 0 + coeff[2_POW_P0]*data[held_db_zm1_@inst];
+accum0 = accum0 - coeff[decay_@inst]*data[ONE], skip, acc0_gt_0;
+data[held_db_@inst] = accum0;
+accum0 = accum0 - coeff[2_POW_P0]*data[dbout], ucr;
+accum0 = 0 + coeff[2_POW_P0]*data[dbout];
+data[held_db_@inst] = accum0, skip, acc0_gt_0;
+accum0 = 0 + coeff[hold_@inst]*data[ONE];
+data[hold_count_@inst] = accum0, skip, acc0_gt_0;
+nop;
+accum0 = 0 + coeff[2_POW_P0]*data[hold_count_@inst], ucr;
+accum0 = accum0 - coeff[2_POW_P0]*data[2M23];
+data[hold_count_@inst] = accum0, skip, acc0_eq_0;
+accum0 = 0 + coeff[2_POW_P0]*data[held_db_@inst];
+#write_trap_file @inst single_out mult_out
+accum0 = 0 + coeff[2_POW_P0]*data[_in];
+data[_out] = accum0;

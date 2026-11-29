@@ -1,0 +1,21 @@
+START_CELL 
+#set_shiftreg_len 1
+#define_data input_zm1_@inst auto
+#define_data _in auto
+#end_set_shiftreg
+#define_data _out auto
+#define_spi_coeff Cross_@inst @auto_coeff
+#define_data temp auto
+accum0 = 0 + coeff[2_POW_P0]*data[input_zm1_@inst];
+accum0 = accum0 - coeff[Cross_@inst]*data[one], ucr;
+accum1 = 0 - coeff[2_POW_P0]*data[one], skip, acc0_gt_0;
+accum1 = 0 + coeff[2_POW_P0]*data[one], skip, acc0_lte_0 ;
+accum0 = 0 + coeff[2_POW_P0]*data[_in];
+accum0 = accum0 - coeff[Cross_@inst]*data[one], ucr;
+accum1 = accum1 - coeff[2_POW_P0]*data[one], skip, acc0_gt_0;
+accum1 = accum1 + coeff[2_POW_P0]*data[one], skip, acc0_lte_0;
+data[temp] = accum1;
+accum0 = 0 + coeff[2_POW_P0]*data[temp], ucr
+accum0 = 0 + coeff[2_POW_P0]*data[one];
+accum0 = 0 + coeff[2_POW_P0]*data[zero], skip, acc0_eq_0;
+data[_out] = accum0;

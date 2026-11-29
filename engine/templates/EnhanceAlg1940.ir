@@ -1,0 +1,93 @@
+START_CELL 
+/** stuff that might not work from switchover from 1940:
+/** - saturation at 1.0 at end
+/** - xreg, yreg scaling stuff
+#define_spi_coeff freq_varq_@inst @auto_coeff
+#define_spi_coeff iir_coeff_0_biq_@inst @auto_coeff
+#define_spi_coeff iir_coeff_1_biq_@inst @auto_coeff
+#define_spi_coeff iir_coeff_2_biq_@inst @auto_coeff
+#define_spi_coeff iir_coeff_3_biq_@inst @auto_coeff
+#define_spi_coeff iir_coeff_4_biq_@inst @auto_coeff
+#define_spi_coeff TCONST_comp_@inst @auto_coeff
+#define_spi_coeff compthresh_@inst @auto_coeff
+#define_spi_coeff lowlevel_boost_@inst @auto_coeff
+/** low_level_boost is the min value of 1/q, so smaller values make bigger peaks
+/** input is basspeak_in, output is hipass_out **/
+#define_data _in auto
+#define_data fback_zm1_@inst auto 
+#define_data fback_@inst auto
+#define_data lowpass_out_zm1_varq_@inst auto 
+#define_data lowpass_out_@inst auto
+#define_data bandpass_out_zm1_varq_@inst auto
+#define_data bandpass_out_@inst auto
+#define_data _out  auto
+#define_data biquad_in_zm2_biq_@inst  auto
+#define_data biquad_in_zm1_biq_@inst  auto
+#define_data biquad_in_zm0_biq_@inst  auto
+#define_data biquad_out_zm2_biq_@inst auto
+#define_data biquad_out_zm1_biq_@inst auto
+#define_data biquad_out_@inst auto
+#define_data rmshi_zm1_comp_@inst auto
+#define_data rmshi_comp_@inst auto
+#define_data rmslo_zm1_comp_@inst auto
+#define_data rmslo_comp_@inst auto
+#define_data delta_@inst auto
+#define_data temp auto
+#define_data x_sq_hi_@inst auto
+#define_data x_sq_lo_@inst auto
+#define_data dbout_@inst auto
+#define_data db_int_@inst auto
+#define_data db_fract_@inst auto
+/**cell_name state_filter_varQ 
+/** note that the q control is 1/Q; load table accordingly!
+/** Second Integrator - Lowpass output
+accum0 = 0 + coeff[freq_varq_@inst]*data[bandpass_out_zm1_varq_@inst];
+accum0 = accum0 + coeff[2_POW_P0]*data[lowpass_out_zm1_varq_@inst];
+data[lowpass_out_@inst] = accum0;
+/** Do highpass output
+accum0 = 0 - coeff[2_POW_P0]*data[lowpass_out_@inst];
+accum0 = accum0 + coeff[2_POW_P0]*data[_in];
+yreg = data[fback_zm1_@inst];
+accum0 = accum0 - coeff[yreg]*data[bandpass_out_zm1_varq_@inst];
+data[_out] = accum0;
+nop
+/** First Integrator - Bandpass output
+accum0 = 0 + coeff[freq_varq_@inst]*data[_out];
+accum0 = accum0 + coeff[2_POW_P0]*data[bandpass_out_zm1_varq_@inst];
+data[bandpass_out_@inst] = accum0;
+/*********************sp biquad to band-limit the input to the RMS**************/
+accum0 = 0 + coeff[2_POW_P0]*data[_out];
+data[biquad_in_zm0_biq_@inst] = accum0;
+accum0 = 0 + coeff[iir_coeff_3_biq_@inst]*data[biquad_out_zm1_biq_@inst];
+accum0 = accum0 + coeff[iir_coeff_4_biq_@inst]*data[biquad_out_zm2_biq_@inst];
+/** now do the feed-forward **/
+accum0 = accum0 + coeff[iir_coeff_0_biq_@inst]*data[biquad_in_zm0_biq_@inst];
+accum0 = accum0 + coeff[iir_coeff_1_biq_@inst]*data[biquad_in_zm1_biq_@inst];
+accum0 = accum0 + coeff[iir_coeff_2_biq_@inst]*data[biquad_in_zm2_biq_@inst];
+data[biquad_out_@inst] = accum0;
+/****compressor, remember the table controls 1/Q, so small values make high peaks ****/
+/**** do x^2 **/
+yreg = data[biquad_out_@inst];
+accum0 = 0 + coeff[yreg]*data[biquad_out_@inst];
+nop
+data[x_sq_hi_@inst] = accum0;
+data[x_sq_lo_@inst] = accum0_shiftleft23;
+/*** load accum with low-word rms value **/
+accum0 = 0 + coeff[2_POW_P0]*data[rmslo_zm1_comp_@inst];
+accum0 = accum0 - coeff[TCONST_comp_@inst]*data[rmslo_zm1_comp_@inst];
+accum0 = accum0 + coeff[TCONST_comp_@inst]*data[x_sq_lo_@inst];
+/**** now repeat for the hi-order words **/
+accum0 = accum0_shiftright23 + coeff[2_POW_P0]*data[rmshi_zm1_comp_@inst]; 
+accum0 = accum0 - coeff[TCONST_comp_@inst]*data[rmshi_zm1_comp_@inst];
+accum0 = accum0 + coeff[TCONST_comp_@inst]*data[x_sq_hi_@inst];
+/**** now store double-prec mean-sq result **/
+nop
+data[rmshi_comp_@inst] = accum0;
+data[rmslo_comp_@inst] = accum0_shiftleft23;
+accum1 = 0 + coeff[lowlevel_boost_@inst]*data[one];
+accum0 = accum1 + coeff[compthresh_@inst]*data[rmshi_comp_@inst]; 
+/** saturate to MAX of 1.0 **/
+accum0 = accum0 - coeff[2_POW_P0]*data[one], ucr;
+accum0 = accum1 + coeff[compthresh_@inst]*data[rmshi_comp_@inst]; 
+accum0 = 0 + coeff[2_POW_P0]*data[one], skip, acc0_lte_0
+data[fback_@inst] = accum0;

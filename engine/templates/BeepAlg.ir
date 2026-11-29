@@ -1,0 +1,23 @@
+START_CELL 
+#define_spi_coeff enable_@inst @auto_coeff
+#define_spi_coeff kick_@inst @auto_coeff
+#define_spi_coeff beep_freq_@inst @auto_coeff
+#define_data start_zm1_@inst  auto
+#define_data start_@inst  auto
+#define_data integr1_zm1_@inst auto
+#define_data integr1_@inst auto
+#set_shiftreg_len 1
+#define_data integr2_zm1_@inst auto
+#define_data _out auto
+#end_set_shiftreg
+xreg = coeff[kick_@inst];
+accum0 = 0 + coeff[2_POW_P1]*data[xreg];
+data[start_@inst] = accum0;
+accum0 = 0 + coeff[beep_freq_@inst]*data[integr1_zm1_@inst];
+accum0 = accum0 + coeff[enable_@inst]*data[integr2_zm1_@inst];
+data[_out] = accum0
+accum0 = 0 + coeff[enable_@inst]*data[integr1_zm1_@inst];
+accum0 = accum0 - coeff[2_POW_P0]*data[_out];
+accum0 = accum0 + coeff[2_POW_P0]*data[start_@inst];
+accum0 = accum0 - coeff[2_POW_P0]*data[start_zm1_@inst];
+data[integr1_@inst] = accum0;

@@ -1,0 +1,25 @@
+START_CELL 
+#define_data _in auto
+#define_data _out auto
+#define_spi_coeff mute_@inst @auto_coeff
+#define_spi_coeff step_@inst @auto_coeff
+#set_shiftreg_len 2
+#define_data currentvalue_zm1_@inst auto
+#define_data currentvalue_@inst auto
+#end_set_shiftreg
+#define_data currentvalue_zm1_lo_@inst auto
+#define_data currentvalue_lo_@inst auto
+#define_data dif_@inst auto
+accum0 = 0 + coeff[mute_@inst]*data[ONE];
+accum0 = accum0 - coeff[2_POW_P0]*data[currentvalue_zm1_@inst];
+data[dif_@inst] = accum0;
+accum0 = 0 + coeff[2_POW_P0]*data[currentvalue_zm1_lo_@inst];
+accum0 = accum0_shiftright23 + coeff[2_POW_P0]*data[currentvalue_zm1_@inst];
+accum0 = accum0 + coeff[step_@inst]*data[dif_@inst];
+data[currentvalue_@inst] = accum0;
+yreg = data[currentvalue_@inst];
+data[currentvalue_lo_@inst] = accum0_shiftleft23;
+nop
+accum0 = 0 + coeff[yreg]*data[_in];
+data[_out] = accum0;
+nop;

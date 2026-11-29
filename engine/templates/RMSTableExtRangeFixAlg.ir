@@ -1,0 +1,123 @@
+START_CELL 
+/*** input terminal rms_in **/
+/*** output terminals table1_out
+#define_spi_coeff _@inst @auto_coeff
+#define_spi_coeff _p1_@inst @auto_coeff
+#increment_autocoeff 39
+
+#define_spi_coeff RMS_@inst @auto_coeff
+#define_spi_coeff hold_@inst @auto_coeff
+#define_spi_coeff decay_@inst @auto_coeff
+/** pins, will get replaced with ext net name **/
+#define_data _in auto
+#define_data _out auto
+
+/** not pins, will get replaced with _inst name to make unique **/
+
+#define_data rmshi_zm1_@inst auto
+#define_data rmshi_@inst auto
+
+#define_data rmslo_zm1_@inst auto 
+#define_data rmslo_@inst auto
+
+#define_data held_db_zm1_@inst auto
+#define_data held_db_@inst auto
+#define_data hold_count_zm1_@inst auto
+#define_data hold_count_@inst auto
+#define_data delta auto
+#define_data temp auto
+#define_data x_sq_hi auto
+#define_data x_sq_lo auto
+#define_data dbout auto
+#define_data db_int auto
+#define_data db_fract auto
+#define_spi_coeff level_@inst @auto_coeff
+#define_spi_coeff low_limit_@inst @auto_coeff
+#define_data scale_dwn_signal_@inst auto
+#define_data rmscomhi_zm1_@inst auto
+#define_data rmscomhi_@inst auto
+#define_data compare_db_out_@inst auto
+accum1 = 0 + coeff[level_@inst]*data[one]
+
+/**** do x^2 **/
+yreg = data[_in];
+accum0 = 0 + coeff[yreg]*data[_in];
+nop;
+data[x_sq_hi] = accum0;
+data[x_sq_lo] = accum0_shiftleft23;
+accum0 = 0 + coeff[2_POW_M4]*data[_in]
+data[scale_dwn_signal_@inst] = accum0
+yreg = data[scale_dwn_signal_@inst]
+accum0 = 0 + coeff[yreg]*data[scale_dwn_signal_@inst]
+data[scale_dwn_signal_@inst] = accum0
+accum0 = 0 + coeff[2_POW_P0]*data[rmscomhi_zm1_@inst]
+accum0 = accum0 - coeff[RMS_@inst]*data[rmscomhi_zm1_@inst]
+accum0 = accum0 + coeff[RMS_@inst]*data[scale_dwn_signal_@inst], ucr
+data[rmscomhi_@inst] = accum0
+/*** load accum0 with low-word rms value **/
+accum0 = 0 + coeff[2_POW_P0]*data[rmslo_zm1_@inst];
+accum0 = accum0 - coeff[RMS_@inst]*data[rmslo_zm1_@inst];
+accum0 = accum0 + coeff[RMS_@inst]*data[x_sq_lo];
+/**** now repeat for the hi-order words **/
+accum0 = accum0_shiftright23 + coeff[2_POW_P0]*data[rmshi_zm1_@inst];
+accum0 = accum0 - coeff[RMS_@inst]*data[rmshi_zm1_@inst];
+accum0 = accum0 + coeff[RMS_@inst]*data[x_sq_hi]
+data[rmshi_@inst] = accum0
+accum1 = accum0 + coeff[2_POW_P0]*data[zero]
+data[rmslo_@inst] = accum0_shiftleft23
+accum0 = 0 + coeff[2_POW_P0]*data[rmscomhi_@inst]
+dbreg = accum0 + coeff[2_POW_P0]*data[zero]
+dbreg = accum1 + coeff[2_POW_P0]*data[zero], skip, acc0_gt_acc1
+accum0 = 0 + coeff[2_POW_M2]*data[one]
+nop
+data[compare_db_out_@inst] = db
+accum0 = accum0 + coeff[2_POW_P0]*data[compare_db_out_@inst]
+data[dbout] = accum0
+nop
+data[dbout] = db, skip, acc0_gt_acc1
+/** if hold_count = 0, decrement held_db by spi_decay **/
+accum0 = 0 + coeff[2_POW_P0]*data[hold_count_zm1_@inst], ucr;
+data[hold_count_@inst] = accum0;
+accum0 = 0 + coeff[2_POW_P0]*data[held_db_zm1_@inst];
+accum0 = accum0 - coeff[decay_@inst]*data[ONE], skip, acc0_gt_0;
+data[held_db_@inst] = accum0;
+
+/** if held_db <= db {held_db = db, hold_count = spi_hold} **/
+accum0 = accum0 - coeff[2_POW_P0]*data[dbout], ucr;
+#write_trap_file @inst rms_db_out MDI
+accum0 = 0 + coeff[2_POW_P0]*data[dbout];
+data[held_db_@inst] = accum0, skip, acc0_gt_0;
+accum0 = 0 + coeff[hold_@inst]*data[ONE];
+data[hold_count_@inst] = accum0, skip, acc0_gt_0;
+/** new nop below: **/ 
+nop;
+
+/** if (hold_count > 0), hold_count--;
+accum0 = 0 + coeff[2_POW_P0]*data[hold_count_@inst], ucr;
+accum0 = accum0 - coeff[2_POW_P0]*data[2M23];
+nop
+data[hold_count_@inst] = accum0, skip, acc0_eq_0;
+
+
+/*** break held db into integer and fract parts **/
+accum0 = 0 + coeff[2_POW_M18]*data[held_db_@inst], ucr
+accum1 = accum0 + coeff[2_POW_P0]*data[ZERO]
+accum0 = 0 + coeff[low_limit_@inst]*data[ONE]
+accum0 = accum1 + coeff[2_POW_M18]*data[ZERO], skip,acc0_lte_0
+nop;
+data[db_int] = accum0;
+data[db_fract] = accum0_shiftleft23;
+yreg = data[db_int];
+nop;
+/** compute delta **/
+xreg = coeff[_p1_@inst + yreg];
+accum0 = 0 + coeff[2_POW_P0]*data[xreg];
+xreg = coeff[_@inst + yreg];
+accum0 = accum0 - coeff[2_POW_P0]*data[xreg];
+data[delta] = accum0;
+ 
+/** do the interpolation **/
+yreg = data[db_fract];
+accum0 = 0 + coeff[yreg]*data[delta];
+accum0 = accum0 + coeff[2_POW_P0]*data[xreg];
+data[_out] = accum0;

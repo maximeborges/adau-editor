@@ -1,0 +1,188 @@
+START_CELL 
+#define_data _in auto
+#define_data _out auto
+#define_data _out auto
+#define_spi_coeff ap1a__@inst @auto_coeff
+#define_spi_coeff ap2a__@inst @auto_coeff
+#define_spi_coeff ap3a__@inst @auto_coeff
+#define_spi_coeff ap4a__@inst @auto_coeff
+#define_spi_coeff ap5a__@inst @auto_coeff
+#define_spi_coeff ap6a__@inst @auto_coeff
+#define_spi_coeff ap7a__@inst @auto_coeff
+#define_spi_coeff ap8a_a1__@inst @auto_coeff
+#define_spi_coeff ap8a_a2__@inst @auto_coeff
+#define_spi_coeff ap9a_a1__@inst @auto_coeff
+#define_spi_coeff ap9a_a2__@inst @auto_coeff
+#define_spi_coeff ap10a_a1__@inst @auto_coeff
+#define_spi_coeff ap10a_a2__@inst @auto_coeff
+#define_spi_coeff ap1b__@inst @auto_coeff
+#define_spi_coeff ap2b__@inst @auto_coeff
+#define_spi_coeff ap3b__@inst @auto_coeff
+#define_spi_coeff ap4b__@inst @auto_coeff
+#define_spi_coeff ap5b__@inst @auto_coeff
+#define_spi_coeff ap6b__@inst @auto_coeff
+#define_spi_coeff ap7b__@inst @auto_coeff
+#define_spi_coeff ap8b_a1__@inst @auto_coeff
+#define_spi_coeff ap8b_a2__@inst @auto_coeff
+#define_spi_coeff ap9b_a1__@inst @auto_coeff
+#define_spi_coeff ap9b_a2__@inst @auto_coeff
+#define_spi_coeff ap10b_a1__@inst @auto_coeff
+#define_spi_coeff ap10b_a2__@inst @auto_coeff
+#define_data ap1a_in_zm1__@inst auto
+#define_data ap1a_in_zm0__@inst auto
+#define_data ap1a_out_zm1__@inst auto
+#define_data ap1a_out_zm0__@inst auto
+#define_data ap2a_out_zm1__@inst auto
+#define_data ap2a_out_zm0__@inst auto
+#define_data ap3a_out_zm1__@inst auto
+#define_data ap3a_out_zm0__@inst auto
+#define_data ap4a_out_zm1__@inst auto
+#define_data ap4a_out_zm0__@inst auto
+#define_data ap5a_out_zm1__@inst auto
+#define_data ap5a_out_zm0__@inst auto
+#define_data ap6a_out_zm1__@inst auto
+#define_data ap6a_out_zm0__@inst auto
+#define_data ap7a_out_zm2__@inst auto
+#define_data ap7a_out_zm1__@inst auto
+#define_data ap7a_out_zm0__@inst auto
+#define_data ap8a_in_zm2__@inst auto 
+#define_data ap8a_in_zm1__@inst auto 
+#define_data ap8a_in_zm0__@inst auto 
+#define_data ap8a_out_zm2__@inst auto
+#define_data ap8a_out_zm1__@inst auto
+#define_data ap8a_out_zm0__@inst auto
+#define_data ap9a_out_zm2__@inst auto
+#define_data ap9a_out_zm1__@inst auto
+#define_data ap9a_out_zm0__@inst auto
+#define_data ap10a_out_zm2__@inst auto
+#define_data ap10a_out_zm1__@inst auto
+#define_data ap10a_out_zm0__@inst auto
+#define_data ap1b_in_zm1__@inst auto
+#define_data ap1b_in_zm0__@inst auto
+#define_data ap1b_out_zm1__@inst auto
+#define_data ap1b_out_zm0__@inst auto
+#define_data ap2b_out_zm1__@inst auto
+#define_data ap2b_out_zm0__@inst auto
+#define_data ap3b_out_zm1__@inst auto
+#define_data ap3b_out_zm0__@inst auto
+#define_data ap4b_out_zm1__@inst auto
+#define_data ap4b_out_zm0__@inst auto
+#define_data ap5b_out_zm1__@inst auto
+#define_data ap5b_out_zm0__@inst auto
+#define_data ap6b_out_zm1__@inst auto
+#define_data ap6b_out_zm0__@inst auto
+#define_data ap7b_out_zm2__@inst auto
+#define_data ap7b_out_zm1__@inst auto
+#define_data ap7b_out_zm0__@inst auto
+#define_data ap8b_in_zm2__@inst auto
+#define_data ap8b_in_zm1__@inst auto
+#define_data ap8b_in_zm0__@inst auto
+#define_data ap8b_out_zm2__@inst auto
+#define_data ap8b_out_zm1__@inst auto
+#define_data ap8b_out_zm0__@inst auto
+#define_data ap9b_out_zm2__@inst auto
+#define_data ap9b_out_zm1__@inst auto
+#define_data ap9b_out_zm0__@inst auto
+#define_data ap10b_out_zm2__@inst auto
+#define_data ap10b_out_zm1__@inst auto
+#define_data ap10b_out_zm0__@inst auto
+accum0 = 0 + coeff[2_POW_P0]*data[_in];
+nop
+data[ap1a_in_zm0__@inst] = accum0
+data[ap1b_in_zm0__@inst] = accum0
+accum0 = 0 - coeff[ap1a__@inst ]*data[ap1a_out_zm1__@inst]
+accum0 = accum0 + coeff[ap1a__@inst ]*data[ap1a_in_zm0__@inst]
+accum0 = accum0 + coeff[2_pow_p0]*data[ap1a_in_zm1__@inst]
+data[ap1a_out_zm0__@inst] = accum0;
+accum0 = 0 - coeff[ap2a__@inst]*data[ap2a_out_zm1__@inst]
+accum0 = accum0 + coeff[ap2a__@inst ]*data[ap1a_out_zm0__@inst]
+accum0 = accum0 + coeff[2_pow_p0]*data[ap1a_out_zm1__@inst]
+data[ap2a_out_zm0__@inst ] = accum0;
+accum0 = 0 - coeff[ap3a__@inst]*data[ap3a_out_zm1__@inst ];
+accum0 = accum0 + coeff[ap3a__@inst ]*data[ap2a_out_zm0__@inst];
+accum0 = accum0 + coeff[2_pow_p0]*data[ap2a_out_zm1__@inst]
+data[ap3a_out_zm0__@inst ] = accum0;
+accum0 = 0 - coeff[ap4a__@inst ]*data[ap4a_out_zm1__@inst];
+accum0 = accum0 + coeff[ap4a__@inst ]*data[ap3a_out_zm0__@inst];
+accum0 = accum0 + coeff[2_pow_p0]*data[ap3a_out_zm1__@inst];
+data[ap4a_out_zm0__@inst ] = accum0;
+accum0 = 0 - coeff[ap5a__@inst ]*data[ap5a_out_zm1__@inst];
+accum0 = accum0 + coeff[ap5a__@inst ]*data[ap4a_out_zm0__@inst];
+accum0 = accum0 + coeff[2_pow_p0]*data[ap4a_out_zm1__@inst];
+data[ap5a_out_zm0__@inst ] = accum0;
+accum0 = 0 - coeff[ap6a__@inst ]*data[ap6a_out_zm1__@inst];
+accum0 = accum0 + coeff[ap6a__@inst ]*data[ap5a_out_zm0__@inst ];
+accum0 = accum0 + coeff[2_pow_p0]*data[ap5a_out_zm1__@inst];
+data[ap6a_out_zm0__@inst ] = accum0;
+accum0 = 0 - coeff[ap7a__@inst ]*data[ap7a_out_zm1__@inst];
+accum0 = accum0 + coeff[ap7a__@inst ]*data[ap6a_out_zm0__@inst];
+accum0 = accum0 + coeff[2_pow_p0]*data[ap6a_out_zm1__@inst];
+data[ap7a_out_zm0__@inst ] = accum0;
+accum0 = 0 - coeff[ap8a_a2__@inst ]*data[ap8a_out_zm2__@inst];
+accum0 = accum0 - coeff[ap8a_a1__@inst ]*data[ap8a_out_zm1__@inst];
+accum0 = accum0 + coeff[ap8a_a2__@inst ]*data[ap7a_out_zm0__@inst];
+accum0 = accum0 + coeff[ap8a_a1__@inst ]*data[ap7a_out_zm1__@inst];
+accum0 = accum0 + coeff[2_pow_p0]*data[ap7a_out_zm2__@inst ];
+data[ap8a_out_zm0__@inst ] = accum0;
+accum0 = 0 - coeff[ap9a_a2__@inst ]*data[ap9a_out_zm2__@inst];
+accum0 = accum0 - coeff[ap9a_a1__@inst ]*data[ap9a_out_zm1__@inst];
+accum0 = accum0 + coeff[ap9a_a2__@inst ]*data[ap8a_out_zm0__@inst];
+accum0 = accum0 + coeff[ap9a_a1__@inst ]*data[ap8a_out_zm1__@inst];
+accum0 = accum0 + coeff[2_pow_p0]*data[ap8a_out_zm2__@inst];
+data[ap9a_out_zm0__@inst ] = accum0;
+accum0 = 0 - coeff[ap10a_a2__@inst ]*data[ap10a_out_zm2__@inst];
+accum0 = accum0 - coeff[ap10a_a1__@inst ]*data[ap10a_out_zm1__@inst];
+accum0 = accum0 + coeff[ap10a_a2__@inst ]*data[ap9a_out_zm0__@inst];
+accum0 = accum0 + coeff[ap10a_a1__@inst ]*data[ap9a_out_zm1__@inst];
+accum0 = accum0 + coeff[2_pow_p0]*data[ap9a_out_zm2__@inst];
+nop
+data[ap10a_out_zm0__@inst ] = accum0;
+data[_out] = accum0;
+accum0 = 0 - coeff[ap1b__@inst ]*data[ap1b_out_zm1__@inst];
+accum0 = accum0 + coeff[ap1b__@inst ]*data[ap1b_in_zm0__@inst];
+accum0 = accum0 + coeff[2_pow_p0]*data[ap1b_in_zm1__@inst];
+data[ap1b_out_zm0__@inst ] = accum0;
+accum0 = 0 - coeff[ap2b__@inst ]*data[ap2b_out_zm1__@inst];
+accum0 = accum0 + coeff[ap2b__@inst ]*data[ap1b_out_zm0__@inst];
+accum0 = accum0 + coeff[2_pow_p0]*data[ap1b_out_zm1__@inst];
+data[ap2b_out_zm0__@inst ] = accum0;
+accum0 = 0 - coeff[ap3b__@inst ]*data[ap3b_out_zm1__@inst];
+accum0 = accum0 + coeff[ap3b__@inst ]*data[ap2b_out_zm0__@inst];
+accum0 = accum0 + coeff[2_pow_p0]*data[ap2b_out_zm1__@inst];
+data[ap3b_out_zm0__@inst ] = accum0;
+accum0 = 0 - coeff[ap4b__@inst ]*data[ap4b_out_zm1__@inst ];
+accum0 = accum0 + coeff[ap4b__@inst ]*data[ap3b_out_zm0__@inst ];
+accum0 = accum0 + coeff[2_pow_p0]*data[ap3b_out_zm1__@inst ];
+data[ap4b_out_zm0__@inst ] = accum0;
+accum0 = 0 - coeff[ap5b__@inst ]*data[ap5b_out_zm1__@inst ];
+accum0 = accum0 + coeff[ap5b__@inst ]*data[ap4b_out_zm0__@inst ];
+accum0 = accum0 + coeff[2_pow_p0]*data[ap4b_out_zm1__@inst ];
+data[ap5b_out_zm0__@inst ] = accum0;
+accum0 = 0 - coeff[ap6b__@inst ]*data[ap6b_out_zm1__@inst ];
+accum0 = accum0 + coeff[ap6b__@inst ]*data[ap5b_out_zm0__@inst ];
+accum0 = accum0 + coeff[2_pow_p0]*data[ap5b_out_zm1__@inst ];
+data[ap6b_out_zm0__@inst ] = accum0;
+accum0 = 0 - coeff[ap7b__@inst ]*data[ap7b_out_zm1__@inst ];
+accum0 = accum0 + coeff[ap7b__@inst ]*data[ap6b_out_zm0__@inst ];
+accum0 = accum0 + coeff[2_pow_p0]*data[ap6b_out_zm1__@inst ];
+data[ap7b_out_zm0__@inst ] = accum0;
+accum0 = 0 - coeff[ap8b_a2__@inst ]*data[ap8b_out_zm2__@inst ];
+accum0 = accum0 - coeff[ap8b_a1__@inst ]*data[ap8b_out_zm1__@inst ];
+accum0 = accum0 + coeff[ap8b_a2__@inst ]*data[ap7b_out_zm0__@inst ];
+accum0 = accum0 + coeff[ap8b_a1__@inst ]*data[ap7b_out_zm1__@inst ];
+accum0 = accum0 + coeff[2_pow_p0]*data[ap7b_out_zm2__@inst ];
+data[ap8b_out_zm0__@inst ] = accum0;
+accum0 = 0 - coeff[ap9b_a2__@inst ]*data[ap9b_out_zm2__@inst ];
+accum0 = accum0 - coeff[ap9b_a1__@inst ]*data[ap9b_out_zm1__@inst ];
+accum0 = accum0 + coeff[ap9b_a2__@inst ]*data[ap8b_out_zm0__@inst ];
+accum0 = accum0 + coeff[ap9b_a1__@inst ]*data[ap8b_out_zm1__@inst ];
+accum0 = accum0 + coeff[2_pow_p0]*data[ap8b_out_zm2__@inst ];
+data[ap9b_out_zm0__@inst ] = accum0;
+accum0 = 0 - coeff[ap10b_a2__@inst ]*data[ap10b_out_zm2__@inst ];
+accum0 = accum0 - coeff[ap10b_a1__@inst ]*data[ap10b_out_zm1__@inst ];
+accum0 = accum0 + coeff[ap10b_a2__@inst ]*data[ap9b_out_zm0__@inst ];
+accum0 = accum0 + coeff[ap10b_a1__@inst ]*data[ap9b_out_zm1__@inst ];
+accum0 = accum0 + coeff[2_pow_p0]*data[ap9b_out_zm2__@inst ];
+nop
+data[ap10b_out_zm0__@inst ] = accum0;
+data[_out] = accum0;

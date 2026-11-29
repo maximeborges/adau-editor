@@ -1,0 +1,26 @@
+START_CELL 
+#define_data _in auto
+#define_data _in auto
+#define_data _out auto
+#define_data temp auto
+#define_data abs_temp auto
+accum0 = 0 + coeff[2_POW_P0]*data[_in]
+nop;
+data[abs_temp] = accum0_abs;
+accum1 = 0 + coeff[2_POW_P0]*data[abs_temp];
+accum0 = 0 + coeff[2_POW_P0]*data[_in]
+nop;
+data[temp] = accum0_abs;
+accum0 = 0 + coeff[2_POW_P0]*data[temp],  ucr; 
+accum0 = 0 + coeff[2_POW_P0]*data[abs_temp], skip, acc0_gt_acc1; 
+nop;
+data[abs_temp] = accum0;
+accum1 = 0 + coeff[2_POW_P0]*data[abs_temp];
+accum0 = 0 + coeff[2_POW_P0]*data[_in]
+nop;
+data[temp] = accum0_abs;
+accum0 = 0 + coeff[2_POW_P0]*data[temp],  ucr; 
+accum0 = 0 + coeff[2_POW_P0]*data[abs_temp], skip, acc0_gt_acc1; 
+nop;
+data[abs_temp] = accum0;
+data[_out] = accum0;

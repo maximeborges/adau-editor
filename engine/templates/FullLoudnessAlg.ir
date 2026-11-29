@@ -1,0 +1,114 @@
+START_CELL 
+#define_spi_slew_coeff -1_@inst @auto_coeff_slew
+#define_spi_coeff level_@inst @auto_coeff
+#define_spi_coeff iir_coeff_b0_@inst @auto_coeff
+#define_spi_coeff iir_coeff_a1_@inst @auto_coeff
+#define_data _in auto
+#define_data _in auto
+#define_data _out auto
+#define_data _out auto
+#define_data LP1_@inst auto
+#define_data LP2_@inst auto
+#define_data tempvol_@inst auto
+#define_data temp auto
+#define_data one_minus_vol auto
+#set_shiftreg_len 1
+#define_data right_out_zm1_@inst auto
+#define_data right_out_zm0_@inst auto
+#end_set_shiftreg
+#set_shiftreg_len 1
+#define_data left_out_zm1_@inst auto
+#define_data left_out_zm0_@inst auto
+#end_set_shiftreg
+#define_data integr1_zm1_@inst auto
+#define_data integr1_zm0_@inst auto
+#define_spi_coeff freq_@inst @auto_coeff
+#define_spi_coeff oneoverq_@inst @auto_coeff
+#set_shiftreg_len 1
+#define_data lowpass1_out_zm1_@inst auto
+#define_data lowpass1_out_@inst auto
+#end_set_shiftreg
+#define_data highpass1_out_@inst auto
+#set_shiftreg_len 1
+#define_data bandpass1_out_zm1_@inst auto
+#define_data bandpass1_out_@inst auto
+#end_set_shiftreg
+#set_shiftreg_len 1
+#define_data lowpass2_out_zm1_@inst auto
+#define_data lowpass2_out_@inst auto
+#end_set_shiftreg
+#define_data highpass2_out_@inst auto
+#set_shiftreg_len 1
+#define_data bandpass2_out_zm1_@inst auto
+#define_data bandpass2_out_@inst auto
+#end_set_shiftreg
+#define_spi_coeff lowpassgain_@inst @auto_coeff
+#define_spi_coeff highpassgain_@inst @auto_coeff
+#define_spi_coeff bandpassgain_@inst @auto_coeff
+accum0 = 0 + coeff[-1_@inst]*data[one], update_slew;
+data[tempvol_@inst] = accum0;
+yreg = data[integr1_zm1_@inst];
+accum0 = accum0 - coeff[yreg]*data[integr1_zm1_@inst]
+data[temp] = accum0;
+accum0 = 0 + coeff[2_POW_P0]*data[integr1_zm1_@inst];
+accum0 = accum0 + coeff[2_POW_M5]*data[temp];
+data[integr1_zm0_@inst] = accum0;
+accum1 = 0 + coeff[2_POW_P0]*data[one];
+accum0 = accum1 - coeff[2_POW_P0]*data[tempvol_@inst], ucr
+accum0 = 0 + coeff[2_POW_P0]*data[zero], skip, acc0_gt_0
+data[one_minus_vol] = accum0;
+accum0 = 0 + coeff[iir_coeff_a1_@inst]*data[right_out_zm1_@inst];
+accum0 = accum0 + coeff[iir_coeff_b0_@inst]*data[_in];
+data[right_out_zm0_@inst] = accum0;
+accum0 = 0 + coeff[iir_coeff_a1_@inst]*data[left_out_zm1_@inst];
+accum0 = accum0 + coeff[iir_coeff_b0_@inst]*data[_in];
+data[left_out_zm0_@inst] = accum0;
+yreg = data[tempvol_@inst];
+accum0 = 0 + coeff[yreg]*data[_in];
+accum1 = 0 + coeff[level_@inst]*data[integr1_zm0_@inst]
+data[temp] = accum1
+yreg = data[temp]
+accum1 = 0 + coeff[yreg]*data[one_minus_vol]
+data[temp] = accum1
+yreg = data[temp]
+accum0 = accum0 + coeff[yreg]*data[right_out_zm0_@inst];
+data[LP1_@inst] = accum0;
+yreg = data[tempvol_@inst];
+accum0 = 0 + coeff[yreg]*data[_in];
+accum1 = 0 + coeff[level_@inst]*data[integr1_zm0_@inst]
+data[temp] = accum1
+yreg = data[temp]
+accum1 = 0 + coeff[yreg]*data[one_minus_vol]
+data[temp] = accum1
+yreg = data[temp]
+accum0 = accum0 + coeff[yreg]*data[left_out_zm0_@inst];
+data[LP2_@inst] = accum0;
+accum0 = 0 + coeff[freq_@inst]*data[bandpass1_out_zm1_@inst];
+accum0 = accum0 + coeff[2_POW_P0]*data[lowpass1_out_zm1_@inst];
+data[lowpass1_out_@inst] = accum0;
+accum0 = 0 - coeff[2_POW_P0]*data[lowpass1_out_@inst];
+accum0 = accum0 + coeff[2_POW_P0]*data[LP1_@inst];
+accum0 = accum0 - coeff[oneoverq_@inst]*data[bandpass1_out_zm1_@inst];
+data[highpass1_out_@inst] = accum0;
+accum0 =0 + coeff[freq_@inst]*data[highpass1_out_@inst];
+accum0 =accum0 + coeff[2_POW_P0]*data[bandpass1_out_zm1_@inst];
+data[bandpass1_out_@inst] = accum0;
+accum0 = 0 + coeff[bandpassgain_@inst]*data[bandpass1_out_@inst];
+accum0 = accum0 + coeff[lowpassgain_@inst]*data[lowpass1_out_@inst];
+accum0 = accum0 + coeff[highpassgain_@inst]*data[highpass1_out_@inst];
+data[_out] = accum0;
+accum0 = 0 + coeff[freq_@inst]*data[bandpass2_out_zm1_@inst];
+accum0 = accum0 + coeff[2_POW_P0]*data[lowpass2_out_zm1_@inst];
+data[lowpass2_out_@inst] = accum0;
+accum0 = 0 - coeff[2_POW_P0]*data[lowpass2_out_@inst];
+accum0 = accum0 + coeff[2_POW_P0]*data[LP2_@inst];
+accum0 = accum0 - coeff[oneoverq_@inst]*data[bandpass2_out_zm1_@inst];
+data[highpass2_out_@inst] = accum0;
+accum0 =0 + coeff[freq_@inst]*data[highpass2_out_@inst];
+accum0 =accum0 + coeff[2_POW_P0]*data[bandpass2_out_zm1_@inst];
+data[bandpass2_out_@inst] = accum0;
+accum0 = 0 + coeff[bandpassgain_@inst]*data[bandpass2_out_@inst];
+accum0 = accum0 + coeff[lowpassgain_@inst]*data[lowpass2_out_@inst];
+accum0 = accum0 + coeff[highpassgain_@inst]*data[highpass2_out_@inst];
+data[_out] = accum0;
+nop;

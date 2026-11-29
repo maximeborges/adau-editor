@@ -1,0 +1,24 @@
+START_CELL 
+#define_data _out auto
+#define_data var_zm1_@inst auto
+#define_data var_zm0_@inst auto
+#define_data firsttime_zm1_@inst auto
+#define_data firsttime_@inst auto
+#define_spi_coeff enable @auto_coeff
+/** seed between 0 and 2^23 - 1
+#define_spi_coeff seed @auto_coeff;
+#define_spi_coeff mxx @auto_coeff
+/** init the seed on the first pass only
+accum0 = 0 + coeff[2_POW_P0]*data[firsttime_zm1_@inst], ucr
+accum0 = 0 + coeff[2_POW_P0]*data[one];
+data[firsttime_@inst] = accum0
+accum0 = 0 + coeff[seed]*data[one]
+data[var_zm1_@inst] = accum0, skip, acc0_gt_0
+accum0 = 0 + coeff[enable]*data[one], ucr
+accum0 = 0 + coeff[mxx]*data[var_zm1_@inst]
+accum0 = accum0 + coeff[2_POW_M23]*data[2m23]
+data[var_zm0_@inst] = accum0_shiftleft23
+accum0 = accum0_shiftleft23 - coeff[2_POW_M1]*data[one]
+accum0 = 0 + coeff[2_POW_P0]*data[zero], skip, acc0_gt_0
+data[_out] = accum0
+nop

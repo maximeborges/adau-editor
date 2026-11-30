@@ -21,20 +21,25 @@ New here? Read the **[user guide](docs/USER-GUIDE.md)**; all documentation is in
 
 ## Features
 
-- **Schematic editor** (egui): SigmaStudio's cell library with its original names, toolbox tree and
-  pin labels, curated to the cells that work on the ADAU1701 (legacy ones behind a toggle);
-  drag-and-drop placement, wiring, zoom/pan, favorites, search.
+- **Schematic editor** (egui): drag-and-drop placement, wiring, zoom/pan, favorites, search.
+- **Native blocks**: the editor's own gain, EQ, crossover, mixer / router, delay, dynamics,
+  generator, detection and I/O blocks, any channel count in one block, each checked in the
+  simulator against the SigmaStudio cells it replaces and usually smaller.
+- **SigmaStudio's cell library** with its original names and pin labels, curated to the cells
+  that work on the ADAU1701 (the ones a native block replaces, and legacy ones, behind a toggle).
 - **Editing**: undo/redo, cut/copy/paste/duplicate (also between windows via the clipboard),
   select all, keyboard shortcuts.
 - **Settings panels for every cell** using SigmaStudio's own controls, units, ranges and conversion
   formulas (dB gains, time constants, switches…), with the raw coefficients under "Advanced".
-- **Graphical filter design**: crossovers (2/3-way; per edge Linkwitz-Riley 12–48, Butterworth
-  12–24 or Bessel 12–24; single or double precision; coefficients bit-identical to SigmaStudio),
+- **Graphical filter design**: crossovers (2 to 6 ways, optionally phase-aligned; per edge
+  Linkwitz-Riley 12–48, Butterworth 12–24 or Bessel 12–24; single or double precision;
+  coefficients bit-identical to SigmaStudio),
   parametric EQ (peaking, shelves, LP/HP/BP/notch), first-order filters, limiter — each with a live
   response plot.
 - **Growable cells**: adders, mixers, splitters and per-channel gain/mute cells with N inputs/outputs.
 - **Compiler**: schematic → 1024-word ADAU1701 program + parameter RAM + `spi_map`, plus
-  SigmaStudio-compatible `.dat` exports and a self-boot EEPROM image.
+  SigmaStudio-compatible `.dat` exports and a self-boot EEPROM image. **Compatible** mode builds
+  exactly what SigmaStudio would; **Optimised** builds the same sound in fewer instructions.
 - **Hardware** over an ADI USBi (or compatible clone), or over the network with SigmaStudio's
   TCP/IP protocol (e.g. an ESP32 Wi-Fi bridge). Items marked *experimental* are not yet confirmed
   on a real board ([hardware test plan](docs/HARDWARE-TEST-PLAN.md)):
@@ -212,8 +217,10 @@ without it those tests are reported as ignored. See [CONTRIBUTING.md](CONTRIBUTI
 - Single-IC projects (one ADAU1701).
 - About 30 cells only have partial settings panels (the rest of their coefficients are under
   "Advanced"); some lookup tables are seeded with SigmaStudio's defaults rather than edited.
-- Single-precision and 3-way crossovers, the multi-band EQ and the optimising compiler have no
-  SigmaStudio reference program; they are checked functionally (simulator, responses, round trips).
+- Single-precision and 3-way crossovers, the multi-band EQ, the optimising compiler and the native
+  blocks SigmaStudio has no equivalent for (4+ way and phase-aligned crossovers, among others) have
+  no SigmaStudio reference program; they are checked functionally (simulator, responses, round
+  trips).
 - The USB protocol matches a capture of SigmaStudio driving a USBi, but always do a
   **Download (live)** before the first **Write EEPROM** on new hardware.
 - Experimental features (see [Features](#features)) still need confirming on real boards: the

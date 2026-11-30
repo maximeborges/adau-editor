@@ -18,7 +18,7 @@ meters and the selector's live-lit tap keep working.
 
 The editor's Switch / Case outputs and multiplexer nodes don't reach these rewrites in Optimised
 mode: the editor builds them as native mixers and selector sources itself
-([NATIVE.md](NATIVE.md#switch--case-and-multiplexers-n11)). Rewrites 1 and 2 still apply to
+([NATIVE.md](NATIVE.md#switch--case-and-multiplexers)). Rewrites 1 and 2 still apply to
 SigmaStudio cells from imported projects and to the cells the editor keeps (a clickless panel Mux).
 
 1. **Fused GPIO selector.** `GPIOInput → BufferAlg` bits summed by an `AdderAlg` (or one bit)
@@ -45,7 +45,7 @@ SigmaStudio cells from imported projects and to the cells the editor keeps (a cl
 4. **Write-first delays.** Every whole-sample delay (`MultCtrlDelGrowAlg`) becomes `OptDelay`
    (`delay::WRITE_FIRST_DELAY`): per channel, store the input at `buff + Delay` and then read
    `buff`, instead of SigmaStudio's read-then-store. Delays 1..=max are bit-identical to
-   Compatible; a Delay of 0 now reads this sample's input (a wire) instead of a stale word (see
+   Compatible; a Delay of 0 reads this sample's input (a wire) instead of a stale word (see
    [REPEATERS.md](REPEATERS.md), "Delay 0"). Pins, coefficient and data layout are unchanged, so
    the Delay stays a parameter-only change at any line length. Cost: one `nop` per cell, keeping
    two words between the `xreg` load and its first indexed store as SigmaStudio's fractional delays

@@ -35,9 +35,9 @@ identical code (structural twins), so Analyze may name a sibling class with the 
 
 Programs built from native blocks (Optimised mode) are recognised too. Every native class is
 probed at representative settings: 1 to 8 channels, EQs of 1 to 10 bands in both precisions,
-crossovers of every band structure (2- and 3-way, folded or not), mixers, muxes and demuxes up to
-8 × 8, every compressor, envelope, comparator and source variant. A multi-channel block comes back
-as **one node** (`Native.EQ [channels=2 precision=Double bands=5 …]`) with its structural settings;
+crossovers of 2 to 6 ways (folded or not), mixers with Mix, Select, Crossfade and Route outputs
+up to 8 × 8, every compressor, envelope, comparator and source variant. A multi-channel block comes
+back as **one node** (`Native.EQ [channels=2 precision=Double bands=5 …]`) with its structural settings;
 the tunables (gains, frequencies) are in parameter RAM, at the addresses listed. The GPIO pins and
 aux-ADC channel a block uses and a delay's maximum length are read from the program as well.
 
@@ -67,7 +67,7 @@ aux-ADC channel a block uses and a delay's maximum length are read from the prog
   among the blocks of its class in the program, counting a SigmaStudio cell whose code a native
   block shares as that block.
 - **Limits.** EQs of more than 10 bands read as several native readings of up to 10 bands;
-  mixers, muxes and demuxes beyond 8 × 8 only as SigmaStudio cells where their code coincides.
+  mixers beyond 8 × 8 only as SigmaStudio cells where their code coincides.
   Programs whose NOPs were removed (Optimised mode's opt-in NOP elision) aren't recognised where
   NOPs went: those words are listed as unexplained. A crossover keeps all its NOPs (each one
   separates a section's MACs from its result's store), so crossovers still read back.

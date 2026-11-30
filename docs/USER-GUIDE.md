@@ -75,32 +75,28 @@ The Toolbox mixes two kinds of blocks:
   every channel (**Linked**) or one per channel; **Clickless** makes every change ramp (gain,
   mute, polarity) instead of switching at once; **Muted** and **Invert** are folded into the gain
   itself, so they cost nothing (a linked gain has one Invert for all channels: untick Linked to
-  invert channels separately). Projects saved with the earlier separate Volume, Mute and Polarity
-  blocks open with each as the equivalent Gain. Properties show the block's settings, then its sliders: counts and choices
-  (Channels, Bands, Precision, Detector, a mux's selected input) as menus, on / off settings
-  (Linked, Clickless, Muted, Invert, Soft knee, On) as checkboxes. Sources start at -20 dB, and
-  noise and sweeps start off: tick **On**. Settings that change the program
-  (channel count, linking, precision, band count…) say so on hover; with Live on, they mean a
-  re-download, while sliders and the Muted / Invert / Soft knee / On / Selected settings only write
-  parameters. Changing the channel count keeps the wires of the channels that remain. A parametric
+  invert channels separately). Properties show the block's settings, then its sliders: counts and
+  choices (Channels, Bands, Precision, Detector) as menus, on / off settings (Linked, Clickless,
+  Muted, Invert, Soft knee, On) as checkboxes. Sources start at -20 dB, and noise and sweeps start
+  off: tick **On**. With Live on, settings that change the block's structure (channel count,
+  linking, precision, band count…) mean a re-download, while sliders and the Muted / Invert / Soft
+  knee / On / Selected settings are tuned live. Changing the channel count keeps the wires of the channels that remain. A parametric
   EQ edits its bands like SigmaStudio's EQ cells: a response plot with one draggable point per
   band, then per band its type (and design: General, Butterworth, Bessel or 1st order), frequency,
   boost, width (double-click the unit to switch between Q and slope / octaves), gain and bypass. A
   first-order filter shows its curve with a draggable corner, and a crossover has a designer with
-  one column per band (see [Filters and crossovers](#filters-and-crossovers)). A compressor edits its gain
-  curve like SigmaStudio's compressor cells: threshold, ratio, gate and gate ratio (Standard) or
+  one column per band (see [Filters and crossovers](#filters-and-crossovers)). A compressor edits
+  its gain curve like SigmaStudio's compressor cells: threshold, ratio, gate and gate ratio (Standard) or
   free-form breakpoints dragged on the transfer-curve plot, with a hard or soft knee; its time
   constants stay sliders. A delay shows its Max delay and delays in ms, metres or samples
-  (double-click the label to switch), like SigmaStudio's delay cells. More native blocks will follow (see
-  [internals/NATIVE-PLAN.md](internals/NATIVE-PLAN.md)).
+  (double-click the label to switch), like SigmaStudio's delay cells. More native blocks will
+  follow (see [internals/NATIVE-PLAN.md](internals/NATIVE-PLAN.md)).
 - **SigmaStudio cells**: SigmaStudio's own cells, compiled byte for byte as SigmaStudio does.
 
 By default the Toolbox only lists blocks that compile on the ADAU1701, and hides the SigmaStudio
 cells a native block fully replaces (Gain (no slew) → Gain, the 2nd-order filters → Parametric EQ,
-the mixers, the adder, the crossfade, the index muxes and demuxes → Mixer, the crossover cells → Crossover, …;
-hover one to see which), cells
-SigmaStudio keeps only
-for old projects, duplicates of another cell, and cells this version cannot build yet. Tick
+the mixers, the adder, the crossfade, the index muxes and demuxes → Mixer, the crossover cells →
+Crossover, …; hover one to see which), cells SigmaStudio keeps only for old projects, duplicates of another cell, and cells this version cannot build yet. Tick
 **Show SigmaStudio cells** to list them, greyed; hovering one explains why it is hidden. Projects
 using them (yours, or imported from SigmaStudio, which always keep their SigmaStudio cells) load
 and compile either way. Cells written for other Analog Devices chips (e.g. AD1940 hardware-volume
@@ -118,8 +114,8 @@ Cells that SigmaStudio ships in many near-identical versions appear once. **Limi
 covers every RMS, peak and peak+RMS limiter/compressor, and **Gain (SigmaStudio)** (the
 pin-controlled gain; its other variants are native Gain and Volume), **Splitter**,
 the oscillators and others work the same way (with **Show SigmaStudio cells**, also **Mute
-(SigmaStudio)**, **Filter - 2nd order**, **Crossover (SigmaStudio)** and the SigmaStudio mixers and muxes). The
-entry places a sensible default (for Limiter / Compressor: stereo RMS, 3:1 above -10 dB). Pick
+(SigmaStudio)**, **Filter - 2nd order**, **Crossover (SigmaStudio)** and the SigmaStudio mixers
+and muxes). The entry places a sensible default (for Limiter / Compressor: stereo RMS, 3:1 above -10 dB). Pick
 the exact variant in Properties: Detector, Channels, Curve, Range and so on for a limiter,
 Channels and Precision for a filter. Only combinations that exist can be chosen. When a choice
 forces others, the hover text tells you, for example "Also changes: External detector input No → Yes".
@@ -355,8 +351,7 @@ choice is remembered and applies to every plot; it starts unticked.
   4-way at 80 Hz, 200 Hz and 1.2 kHz; about 1.3 dB at the 4-way's starting corners, 120 Hz,
   600 Hz and 3.5 kHz). Phase-aligned, the lower bands get a little extra phase shift so they line
   up with the higher ones: the sum is flat (within 0.05 dB) and only its phase turns, like a
-  2-way's. It is on when you raise a crossover from 2 ways to more; crossovers from older projects
-  keep it off, so they sound as before. It needs Linkwitz-Riley slopes, the same on both sides of
+  2-way's. It is on when you raise a crossover from 2 ways to more. It needs Linkwitz-Riley slopes, the same on both sides of
   every corner (otherwise it is greyed out); with Linkwitz-Riley 12 or 36, invert every other
   band, as you would on a 2-way. The bands above the second one are very slightly steeper below
   their low corner (they also pass through the lower corners' high-passes): typically under
@@ -375,10 +370,9 @@ choice is remembered and applies to every plot; it starts unticked.
   everywhere in double precision doesn't fit (single precision or 5 ways do).
 - **Crossover (SigmaStudio)** cells (under **Show SigmaStudio cells**): SigmaStudio's 2-way and
   3-way crossovers, each edge with its own type, corner and gain, plus Invert where SigmaStudio
-  offers it; the plot shows the Sum too, and its phase with **Show phase**. **Link Enable** ties neighbouring corners
-  together. **Channels** (1–8) splits several
-  signals with one cell, all channels sharing its settings; 1 channel is SigmaStudio's own
-  crossover.
+  offers it; the plot shows the Sum too, and its phase with **Show phase**. **Link Enable** ties
+  neighbouring corners together. **Channels** (1–8) splits several signals with one cell, all
+  channels sharing its settings; 1 channel is SigmaStudio's own crossover.
 - **EQ cells** and the **Parametric EQ (multi-band)**: per band choose peaking, shelves, low/high
   pass, band pass or notch, then set frequency, gain and Q (or drag the band's handle on the plot).
 - **Limiter**: threshold (dB), RMS time constant (dB/s) and decay, with the transfer curve.
@@ -410,14 +404,13 @@ input, a column per output.
   control input pin added at the top of the block (wire a DC source, a GPIO code or a pot to it;
   selections are 0 = the first input, positions 0..1) instead of the panel.
 - Gains, selections, positions, slew rates and the routed output only write parameters, so they
-  are live-tunable; modes, sizes, Channels, A / B, the routed input and pins change the program
+  are tuned live; modes, sizes, Channels, A / B, the routed input and pins change the program
   (a re-download when Live).
 
 The block compiles each output to the code of the SigmaStudio cell that does the same job (its
 matrix mixer, crossfade, index mux or demux), sample-identical to it, and shares work between
 outputs where it can: a router's Select outputs read one copy of the inputs, and a stereo
-clickless mix ramps each gain once for both channels. Projects that used the separate Crossfade,
-Mux and Demux blocks of earlier versions open with Mixers in their place, wires kept.
+clickless mix ramps each gain once for both channels.
 
 ## 3. Projects
 
@@ -432,11 +425,11 @@ Mux and Demux blocks of earlier versions open with Mixers in their place, wires 
   ADAU1701 SigmaStudio project into a new, unsaved document — save it as `.adauproj` to keep it.
   Cells, wiring (T-junctions and hierarchical boards are flattened), positions, parameter values,
   crossover/EQ settings and the IC's control registers come across, and cells are placed in
-  SigmaStudio's own compile order, so a project made only of supported cells compiles to exactly
-  the program SigmaStudio builds. An **import report** lists anything that didn't come across
-  exactly: cells this compiler can't build yet (kept as placeholders — delete or replace them to
-  compile) and settings that couldn't be mapped. EQ
-  sections are computed with SigmaStudio's own filter math, bit for bit.
+  SigmaStudio's own compile order, so a project made only of supported cells compiles to exactly the
+  program SigmaStudio builds. An **import report** lists anything that didn't come across exactly:
+  cells this compiler can't build yet (kept as placeholders — delete or replace them to compile) and
+  settings that couldn't be mapped. EQ sections are computed with SigmaStudio's own filter math, bit
+  for bit.
 - **File ▸ Export .dat + EEPROM…** compiles the project and writes `program_data.dat`,
   `spi_map.dat` (SigmaStudio-compatible) and `adau_boot.bin` (a self-boot EEPROM image) into a
   folder you choose.
@@ -458,21 +451,20 @@ for node in project["nodes"]:
 
 **Tools ▸ Compiler** is saved with the project (and undoable):
 
-- **Optimised** (the default) builds the same sound with fewer instructions and RAM words: a Switch's outputs
-  and a Mux are one native Mixer sharing one selection (and one crossfade), GPIO and pot selectors
-  become a few instructions, and cells nothing reads are dropped. The status line shows both counts, e.g. "Optimised: 190
-  instr (Compatible 301)". The shipped 2-way switch example goes from 301 to 190 instructions.
-  The whole design is still checked: an error in a cell the optimiser drops is still reported.
-  A **Delay** set to 0 samples (0 ms, 0 m) is a true pass-through here, whatever its reserved
-  length, so you can sweep it down to 0 during Live tuning as a parameter-only change (one extra
-  instruction per Delay block).
+- **Optimised** (the default) builds the same sound with fewer instructions and RAM words: a
+  Switch's outputs and a Mux are one native Mixer sharing one selection (and one crossfade), GPIO
+  and pot selectors become a few instructions, and cells nothing reads are dropped. The status line
+  shows both counts, e.g. "Optimised: 190 instr (Compatible 301)". The shipped 2-way switch example
+  goes from 301 to 190 instructions. The whole design is still checked: an error in a cell the
+  optimiser drops is still reported. A **Delay** set to 0 samples (0 ms, 0 m) is a true pass-through
+  here, whatever its reserved length, so you can sweep it down to 0 during Live tuning as a
+  parameter-only change (one extra instruction per Delay block).
 - **Compatible** builds exactly what SigmaStudio would, byte for byte (pick it to compare with a
   SigmaStudio build). Native blocks are built as the SigmaStudio cells they replace (a 2-channel
-  Gain as two Gain (no slew) cells), so every parameter name and address is SigmaStudio's; the
-  block's Properties say so. SigmaStudio's whole-sample
-  Delay can't do 0: it reads its line before writing it, so at 0 it plays stale data (another
-  cell's samples, or its own input ~43 ms late). The block gets a "!" note and a ⚠ next to the
-  field; use 1 sample or Optimised. The Fractional Delay is a wire at 0 in both modes.
+  Gain as two Gain (no slew) cells), so every parameter name and address is SigmaStudio's.
+  SigmaStudio's whole-sample Delay can't do 0: it reads its line before writing it, so at 0 it plays
+  stale data (another cell's samples, or its own input ~43 ms late). The block gets a "!" note and a
+  ⚠ next to the field; use 1 sample or Optimised. The Fractional Delay is a wire at 0 in both modes.
 
 **Remove redundant NOPs (unconfirmed on hardware)**, under the two choices, is an extra for
 Optimised mode, off by default and saved with the project. It deletes every `nop` that

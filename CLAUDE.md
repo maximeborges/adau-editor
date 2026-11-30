@@ -26,7 +26,7 @@ whose behaviour is matched is fine; describing how it was extracted is not.
   at it. Without it, everything builds and the oracle tests are reported as ignored.
 
 ```
-engine/src/        compiler, assembler, catalog, filters, devices, simulator, .dspproj
+engine/src/        compiler, assembler, catalog, native blocks, filters, devices, simulator, .dspproj
 engine/templates/  generated: SigmaStudio's code for each of the 269 catalog cells (*.ir)
 engine/data/       generated: grown-cell code (grown.bin), parameter semantics (JSON),
                    SigmaStudio's per-cell defaults (sigma_defaults.txt)
@@ -38,7 +38,8 @@ docs/              user docs; docs/internals/ = how it works
 
 Generated, never edit by hand: `engine/templates/*.ir`, `engine/src/catalog_{data,names,pins,
 repeat,grown}.rs`, `engine/data/grown.bin`, `engine/data/param_semantics.json`,
-`engine/data/sigma_defaults.txt`, `docs/internals/PARAM-SEMANTICS.md`. Their generators are in the RE repo; fix the generator.
+`engine/data/sigma_defaults.txt`, `docs/internals/PARAM-SEMANTICS.md`. Their generators are in the RE
+repo; fix the generator.
 
 ## Build, test, lint
 
@@ -80,10 +81,13 @@ RUSTDOCFLAGS="-D warnings" cargo doc --workspace --no-deps --locked
 - **Never weaken a ratchet** to make a change pass: no removing cells from the list, loosening a
   comparison or adding `#[ignore]`. If an oracle disagrees, the engine is wrong until proven
   otherwise.
-- **Functional otherwise**: features with no SigmaStudio reference (optimiser, single-precision /
-  3-way crossovers, multi-band EQ, editor-only cells) are checked in the simulator (bit-identical
-  outputs between Compatible and Optimised, designed filter responses), by round trips and by
-  structural checks.
+- **Functional otherwise**: features with no SigmaStudio reference (optimiser, NOP elision,
+  single-precision / 3-way crossovers, multi-band EQ, editor-only cells) are checked in the
+  simulator (bit-identical outputs between Compatible and Optimised, designed filter responses),
+  by round trips and by structural checks.
+- **Native blocks** are checked in the simulator against the SigmaStudio cells they replace: class
+  A bit-identical, B within a stated, derived tolerance, C (no SigmaStudio equivalent) functional;
+  see [NATIVE.md](docs/internals/NATIVE.md#validation-classes).
 - Hardware behaviour not yet confirmed on a board is labelled as such (code comments, docs,
   [docs/HARDWARE-TEST-PLAN.md](docs/HARDWARE-TEST-PLAN.md)). Don't claim a hardware result you
   only saw against a mock.
@@ -102,8 +106,18 @@ Full overview with diagrams: [docs/internals/ARCHITECTURE.md](docs/internals/ARC
   generated bodies (crossovers, multi-band EQ, delays, grown cells, aux-ADC / GPIO inputs), goes
   through `cell_template` and the same linking/allocation/assembly path.
 - **Optimiser** (`optimise.rs`): `CompilerMode::{Compatible, Optimised}`; Optimised rewrites the
-  schematic (fused GPIO selectors, shared crossfades, dead code) before `compile_ic`. See
+  schematic (fused GPIO selectors, shared crossfades, dead code) before `compile_ic`, then, opt-in,
+  removes the NOPs no pipeline rule needs (see *Pipeline hazards* below). See
   [OPTIMISER.md](docs/internals/OPTIMISER.md).
+- **Native blocks** (`native/`): `Native.*` cells with their own code generators (`NativeGen`:
+  pins, IR body, coefficient values, structure key, settings / controls, and `reference()`, the
+  equivalent SigmaStudio cell graph), listed in `native::REGISTRY` with toolbox `PRESETS`. Optimised
+  compiles the generators; Compatible lowers every block to its reference (`native::lower`), so a
+  Compatible program holds only SigmaStudio's own code. Settings are structural (change the
+  program) or tunable (parameter words only, so Live stays a safeload). Coefficient names
+  (`{Block}{ord}_{coeff}`) are an API, snapshot-tested. See
+  [NATIVE.md](docs/internals/NATIVE.md); open items in
+  [NATIVE-PLAN.md](docs/internals/NATIVE-PLAN.md).
 - **Design math** (`filter.rs`, `curves.rs`, `params.rs`): crossovers, EQ, compressor curves and
   cell controls, ported from SigmaStudio's math and checked bit-for-bit against its output. See
   [CROSSOVER.md](docs/internals/CROSSOVER.md), [FILTERS.md](docs/internals/FILTERS.md),
@@ -180,13 +194,19 @@ The details and rationale are in [ARCHITECTURE.md](docs/internals/ARCHITECTURE.m
   a converter with a test. Saves are atomic.
 - **Groups and Switch / Case** (`group.rs`, `switch.rs`, `selector.rs`): containers are nodes with
   children (`parent`, `case`) and port nodes. `flat_wires()` traces every wire to its real driver,
-  so grouping never changes the program; a Switch compiles all cases plus one mux per output, and
-  the active case is a parameter word. Selector sources (panel, pin, GPIO, pot) are hidden cells
-  generated before the block; `cell_owners()` maps engine cells back to nodes.
+  so grouping never changes the program; a Switch compiles all cases plus one mux per output (in
+  Optimised mode one native mixer, `switch_native.rs`), and the active case is a parameter word.
+  Selector sources (panel, pin, GPIO, pot) are hidden cells generated before the block;
+  `cell_owners()` maps engine cells back to nodes.
 - **Cell families** (`families.rs`): variant-heavy cells are one toolbox entry with selectors;
   `App::swap_class` swaps in place keeping controls, designs and wires. Cells that compile to the
   same program as another, and level detectors whose level only feeds SigmaStudio's own display,
   are hidden like legacy cells (with a note naming the alternative) but still load and import.
+- **Native blocks** (`native.rs`, `native_mixer.rs`, `native_crossover.rs`): `Node.native` holds
+  the settings; the panel is generic (the block's settings and controls) plus the mixer matrix and
+  the EQ / crossover / compressor / delay editors. A block from a newer build loads as a placeholder
+  that keeps its settings verbatim. SigmaStudio cells a native block fully replaces are hidden
+  unless **Show SigmaStudio cells** is ticked; imported projects keep their cells.
 - **Devices**: all access (download, EEPROM, Live, meters, Monitor) goes through one
   `Arc<Mutex<Option<Box<dyn Device>>>>`, opened lazily; transfers run on worker threads and report
   progress / accept cancel.
@@ -232,5 +252,8 @@ The details and rationale are in [ARCHITECTURE.md](docs/internals/ARCHITECTURE.m
 - `.dspproj` import doesn't keep SigmaStudio's saved instance names; `GPIOInput` has no import
   mapping; for a few (generated) projects SigmaStudio compiles in a slightly different order than
   our link-pass port predicts.
-- No SigmaStudio reference programs for single-precision / 3-way crossovers or the multi-band EQ.
+- No SigmaStudio reference programs for single-precision / 3-way crossovers or the multi-band EQ;
+  native blocks SigmaStudio has no cell for (4+ way and phase-aligned crossovers, hysteresis
+  compare, aux-ADC taper, GPIO output) are validated functionally only.
+- Analyze doesn't recognise programs compiled with NOP elision.
 - ~30 cells have partial settings panels (raw coefficients under "Advanced").

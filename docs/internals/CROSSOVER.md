@@ -189,11 +189,10 @@ SP: the same without the _lo slots, the lo MACs and the shiftleft23 store (feedb
 
 Facts this pinned down:
 
-- Each band taps `_in` **directly** (the old SP body latched it into an `xover_in` slot — an
-  invention). `compile::subst_io` now maps every `_in` reference to the one input pin when a cell
-  has a single `_in` (SigmaStudio names refs by pin, `P1_in`); this also fixes single-pin catalog
-  cells that reference `_in`/`_out` more than once (e.g. `limiterAlg`, grown splitters), which
-  previously resolved the 2nd+ reference to `data[0]`.
+- Each band taps `_in` **directly**, with no latch into a slot of its own. `compile::subst_io`
+  maps every `_in` reference to the one input pin when a cell has a single `_in` (SigmaStudio names
+  refs by pin, `P1_in`), which also covers single-pin catalog cells that reference `_in`/`_out`
+  more than once (e.g. `limiterAlg`, grown splitters).
 - Section `j>0` reads section `j-1`'s output shift register as its input — no copy instruction.
 - A **1st-order section** (`B2 == 0 && A2 == 0`, e.g. LR2 = 2× 1st-order Butterworth) drops
   `B2`/`A2` coeffs, the `biquad_in_zm2`/`zm2_lo` slots and the zm2 MACs; `coeff_layout` follows.
@@ -220,8 +219,8 @@ Facts this pinned down:
   A crossover cell carries its design; its `params` vec is left empty (coeff values come from the
   design, not the netlist).
 - **`compile::cell_template(cell)`** returns the cell's `Template` from *either* the static catalog
-  *or*, when `cell.design` is set, from `crossover_ir_body(design)` (parsed via the new
-  `parse_template_lines`). Every allocation/emission path in `compile_ic` now goes through
+  *or*, when `cell.design` is set, from `crossover_ir_body(design)` (parsed via
+  `parse_template_lines`). Every allocation/emission path in `compile_ic` goes through
   `cell_template`, so crossover cells reuse the exact same net-linking, address allocation, and
   assembly machinery as catalog cells — no bespoke path.
 - **Coeff → param RAM:** in pass 1, a crossover cell's coeff VALUES come from

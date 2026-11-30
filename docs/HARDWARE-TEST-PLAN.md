@@ -239,8 +239,8 @@ and a DAC):
 8. **Aux ADC range, taper and smoothing** (`Native.AuxAdc`). The simulator assumes a reading in
    0..1. Place an Aux ADC (plain) on channel 0 with Meters on (through a ReadBack cell) and turn
    the pot end to end: record the lowest and highest readings (a reading of exactly 1.0 or below
-   0 is clamped by the taper, any other range spoils it). Then the **Volume pot** preset into a
-   Volume's gain pin or a multiplier: the level should change smoothly (no zipper noise) and by
+   0 is clamped by the taper, any other range spoils it). Then the **Volume pot** preset into the
+   gain pin of a **Gain (SigmaStudio)** cell (the pin-controlled gain) or a multiplier: the level should change smoothly (no zipper noise) and by
    about 30 dB at mid travel. The taper relies on `accum0_and_xreg` and a `yreg`-indexed
    coefficient read, both used by SigmaStudio's own cells but not by any audio path we have
    verified.

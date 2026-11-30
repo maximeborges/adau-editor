@@ -1,14 +1,17 @@
 # Native blocks (`engine/src/native/`)
 
 Native blocks are cells with their own code generators, free to be more efficient than
-SigmaStudio's cell code. Each one is checked against the SigmaStudio cells it replaces. The plan
-and milestones are in [NATIVE-PLAN.md](NATIVE-PLAN.md).
+SigmaStudio's cell code. Each one is checked against the SigmaStudio cells it replaces. Open items
+are in [NATIVE-PLAN.md](NATIVE-PLAN.md).
+
+This page covers the model, how a block compiles, its coefficient names, how blocks are validated,
+then every block in toolbox order, the editor side, and how to add a block.
 
 ## Model
 
 - **Class**: `"Native.<Name>"` (`native::PREFIX`), e.g. `"Native.Gain"`. Everything keyed by class
-  name (per-class instance ordinals, `spi_map` names, the cost report, later the editor's
-  `Kind::Cell`) works unchanged.
+  name (per-class instance ordinals, `spi_map` names, the cost report, the editor's `Kind::Cell`)
+  works unchanged.
 - **Settings**: `CellInstance.native: Option<NativeBlock>` (serde default, so older files load
   with `None`). `NativeBlock` is an externally tagged enum (`{"Gain": {...}}`), one settings struct
   per block. Every struct is `#[serde(default)]`: fields added later load from older files with
@@ -51,26 +54,26 @@ and milestones are in [NATIVE-PLAN.md](NATIVE-PLAN.md).
 
 | Class | Presets | Settings: structural | Settings: tunable | Replaces |
 |---|---|---|---|---|
-| `Native.Gain` | Gain, Volume (clickless) | Channels, Linked, Clickless | Muted, Invert (one, or per channel) | `Gain1940AlgNS`, `SWGain1940DBAlg`, `MuteSWSlewAlg`, `MuteNoSlewAlg`, `EQ1940Invert` |
+| `Native.Delay` | Delay | Channels, Max delay (count, fits data RAM), Linked | – | `MultCtrlDelGrowAlg` |
+| `Native.Clipper` | Clipper | Channels | – | `HardClipNewAlg`, `HardClipAlg`, `ClipAlg` |
+| `Native.Compressor` | Compressor, Limiter, Noise gate | Channels, Detector (RMS / Peak), Linked, Post gain | Soft knee | the RMS "Lower Range" and double-precision peak compressors (see below) |
 | `Native.EQ` | Parametric EQ, Filter, Tone | Channels, Precision, Bands (1..32), Output gain | – (bands: the band editor) | `EQ1940Single…Hexa`, `EQ1940Single…HexaS` |
 | `Native.FirstOrder` | First-order filter, DC blocker | Channels, Type (to / from DC blocker rebuilds) | – | `FistOrderSingle`, `DCBlockAlgDoublePrec` |
-| `Native.Clipper` | Clipper | Channels | – | `HardClipNewAlg`, `HardClipAlg`, `ClipAlg` |
-| `Native.DC` | DC | – | – | `DCInpAlg` |
-| `Native.Mixer` | Mixer, Source select, Crossfade, Router | Channels, Inputs, Outputs; per output Mode (Mix, Mix clickless, Select, Select clickless, Crossfade, Route), control pin, Crossfade A / B; Route input, Route pin | Selected (per Select output), Routed to | the mixers and `AdderAlg`, `XFadeAlg`, the index muxes and Mux Switches, the index demuxes (see [Mixer / router](#mixer--router-nativemixer-nativemixerrs)) |
-| `Native.Delay` | Delay | Channels, Max delay (count, fits data RAM), Linked | – | `MultCtrlDelGrowAlg` |
-| `Native.Compressor` | Compressor, Limiter, Noise gate | Channels, Detector (RMS / Peak), Linked, Post gain | Soft knee | the RMS "Lower Range" and double-precision peak compressors (see below) |
 | `Native.Crossover` | Crossover | Channels, Ways (2..6), Precision, Fold polarity, Phase-aligned (designer), 2/3-way MID and 2-way HIGH Invert | every other band's Invert | `CrossoverFilter{2,3}WayAlg{SP,DP}` |
+| `Native.Gain` | Gain, Volume (clickless) | Channels, Linked, Clickless | Muted, Invert (one, or per channel) | `Gain1940AlgNS`, `SWGain1940DBAlg`, `MuteSWSlewAlg`, `MuteNoSlewAlg`, `EQ1940Invert` |
+| `Native.DC` | DC | – | – | `DCInpAlg` |
 | `Native.Sine` | Sine, Quadrature sine | Outputs | On | `sin_lookupAlg1940`, `sin_lookupPhase` |
 | `Native.Oscillator` | Square, Triangle, Saw, Pulse | Shape | On, Round (pulse) | `SquareAlg`, `TriAlg`, `SawAlg`, `PulseAlg` |
 | `Native.Noise` | White noise, Pink noise | Color, Channels | On | `WhiteNAlgNew`, `WhiteNAlgNew2`, `PinkFAlg` |
 | `Native.Sweep` | Sweep | Scale, Burst, Trigger pin | On | the sweep cells (`sweep::REPLACES`) |
-| `Native.SignalDetect` | Signal detect | Channels, Combine, GPIO | – | `SignalDetectAlg` |
-| `Native.Envelope` | Envelope (RMS), Envelope (peak) | Channels, Detector | – | the mono envelope cells (`envelope::REPLACES`) |
-| `Native.Compare` | Compare, Compare (hysteresis), Crossing detect | Channels, Mode, Hysteresis | – | `ZeroCompareAlg`, its non-zero sibling, `ValueCrossAlg` |
-| `Native.MinMax` | Max, Min, Abs max, Abs | Operation, Inputs (range per operation) | – | `MaxAlg`, `MinAlg`, `AbsMaxAlg`, `AbsAlg` |
 | `Native.AuxAdc` | Aux ADC, Volume pot | Channel, Taper, Smoothing | – | the editor's `AuxADCInput` |
 | `Native.GpioIn` | GPIO input, GPIO code | Pins (count), Pin k (MP0..11, a repeat swaps), Output | – | the editor's `GPIOInput` |
 | `Native.GpioOut` | GPIO output | Pin, Compare | – | – |
+| `Native.Compare` | Compare, Compare (hysteresis), Crossing detect | Channels, Mode, Hysteresis | – | `ZeroCompareAlg`, its non-zero sibling, `ValueCrossAlg` |
+| `Native.MinMax` | Max, Min, Abs max, Abs | Operation, Inputs (range per operation) | – | `MaxAlg`, `MinAlg`, `AbsMaxAlg`, `AbsAlg` |
+| `Native.SignalDetect` | Signal detect | Channels, Combine, GPIO | – | `SignalDetectAlg` |
+| `Native.Envelope` | Envelope (RMS), Envelope (peak) | Channels, Detector | – | the mono envelope cells (`envelope::REPLACES`) |
+| `Native.Mixer` | Mixer, Source select, Crossfade, Router | Channels, Inputs, Outputs; per output Mode (Mix, Mix clickless, Select, Select clickless, Crossfade, Route), control pin, Crossfade A / B; Route input, Route pin | Selected (per Select output), Routed to | the mixers and `AdderAlg`, `XFadeAlg`, the index muxes and Mux Switches, the index demuxes (see [Mixer / router](#mixer--router-nativemixer-nativemixerrs)) |
 
 Everything else tunable is a control (slider); the EQ's bands and the crossover's edges, gains
 and links are edited in their graphical editors. A 3-way crossover's MID or a 2-way's HIGH Invert
@@ -87,7 +90,7 @@ it, plus an `EQ1940Invert`. Decisions behind the `replaces` lists:
 - The mux, demux and DC cells the editor generates itself (Switch / Case outputs, selector
   sources, the zero source for open inputs) are unaffected: hidden from the toolbox is not
   unsupported, and imported projects keep compiling them. (In Optimised mode the Switch / Case
-  outputs and multiplexers are native mixers: [N11](#switch--case-and-multiplexers-n11).)
+  outputs and multiplexers are native mixers: [Switch / Case and multiplexers](#switch--case-and-multiplexers).)
 
 ## How it compiles
 
@@ -121,116 +124,6 @@ it, plus an `EQ1940Invert`. Decisions behind the `replaces` lists:
   [LIVE-READBACK-PLAN.md](LIVE-READBACK-PLAN.md)) adds a generator method and its hook in
   `compile::readback_out_pins`.
 
-## Editor side (`editor/src/native.rs`)
-
-- **Node**: a native block is a `Kind::Cell("Native.<Name>")` node with `Node.native:
-  Option<NativeBlock>`. Its pins come from `pins()` (`Node::refresh_native`; inputs first, then
-  outputs, so `App::engine_pin` numbers them `P1..` without a class lookup) and its `params` mirror
-  `coeff_values()` (informational: the engine compiles from the settings). Coefficient names, where
-  the editor shows them, come from `compile::coeff_names` on a cell carrying the real settings
-  (`Node::native_coeff_names`), not from the class-wide `support::coeff_names`.
-- **Project file**: `NodeDoc.native: Option<NativeDoc>` (`#[serde(default)]`, so format v1 is
-  unchanged for older files). `NativeDoc` is untagged: `Known(NativeBlock)` in the block's own
-  encoding (`{"Gain": {...}}`), else `Unknown(RawValue)`, any MessagePack value kept exactly as
-  decoded (integer signs and float widths preserved, so it re-encodes to the same bytes). A block
-  this build can't read (a newer version's block, or a settings shape it can't parse) loads as an
-  **unsupported placeholder**: `Node.native = None`, the raw value in `Node.native_raw`, pins taken
-  from the wires saved with it (`fit_placeholder_pins`, growing only, at most 64), title
-  "*Name* (unsupported)" and a "!" note (`App::native_note`). `build_ic` adds it without settings,
-  so the compile fails on that node with "a native block this version doesn't know" instead of
-  dropping it; saving (and undo snapshots) write the raw value back unchanged. Known settings are
-  `sanitize()`d on load; settings on a non-native node are dropped, and a registered class without
-  usable settings starts from its defaults.
-- **`build_ic`**: `ic.add_native(settings)`. Compatible mode lowers it in the engine.
-- **Cell → node mapping**: `build_ic` ids are `0..cell_owners().len()`. Lowering keeps the native
-  cell's id for its first reference cell and gives the others fresh ids after that, in emission
-  order; `App::compiled_cell_owners` appends them (Compatible only), so `node_of_cell` (compile
-  errors, the switch budget, meters) maps every lowered cell back to its native node. The switch
-  budget now reads costs by cell id, not position.
-- **Panel** (`App::native_props`): generic, from the generator's metadata. Settings
-  (`NativeGen::settings`): counts as combos (as a number field past 32 values), choices as combos,
-  flags as checkboxes, the hover saying whether a change rebuilds the program; a change goes
-  through `App::set_native_setting`, which re-derives the pins and drops wires on removed pins
-  (tunable ones change no pin). Controls (`NativeControl`): sliders with unit and range, through
-  `App::set_native_control`. Live tuning sees a parameter-only diff for both. Response editors on
-  top: **Native.EQ** reuses the SigmaStudio EQ cells' editor, its response plot with draggable
-  band points (`properties::response_plot`) and its band columns (`properties::band_grid`, generic
-  over the band type) with the native band controls (type menu grouping the 19 band types by shape
-  with a design / order sub-menu, frequency, boost, width with its unit toggle, gain, bypass); the
-  EQ's band sliders are the columns, so only Output Gain stays a slider. **Native.Crossover** has
-  its own designer (`editor/src/native_crossover.rs`, `App::native_crossover_editor`) for any way
-  count: the crossover plot shared with the SigmaStudio crossover cells' designer
-  (`properties::crossover_plot`: each band's magnitude, the **Sum** of the bands' complex
-  responses in white, so gains, polarity and phase show, and the sum's wrapped phase in a small
-  plot below) with a draggable handle per split (two when the split is unlinked),
-  a Link checkbox per split, the Phase-aligned checkbox (3+ ways; greyed out with a reason unless
-  every split is Linkwitz-Riley of one order), and a column per band with its low corner (high-pass edge: frequency,
-  type), high corner (low-pass edge), gain and Invert; Channels, Ways and Precision stay generic
-  settings, every Invert is in the designer, and there are no sliders. A way or channel change goes
-  through `App::set_native_crossover`, which moves each output wire to the pin of the same (channel,
-  band) (`native_crossover::pin_moves`: outputs are numbered by channel, then band, so a way change
-  renumbers them) and drops the wires of removed channels or bands. **Native.FirstOrder** shows
-  its curve with a draggable corner (not for the DC blocker, whose cutoff is below the plot).
-  **Native.Compressor** has the SigmaStudio compressor cells' curve editor
-  (`App::native_compressor_curve`, the plot shared as `properties::curve_plot_editor`): Mode
-  Standard (Threshold, Ratio, Gate, Gate ratio) or Breakpoints (draggable on the transfer-curve
-  plot and listed, add / remove), Hard / Soft knee, Reset 1:1. Switching to Breakpoints starts from
-  the current curve's points (the same table words); back to Standard drops them and the kept
-  threshold / ratio / gate apply again. The time constants (RMS TC, Hold, Decay) and Post Gain stay
-  sliders. **Native.Delay** shows Max delay and each Delay as the SigmaStudio delay cells do
-  (`App::native_delay_editor`): in ms, metres or samples (double-click a label to switch; the unit
-  preference is shared with those cells), each with what it is in samples, and the data RAM it
-  reserves. Typed ms and metres round up to the next sample as SigmaStudio's delay cells convert
-  their ms field (`delay::samples_for_ms`, `samples_for_metres`); a value shown for a whole sample
-  stays on it. A
-  note says how the current compiler mode builds the block (Compatible: the SigmaStudio cells,
-  with SigmaStudio's names and addresses), and "Advanced" lists the coefficients. The canvas title
-  is the block's name (`native_title`: "DC blocker" for a first-order block set to it).
-- **Mixer matrix** (`editor/src/native_mixer.rs`): the mixer replaces the generic settings and
-  sliders with a matrix, a row per input and a column per output (groups labelled "In 1 (L/R)"),
-  the channel count, input and output counts above it. Per column: a mode menu (Mix, Mix
-  clickless, Select, Select clickless, Crossfade, Route); in each input row a dB field (Mix: drag
-  to the bottom or type "off" for off, right-click for 0 dB / off), a radio (Select), A / B buttons
-  (Crossfade) or, for the Route columns, one shared radio row (the routed input: a radio in another
-  row moves it, a structural edit); below, the control-pin checkboxes, crossfade positions and slew
-  rates. Structural edits go through `App::set_native_mixer`, which re-derives the pins and moves
-  each wire to the pin with the same `mixer::PinKey` (control, input group and channel, output group
-  and channel), dropping only wires of removed pins; `App::set_native_setting` takes the same path
-  for the mixer. Tunable edits (gains, selections, positions, slew rates, the route destination)
-  only write parameters. The canvas title follows the routing (`native_mixer::mixer_title`:
-  Source select, Crossfade, Router, Demux, else Mixer), so the toolbox reveals the matching preset.
-  Nodes of the replaced classes (`Native.Crossfade`, `Native.Mux`, `Native.Demux`) load as mixers
-  (`native_mixer::migrate_mixing_block`, run from `native::migrate_merged_block` when a node is
-  read).
-- **Toolbox**: one entry per **preset** (`CatEntry.preset`, key `native:<label>`), placed by
-  `Spawn::Native(preset)` with the preset's settings (`App::spawn` / `spawn_at` →
-  `App::apply_preset`), listed first in its class's category (`families::category`). A favorite
-  saved as a class name (`Native.Gain`, before presets) maps to the class's first preset
-  (`toolbox_key`); `entry_for(class)` is that first preset's entry; a node reveals the preset its
-  title names (`App::node_toolbox_key`). `NativeInfo::replaces` names the SigmaStudio classes a
-  block fully covers; those are hidden by default like legacy and duplicate cells, with a note
-  naming the block (shown before the legacy note). A SigmaStudio family with nothing left offered
-  is hidden with its members (mute, 2nd-order filter, mux…), else its entry places the first
-  variant still offered (the gain family, now **Gain (SigmaStudio)**, places `ExtSWGainDB`). A
-  SigmaStudio cell or family titled like a preset gets " (SigmaStudio)" (Delay, Mixer, Clipper),
-  so titles stay unique. The **Show SigmaStudio cells** checkbox (formerly "Show legacy &
-  unsupported", same settings key) lists all of them. Imported SigmaStudio projects keep their
-  SigmaStudio cells. A native Delay at 0 samples gets the Compatible-mode note SigmaStudio's delay
-  cell gets.
-- **Tests** (`editor/src/native.rs`, `toolbox.rs`): every preset at 1 and 2 channels plus one
-  variant per setting (each flag flipped, each choice moved on, counts at 3) with every control
-  moved, built through `build_ic`, simulates sample-identical in both compiler modes to the
-  document built in the editor from its SigmaStudio reference cells (a grown EQ cell as chained
-  single-section cells, the editor's EQ cells holding one section; select / position pins fed
-  valid indices; a folded 2/3-way crossover's inverted MID / 2-way HIGH band, class B, within a few
-  LSB); every variant round-trips through the project file byte for byte; broken
-  settings of every class are repaired on load; tunable settings are parameter-only in both modes
-  and keep the wires, a structural one rebuilds; Gain's channel / link edits, the unknown-block
-  placeholder, lowered cells mapping back to their node; each preset places its class with its
-  settings (drag and click); every replaced cell is hidden with a note and still compiles; the
-  band menu reaches every type once. The fuzz `rich_doc` carries one of every preset (2 channels
-  where it has channels), so every panel renders headlessly.
-
 ## Coefficient names (`spi_map`)
 
 Coefficient names are an API (MCU code, `retune`), so the scheme is fixed
@@ -261,91 +154,195 @@ Every block is compared with `reference()` in the simulator:
   ≤ 1 LSB per removed rounding);
 - **C**: no SigmaStudio equivalent; functional checks (curves, time constants, responses).
 
-## Gain (`Native.Gain`, `native/gain.rs`)
+Every block is also checked for:
 
-One block for SigmaStudio's plain gain, clickless volume, mute and polarity cells (it replaced the
-separate `Native.Volume`, `Native.Mute` and `Native.Polarity`; see *Merged blocks* below). Presets:
-**Gain** (plain) and **Volume (clickless)**. A mute is the Muted switch, a polarity inverter the
-Invert switch(es) of either.
+- pipeline hazards (`hazard.rs`: every program a block emits is hazard-clean);
+- structure vs tunables: tunable settings and controls keep `same_layout` and write only the
+  block's own words (`param_diff`, so Live tuning stays a safeload), equal structure keys ⇔ same
+  layout;
+- the `spi_map` snapshot, serde round trips and tolerance (missing and unknown fields);
+- Compatible lowering against the hand-built SigmaStudio design;
+- a cost ratchet: instructions, data and parameter words ≤ the SigmaStudio equivalent.
+
+The per-block *Tests* paragraphs below list what each block adds.
+
+## Blocks
+
+In toolbox order: categories as the toolbox lists them, a category's native presets first.
+
+### Delay (`Native.Delay`, `native/delay.rs`)
+
+Preset: **Delay**. A whole-sample delay, write-first, so a delay of 0 is a wire.
 
 | Setting | Kind | Meaning |
 |---|---|---|
 | `channels` (1..=8) | structural | inputs = outputs = channels |
-| `linked` | structural | one gain word for every channel, or one per channel |
-| `clickless` | structural | ramp to every change (`SWGain1940DBAlg`'s RC slew), or switch at once |
-| `gain_db` | tunable | the gain when linked; the default for channels without their own entry |
-| `channel_gains_db` | tunable | per-channel gains when not linked |
-| `slew_step` (1..23) | tunable | clickless: the gain moves `2^-step` of the remaining distance per sample (time constant ≈ `2^step` samples); SigmaStudio's Step |
-| `muted` | tunable | every gain word 0 |
-| `invert` | tunable | linked: every channel's polarity (the default for channels without their own entry) |
-| `channel_invert` | tunable | per-channel polarity when not linked |
+| `max_delay` (samples, ≥ 1) | structural | line length per channel: `max_delay + 1` data words each, `channels · (max_delay + 1)` ≤ 2048 |
+| `linked` | structural | one delay (`offset`) for every channel, or `offset_ch1..N` |
+| `delay` | tunable | samples, when linked; the default for channels without their own entry |
+| `channel_delays` | tunable | per-channel samples when not linked; above `max_delay` plays as `max_delay` |
 
-- **Mute and polarity cost nothing**: they fold into the gain words (muted: 0; inverted: the word
-  negated), so they are parameter writes on the same program. A linked block has one word, so one
-  Invert for all channels; inverting channels separately needs per-channel words (untick Linked).
-  Clickless, a mute or polarity flip ramps too (through zero for a flip).
-- **Body**, the cheapest code for the structural options, each SigmaStudio's own code:
-  - plain: `accum0 = 0 + coeff[g]*data[I_in]; data[O_out] = accum0;` per channel (2 instructions;
-    `Gain1940AlgNS` without its trailing NOP, which none of SigmaStudio's pipeline rules needs:
-    `EQ1940Invert` and the grown `MuteNoSlewAlg` are the same two lines), one shared or one
-    per-channel word;
-  - clickless, linked: the grown `SWGain1940DBAlg` verbatim (one ramp: a double-precision one-pole
-    step of the state towards the target, left in `yreg`; then `coeff[yreg]*data[in]` per channel);
-  - clickless, unlinked: one ramp per channel, as N single `SWGain1940DBAlg`, sharing one `step`.
-  Pins are declared in, out per channel, as N reference cells declare them.
-- **Coefficient values**: the reference cell's own control formula (`params::apply`: `db_to_lin`,
-  clamped just under +24.08 dB; `2^-step`), then the folds.
-- **Reference** (and Compatible mode): SigmaStudio's cells with the folded words: one
-  `Gain1940AlgNS` per channel (the catalog has no grown form; linked, each gets the shared word);
-  clickless, one grown `SWGain1940DBAlg` (linked) or one per channel. Their sliders can't reach 0 or
-  a negative word, but the words hold them. The reference's shape depends only on structural
-  settings, so Live tuning stays a safeload in Compatible mode too.
-- **Exactness of the folds** against SigmaStudio's chains of separate cells (a store floors to
-  5.23): mute is exact against Gain → Mute. The folded invert is exact against Polarity → Gain
-  (`floor(g·(−x)) = floor(−g·x)`; only a full-scale negative input differs, which the invert cell
-  saturates) and 0 or 1 LSB below Gain → Polarity (`floor(−p) = −floor(p) − 1` when `p` isn't a
-  whole LSB; at 0 dB it is, so a pure polarity block equals `EQ1940Invert` exactly). Clickless, the
-  same holds once the ramp has settled; while it ramps towards a negated target it tracks the
-  negated ramp to within 2 LSBs of output (Polarity → Volume) or 3 (Volume → Polarity), measured,
-  from the low word's floors. A clickless mute is one ramp to 0, not a ramp times a ramp (Volume →
-  clickless Mute).
-- **Coefficient names** (`spi_map`): `{Gain}{ord}_gain` (linked) or `_gain_ch1..N`, the word to
-  write for the gain (the ramp target when clickless), then `_step` when clickless.
-- **Cost**: plain saves one NOP per channel against `Gain1940AlgNS`, and linked takes one word
-  instead of N; clickless linked equals the grown cell; clickless unlinked takes N + 1 words where
-  N cells take 2N. Against the chains it replaces (printed by the cost test):
+- **Body**: the line is turned round. Each channel stores its input at the line's **head**
+  (`line + max_delay`, a fixed address) and then reads `line + xreg`, with `xreg` = the read
+  offset `max_delay − delay`. Data RAM is circular (a word written at `a` is at `a − d` d samples
+  later), so the read sees the input from `delay` samples ago, and this sample's input at 0.
+  SigmaStudio's `MultCtrlDelGrowAlg` reads `buff` and then stores at `buff + Delay`, so its
+  indexed access is the store; turned round, it is the read, which comes after the store anyway,
+  and the `xreg` load's spacing is filled with stores instead of NOPs.
+- **`xreg` spacing**: three words between each `xreg` load and its first indexed access
+  (`delay::XREG_GAP`), as SigmaStudio's `MultCtrlDelGrowAlg` leaves, although the pipeline rule
+  asks for one (HARDWARE-TEST-PLAN §9.1). Linked: one load, then the stores of channels 1 and 2
+  fill it, so ≥ 2 channels need no NOP. Per channel: one load per channel, filled by the previous
+  channel's output store and this channel's input store; the first channel has no previous one and
+  takes one NOP. NOP elision (opt-in) removes it.
+- **Coefficients** (28.0 integers): `offset` or `offset_ch{n}` = `max_delay − delay`, so the word
+  is not the delay itself (an MCU writes `max_delay − delay`): `Delay1_offset`,
+  `Delay2_offset_ch3`. Any delay 0..=max is a parameter write (safeload), at any line length.
+- **Live changes**: the whole line always holds the last `max_delay + 1` inputs, so a new delay
+  plays at once. SigmaStudio's cell plays out what it had queued (shorter delay) or stale words
+  (longer delay) for up to the new delay first.
+- **Self-feedback**: every channel stores its input before it writes its output (and a linked
+  block stores its first two inputs before any output), so an input wired straight to this block's
+  own output can see it one sample late. The optimiser's rewrite 4 keeps SigmaStudio's order for
+  such a delay; here, route the feedback through another block or use the SigmaStudio cell.
+- **Units**: `delay::samples_for_ms` (SigmaStudio's `ceil(ms · fs / 1000)`) and
+  `samples_for_metres` (343 m/s) for the UI; settings stay in samples.
+- **Reference**: linked, one `MultCtrlDelGrowAlg` grown to N channels; per channel, one
+  single-channel `MultCtrlDelGrowAlg` each; `max_delay` on every cell, delay words from its own
+  `delay_samples` formula. **Compatible mode lowers to these SigmaStudio cells as they are**
+  (read-first): exactly SigmaStudio's program and behaviour, so a delay of 0 there is SigmaStudio's
+  stale word (the nearest written word above the line, or the input ~2048 samples late; see
+  `delay::delay_body`), not a wire. Optimised compiles the generator (a wire at 0). The editor
+  notes a 0 in Compatible mode, as it does for `MultCtrlDelGrowAlg`.
+- **Replaces**: `MultCtrlDelGrowAlg` (grown and single). Not the fractional delays (below).
+- **Cost**: data the reference's (line `max_delay + 1` words per channel, plus the output words);
+  parameter words 1 (linked) or N, the reference's. Instructions: linked with ≥ 2 channels
+  `1 + 4N`, the same as SigmaStudio's read-first cell; one channel or per channel, one NOP more
+  than SigmaStudio's cells (`5N + 1`). Always ≤ the reference's Optimised (write-first `OptDelay`)
+  program, the only reference that also plays 0, which takes one NOP per cell.
+- **Validation**: class A at every fixed delay against the reference's Optimised program, delays
+  0 and max included, and against its Compatible program at delays ≥ 1; every output is also the
+  input shifted by exactly the delay. Across a Live change, class A again once the reference's
+  transition is over (≤ `max_delay` samples), and the native output is the exactly shifted input
+  throughout.
+- **Tests** (`engine/tests/native_delay.rs`): the above at 1, 2 and 8 channels, linked and per
+  channel, lines of 1, 64, 200 and 300 samples, with a mid-run `param_diff` that lengthens and
+  shortens every channel; hazard-clean and the `xreg` spacing; tunables (0 ⇄ max) keep
+  `same_layout` and touch only the block's words, equal structure keys ⇔ same layout; data RAM =
+  the reference's; the `spi_map` snapshot and its words; serde round trips and tolerance;
+  Compatible lowering = the hand-built SigmaStudio design; cost ratchet; `support` lookups, the
+  preset, data-RAM overflow.
 
-  | Chain of SigmaStudio cells (= the old separate blocks) | Merged | 2 ch: chain → merged (instructions, data, parameters) | 8 ch |
-  |---|---|---|---|
-  | Gain → Mute → Polarity (per channel) | one plain unlinked Gain | (14, 6, 5) → (4, 2, 2) | (56, 24, 17) → (16, 8, 8) |
-  | Volume → clickless Mute → Polarity (shared) | one clickless linked Gain | (32, 16, 6) → (13, 7, 2) | (68, 34, 12) → (25, 13, 2) |
-  | Volume (per channel) → Polarity (per channel) | one clickless unlinked Gain | (26, 14, 6) → (22, 12, 3) | (104, 56, 24) → (88, 48, 9) |
-  | Volume (linked) → Polarity (per channel) | clickless linked Gain → plain unlinked Gain | (17, 9, 4) → (17, 9, 4) | (41, 21, 10) → (41, 21, 10) |
+#### Fractional delay (not yet)
 
-  A shared ramp can't carry per-channel signs, so a linked clickless volume with per-channel
-  polarity stays two blocks (and costs what the two cells did).
-- **Merged blocks**: older files with `Native.Volume`, `Native.Mute` or `Native.Polarity` open as
-  the equivalent Gain (`gain::Legacy`, converted on load by the editor's
-  `native::migrate_merged_block`): Volume → clickless; Mute → linked 0 dB, clickless with
-  `slew_step` 10 (`MuteSWSlewAlg`'s step at 48 kHz, `2^-10`) or plain; Polarity → unlinked 0 dB
-  with the same flags. Each gives the same output words as the old block's SigmaStudio cells
-  (tested). Their `spi_map` names change
-  (`Volume1_target` → `Gain1_gain`, `Mute1_mute` → `Gain1_gain`, `Polarity1_sign_ch2` →
-  `Gain1_gain_ch2`, and the ordinals now count every Gain), and a converted clickless Mute drops
-  `MuteSWSlewAlg`'s two NOPs. Old toolbox favourites map to the preset doing the job.
-- **Tests** (`engine/tests/native_gain.rs`): class A for every option at 1, 2 and 8 channels
-  across three Live edits each (mute; unmute and flip every polarity; new gains and slew) written
-  as `param_diff`s; class A of the converted old blocks against their own SigmaStudio cells across
-  their edits; the folds against the Gain / Mute / Polarity and Volume / Polarity chains (bounds
-  above, reached); a functional ramp check (rise, mute, unmute, a clickless polarity flip through
-  zero); hazard-clean chains of every option after every other; coefficient sharing; tunables and
-  every control keep `same_layout` and only touch the block's words, equal structure keys ⇔ same
-  layout; the `spi_map` snapshot; serde round trips, an old `Gain` file, the old blocks' encodings;
-  Compatible lowering = the hand-built SigmaStudio design; both cost ratchets; `support` lookups and
-  channel limits; control metadata. The editor's `native::tests::merged_blocks_load_as_gain` opens
-  a project with the old blocks.
+`MultCtrlFracDelGrow{,AllPass,Fixed}Alg` are left for later. Their code is ported
+(`delay::delay_body`) and Delay 0 is a wire, but what the control means isn't settled: the word is
+`Delay / 100` (`frac_delay`), and in the simulator a Delay of `x` on a line of `N` samples gives a
+delay of about `x · N / 100` samples (an interpolated `0.84 / 0.16` split for `x = 2`, `N = 8`),
+not `x` samples; the obsolete `MultCtrlFracDelGrowAlg` adds a few samples on top (4 with
+`N = 8`). A native block
+needs that semantics confirmed (SigmaStudio's own output or a board) before it can say what its
+`delay` setting means.
 
-## Parametric EQ (`Native.EQ`, `native/eq.rs`)
+### Clipper (`Native.Clipper`, `native/clipper.rs`)
+
+Preset: **Clipper**. Class A.
+
+| Setting | Kind | Meaning |
+|---|---|---|
+| `channels` (1..=8) | structural | inputs = outputs = channels |
+| `threshold_db` | tunable | the clip level |
+
+- **Body**: the grown `HardClipNewAlg` code verbatim, NOPs included (one shared `up` word, here
+  `threshold`, the linear level of `threshold_db`, from the cell's own control formula). How the
+  core compares the latched accumulators is not confirmed on hardware (the simulator models a
+  signed compare, an upper clip); the code is SigmaStudio's, so the block clips as
+  `HardClipNewAlg` does.
+- **Reference**: the grown `HardClipNewAlg`. **Replaces** it and the obsolete `HardClipAlg` and
+  `ClipAlg`, which run the same code with a linear level.
+- **Coefficients**: `threshold` (`Clipper1_threshold`).
+- **Cost**: equal to the reference; the Optimised program and parameter RAM are word for word the
+  reference's.
+- **Tests** (`engine/tests/native_gain_family.rs`, with DC): class A at 1, 2 and 8 channels, over
+  noise and steps (clipping), across three Live edits each written as a `param_diff`; coefficient
+  words; control metadata; `support` lookups and channel limits; the common checks.
+
+### Compressor, limiter, noise gate (`Native.Compressor`, `native/compressor.rs`)
+
+Presets: **Compressor** (RMS, 4:1 above -20 dB, soft knee), **Limiter** (peak, 100:1 above -1 dB,
+200 dB/s recovery), **Noise gate** (peak, 1:10 expansion below -60 dB, 50 ms hold). All class A.
+
+| Setting | Kind | Meaning |
+|---|---|---|
+| `channels` (1..=8) | structural | inputs = outputs = channels |
+| `detector` (`Rms` / `Peak`) | structural | SigmaStudio's RMS or peak detector code |
+| `linked` | structural | one detector for every channel, or one per channel (ignored at 1 channel) |
+| `post_gain` | structural | SigmaStudio's post-gain stage (4 instructions per channel) |
+| `threshold_db`, `ratio`, `soft_knee`, `gate_db`, `gate_ratio` | tunable | the curve: 1:1, `ratio`:1 above the threshold, 1:`gate_ratio` below the gate |
+| `breakpoints` | tunable | 3+ free-form `(in dB, out dB)` points replace the parametric curve |
+| `rms_tc_dbps`, `hold_ms`, `decay_dbps` | tunable | SigmaStudio's RMS TC (RMS only), Hold and Decay |
+| `post_gain_db` | tunable | the post gain |
+
+- **Which SigmaStudio cells**: the "Lower Range, Standard Resolution" family, the cells every
+  other dynamics cell varies on:
+  - RMS: `MonoNoPostGain`, `MonoAlg` (post gain), `TwoChannelSingleDetectAlgNoGainFix`,
+    `TwoChannelSingleDetectAlgFix` (post gain);
+  - peak: `MonoChannelSingleDetectNoPost2prec`, `TwoChannelSingleDetectNoPost2prec`,
+    `TwoChannelSingleDetect2prec` (post gain).
+
+  Left out (checkbox-only): external detector / gain-output variants, full range (-90…+24 dB),
+  hi-resolution, combo, fast release, attack-hold-decay, the "Standard" three-breakpoint curve and
+  `limiterAlg`'s fixed curve; they are other cells, not settings of these.
+- **Body**: SigmaStudio's code verbatim per detector (RMS: double-precision one-pole mean square,
+  `db`; peak: `x²/4`, `db`; then hold, decay and the interpolated table lookup), then per channel
+  `gain × input` (and twice `√post gain`). **Linked** detection is SigmaStudio's stereo rule
+  extended to N: RMS detects the channels' mean (`2_POW_M1` at two channels, a ROM `2^-k` at 2^k,
+  else a `link` = 1/N coefficient), peak the largest `x²` (the stereo cell's compare-and-skip,
+  chained). Per-channel detectors are N copies of the mono code. With one channel, or two linked,
+  the program and parameter RAM are the SigmaStudio cell's word for word (tested); a mono peak
+  with post gain has no SigmaStudio cell.
+- **Curve**: `curves::GeneralCurve` (SigmaStudio's general compressor control, `SoftCurve` with a
+  75 % or 1 % knee) from the breakpoints or from threshold / ratio / gate, packed in the
+  detector's layout: RMS `[g0, g0, g1..g32]` (34 words, `GeneralCompressor`), peak `[g0..g32]` (33,
+  `CompressorPeak`). Scalars: SigmaStudio's own `rms_tc`, `post_gain_sqrt`, `hold_samples`,
+  `decay_rate` formulas.
+- **Shared words**: one table and one set of time constants for every detector, where N
+  SigmaStudio cells carry N copies (34 + 3 words instead of 37·N for N per-channel RMS detectors).
+- **Coefficients**: `curve_0..curve_33` (RMS) / `curve_0..curve_32` (peak), then `rms_tc` (RMS),
+  `post_gain`, `hold`, `decay`, `link`: `Compressor1_curve_0`, `Compressor2_decay`.
+- **Controls**: Threshold, Ratio, Gate, Gate ratio (each rewrites the table; setting one drops
+  free-form breakpoints), RMS TC (RMS), Hold, Decay, Post Gain (with a post gain). Soft knee is a
+  tunable flag setting (it also drops free-form breakpoints). `sanitize` drops non-finite
+  breakpoints, clamps them to the curve's input range, sorts them and drops the set if the curve
+  still can't be built.
+- **Reference**: one channel or per channel: `MonoNoPostGain` / `MonoAlg` /
+  `MonoChannelSingleDetectNoPost2prec` per channel; linked stereo: the stereo cell; linked beyond
+  two channels (no SigmaStudio cell): RMS `SingleCtrlMixer1940` (1/N) →
+  `N_ChannelStereoDetectInNoGainB`, peak `AbsMaxAlg` → `MonoChannelSeparateDetectNoPost2prec` per
+  channel. A post gain the cell lacks is two `Gain1940AlgNS` at `√gain` per channel.
+- **Replaces**: `MonoNoPostGain`, `MonoAlg`, `TwoChannelSingleDetectAlgNoGainFix`,
+  `TwoChannelSingleDetectAlgFix`, `MonoChannelSingleDetectNoPost2prec`,
+  `TwoChannelSingleDetectNoPost2prec`, `TwoChannelSingleDetect2prec`; functionally (linked N
+  channels) `N_ChannelStereoDetectInNoGainB` and `MonoChannelSeparateDetectNoPost2prec` fed by a
+  mixer / abs-max.
+- **Simulator**: the static curve depends on the simulator's `db` model (`1 + log2(v)/32`,
+  [SIMULATOR.md](SIMULATOR.md)); a sine of amplitude A sits at `6·log2(A)` ≈ dBFS peak on the
+  curve's axis for both detectors.
+- **Cost**: the reference cells' instructions and data (fewer where the reference needs a mixer,
+  an abs-max or post-gain cells); parameter words one cell's worth whatever the channel count.
+- **Tests** (`engine/tests/native_dynamics.rs`): class A at 1, 2, 3 and 8 channels × RMS / peak ×
+  linked / per channel × post gain, over bursts that attack, hold and decay, across three Live
+  edits (threshold, ratio, hold, decay; free-form breakpoints, knee, RMS TC, post gain; gate) as
+  `param_diff`s; the SigmaStudio cells word for word; hazard-clean; the static curve measured in
+  the simulator against `curves.rs` (RMS and peak, compressor / limiter / gate curves, ±0.05 dB);
+  hold and decay from a step response, linked ducking; one table for N channels; tunables keep
+  `same_layout`; the `spi_map` snapshot; serde; Compatible lowering = the hand-built SigmaStudio
+  design; cost ratchet; bad settings are errors.
+- **Not covered yet**: N-channel detection modes SigmaStudio doesn't have (class C: sum / max of RMS,
+  per-channel RMS then max), attack smoothing (`MonoExtraDetectAttackHoldDecay_B`), external
+  detector input (side-chain) and gain output pins, full-range / hi-res tables, lookahead.
+
+### Parametric EQ (`Native.EQ`, `native/eq.rs`)
 
 Presets: **Parametric EQ** (5 flat bells), **Filter** (one Butterworth low-pass), **Tone** (bass and
 treble shelves). Settings type `native::Equalizer` (serde tag `EQ`).
@@ -375,9 +372,9 @@ treble shelves). Settings type `native::Equalizer` (serde tag `EQ`).
   reference cell's, word for word (tested). There is no cheaper form to pick: SigmaStudio's grown
   code already reads each channel's input history once and chains sections through their output
   shift registers.
-- **Output gain**: not folded yet (that's S2). When `output_gain` is on, `Gain1940AlgNS`'s code per
-  channel (NOP included) with one shared coefficient (`gain`, SigmaStudio's gain formula); off, it
-  costs nothing.
+- **Output gain**: when `output_gain` is on, `Gain1940AlgNS`'s code per channel (NOP included)
+  with one shared coefficient (`gain`, SigmaStudio's gain formula); off, it costs nothing. It is not
+  folded into the last band (cross-block folding is open, [NATIVE-PLAN.md](NATIVE-PLAN.md)).
 - **Coefficients**: `band{k}_b0, band{k}_b1, band{k}_b2, band{k}_a1, band{k}_a2` per band (`EQ1940`'s
   `0Bk 1Bk 2Bk 1Ak 2Ak` order; `a1` / `a2` are the stored, negated transfer-function values), then
   `gain`. One set for every channel: `EQ1_band2_a1`, `EQ1_gain`.
@@ -402,7 +399,7 @@ treble shelves). Settings type `native::Equalizer` (serde tag `EQ`).
   words, a bypass toggle only its band's; the `spi_map` snapshot; serde round trips and tolerance;
   Compatible lowering = the hand-built SigmaStudio design; cost ratchet.
 
-## First-order filter and DC blocker (`Native.FirstOrder`, `native/first_order.rs`)
+### First-order filter and DC blocker (`Native.FirstOrder`, `native/first_order.rs`)
 
 Presets: **First-order filter**, **DC blocker**. Double precision only (SigmaStudio's current cells
 are; `DCBlockAlg`, the single-precision DC blocker, is obsolete).
@@ -430,15 +427,14 @@ are; `DCBlockAlg`, the single-precision DC blocker, is obsolete).
   ⇄ DC blocker is structural; −3 dB corners, shelf plateaus, flat all-pass and DC removal
   measured in the simulator; cost ratchet; `spi_map` names `FirstOrder1_b0`, `FirstOrder2_pole`.
 
-## Crossover (`Native.Crossover`, `native/crossover.rs`)
+### Crossover (`Native.Crossover`, `native/crossover.rs`)
 
 Preset: **Crossover**, a 2-way Linkwitz-Riley 24 at 800 Hz (SigmaStudio's crossover editor default,
 linked), on the toolbox's channel count; the Ways setting makes it 3 to 6 ways. The settings
 default (`Crossover::default()`, also what a project with a missing field loads) is **stereo**,
 since a speaker is usually split in pairs. Double precision, folded. One preset rather than one
-per way count: the way count is the first thing the panel offers, and old "Crossover 2-way" /
-"Crossover 3-way" favourites map to it (`toolbox::toolbox_key`). It is filed under Filters & EQ,
-with the SigmaStudio crossover cells (the "Crossovers" category is gone). Raising the Ways setting
+per way count: the way count is the first thing the panel offers. It is filed under Filters & EQ,
+with the SigmaStudio crossover cells. Raising the Ways setting
 from 2 turns **phase alignment** on (below); the constructors (`two_way`, `three_way`, `with_ways`,
 `from_design`) and files without the field are parallel.
 
@@ -493,8 +489,8 @@ as SigmaStudio's 3-way MID). Band names: Low, High; Low, Mid, High; past 3 ways 
   (`crossover::Saved`): LOW / MID / HIGH become the bands, the edges the splits, and a linked split
   takes its old leader's corner on both edges (Mid-High: HIGH's), so the design and the program are
   unchanged (`two_and_three_way_settings_from_older_files_load_unchanged`, and in the editor
-  `crossovers_saved_before_n_ways_load_with_the_same_program`). Settings are written in the new
-  form with `ways` as a number, which an older build reads as an unsupported block (kept verbatim)
+  `crossovers_saved_before_n_ways_load_with_the_same_program`). Settings are written with `ways` as a
+  number, which a build without N-way crossovers reads as an unsupported block (kept verbatim)
   rather than loading another crossover.
 - **Section shapes** (`crossover::section_shape`): an edge type's sections and which of them are
   first order (3 coefficients, no `zm2`). The shape sets the code and the coefficient names, so it
@@ -540,8 +536,9 @@ as SigmaStudio's 3-way MID). Band names: Low, High; Low, Mid, High; past 3 ways 
   the Invert switches are settings, tunable where the polarity is.
 - **Reference**: 2 and 3 ways (parallel): one mono `CrossoverFilter{2,3}WayAlg{SP,DP}` per channel
   with the same design, plus an `EQ1940Invert` per channel after an inverted MID / 2-way HIGH band.
-  Past 3 ways, or phase aligned, SigmaStudio has no cell: the block is its own reference (`native::own_reference`), so
-  Compatible mode compiles the native code, as for `Native.GpioOut` (class C).
+  Past 3 ways, or phase aligned, SigmaStudio has no cell: the block is its own reference
+  (`native::own_reference`), so Compatible mode compiles the native code, as for `Native.GpioOut`
+  (class C).
 - **Validation, 2 and 3 ways**: class A, folded and unfolded, against the reference at 1, 2 and 8
   channels, 2/3-way, SP/DP and mixed edge types across a mid-run Live edit (corners, gains,
   same-shape type changes). A Live **polarity flip** is class A unfolded; folded, the flip applies
@@ -560,12 +557,12 @@ as SigmaStudio's 3-way MID). Band names: Low, High; Low, Mid, High; past 3 ways 
   channels, SP and DP, Linkwitz-Riley 24 at the default corners, in the simulator (sine fits after
   settling): every band's magnitude is its design's (5.23 coefficients) within 0.05 dB wherever it
   is above −40 dB (−30 dB in single precision), and the bands' sum is the designed sum in magnitude
-  and phase (error 44 dB below it, i.e. within 0.05 dB); both bands of a split are −6 dB at its corner (±0.15 dB, the
-  other splits two octaves away); at each band's centre the band is within 1.5 dB of unity, its
-  neighbours below −15 dB and every other band below −30 dB; the channels are identical. Compatible
-  and Optimised compile the same program (`fold: false` too); tunables (corners, gains, every
-  polarity, links, same-shape types) keep the layout, equal structure keys ⇔ same layout across way
-  counts; every Invert is a tunable setting.
+  and phase (error 44 dB below it, i.e. within 0.05 dB); both bands of a split are −6 dB at its
+  corner (±0.15 dB, the other splits two octaves away); at each band's centre the band is within 1.5
+  dB of unity, its neighbours below −15 dB and every other band below −30 dB; the channels are
+  identical. Compatible and Optimised compile the same program (`fold: false` too); tunables
+  (corners, gains, every polarity, links, same-shape types) keep the layout, equal structure keys ⇔
+  same layout across way counts; every Invert is a tunable setting.
 - **The parallel sum is not flat past 2 ways.** Each band is only its own two edges
   (SigmaStudio's 3-way structure, kept for N ways), so near a corner the bands further away still
   add a little, in another phase: the plain sum deviates from 0 dB by 0.08 dB for SigmaStudio's
@@ -623,8 +620,8 @@ as SigmaStudio's 3-way MID). Band names: Low, High; Low, Mid, High; past 3 ways 
   - **Reference**: none in SigmaStudio, at any way count: the block is its own reference
     (`native::own_reference`), so Compatible mode compiles it too (class C), and `fold` doesn't
     apply (there is no unfolded code). The parameters are shared across channels as for the
-    parallel block, the all-passes' included. Analyze (`reconstruct.rs`) doesn't recognise the
-    chained layout yet.
+    parallel block, the all-passes' included. Analyze (`reconstruct.rs`) recognises the chained
+    layout from instruction signatures (see [RECOVERY.md](../RECOVERY.md)).
   - **Validation** (class C, `phase_aligned_*` in `engine/tests/native_crossover.rs`): 3 to 6 ways,
     Linkwitz-Riley 12 / 24 / 48, SP and DP, three corner spacings (the defaults, an octave apart,
     80 / 200 / 1200 Hz …), stereo for one spacing: the computed sum
@@ -662,57 +659,307 @@ as SigmaStudio's 3-way MID). Band names: Low, High; Low, Mid, High; past 3 ways 
   (`engine/tests/reconstruct_native.rs`) checks 2..6 ways, 1 and 2 channels, SP and DP, mixed types.
   Two mono crossovers back to back on one input compile to the same words as one wider crossover
   of matching edges, so Analyze may read them as one.
-- **Editor compatibility**: existing projects keep SigmaStudio crossover cells with the channel
-  count in `repeat` (CROSSOVER.md §5); they compile as before. A later "convert to native" maps
-  them with `Crossover::from_design(design, repeat.max(1), precision)` (unlinked, corners as
-  stored); the pins already match (inputs, then outputs by channel and band).
+- **SigmaStudio crossover cells** keep their channel count in `repeat` (CROSSOVER.md §5) and
+  compile as they are. `Crossover::from_design(design, repeat.max(1), precision)` maps such a
+  design to the block (unlinked, corners as stored); the pins match (inputs, then outputs by
+  channel and band).
 - **Tests** (`engine/tests/native_crossover.rs`): the above; the unfolded mono program word for
   word; responses in the simulator (Linkwitz-Riley 24 / 48 / 12-with-HIGH-inverted bands −6 dB at
   the corner and summing flat within 0.05 dB, Butterworth 12 −3 dB, 3-way pass and stop bands);
   hazard-clean programs; one coefficient set for N channels; tunables keep `same_layout` and touch
   only the block's words, equal structure keys ⇔ same layout, every pair of edge types structural
   exactly when the shapes differ; the `spi_map` snapshot (with a 4-way); serde round trips,
-  tolerance and the 2/3-way migration; Compatible lowering = the hand-built SigmaStudio design;
+  tolerance and 2 / 3-way settings from older files; Compatible lowering = the hand-built SigmaStudio design;
   cost ratchet (folded saves exactly 3 instructions per band and channel); presets, controls,
   `support` lookups; the instruction budget. Editor (`editor/src/native_crossover.rs`): a way change
   keeps wires per (channel, band), a channel change drops the removed channel's wires, older
   projects load with the same program.
 
-## Gain family (N3)
+### Gain (`Native.Gain`, `native/gain.rs`)
 
-`native/gain.rs` (above), `clipper.rs`, `dc.rs`; shared helpers (channel
-checks, pin labels and layouts, SigmaStudio's control formulas) in `native/channels.rs`. All class
-A. Channel counts are 1..=8; coefficient values come from the reference cell's own control formula
-(`params::apply`, at the default sample rate), so native and reference words match.
+One block for SigmaStudio's plain gain, clickless volume, mute and polarity cells. Presets:
+**Gain** (plain) and **Volume (clickless)**. A mute is the Muted switch, a polarity inverter the
+Invert switch(es) of either.
+
+| Setting | Kind | Meaning |
+|---|---|---|
+| `channels` (1..=8) | structural | inputs = outputs = channels |
+| `linked` | structural | one gain word for every channel, or one per channel |
+| `clickless` | structural | ramp to every change (`SWGain1940DBAlg`'s RC slew), or switch at once |
+| `gain_db` | tunable | the gain when linked; the default for channels without their own entry |
+| `channel_gains_db` | tunable | per-channel gains when not linked |
+| `slew_step` (1..23) | tunable | clickless: the gain moves `2^-step` of the remaining distance per sample (time constant ≈ `2^step` samples); SigmaStudio's Step |
+| `muted` | tunable | every gain word 0 |
+| `invert` | tunable | linked: every channel's polarity (the default for channels without their own entry) |
+| `channel_invert` | tunable | per-channel polarity when not linked |
+
+- **Mute and polarity cost nothing**: they fold into the gain words (muted: 0; inverted: the word
+  negated), so they are parameter writes on the same program. A linked block has one word, so one
+  Invert for all channels; inverting channels separately needs per-channel words (untick Linked).
+  Clickless, a mute or polarity flip ramps too (through zero for a flip).
+- **Body**, the cheapest code for the structural options, each SigmaStudio's own code:
+  - plain: `accum0 = 0 + coeff[g]*data[I_in]; data[O_out] = accum0;` per channel (2 instructions;
+    `Gain1940AlgNS` without its trailing NOP, which none of SigmaStudio's pipeline rules needs:
+    `EQ1940Invert` and the grown `MuteNoSlewAlg` are the same two lines), one shared or one
+    per-channel word;
+  - clickless, linked: the grown `SWGain1940DBAlg` verbatim (one ramp: a double-precision one-pole
+    step of the state towards the target, left in `yreg`; then `coeff[yreg]*data[in]` per channel);
+  - clickless, unlinked: one ramp per channel, as N single `SWGain1940DBAlg`, sharing one `step`.
+  Pins are declared in, out per channel, as N reference cells declare them.
+- **Coefficient values**: the reference cell's own control formula (`params::apply`: `db_to_lin`,
+  clamped just under +24.08 dB; `2^-step`), then the folds.
+- **Reference** (and Compatible mode): SigmaStudio's cells with the folded words: one
+  `Gain1940AlgNS` per channel (the catalog has no grown form; linked, each gets the shared word);
+  clickless, one grown `SWGain1940DBAlg` (linked) or one per channel. Their sliders can't reach 0 or
+  a negative word, but the words hold them. The reference's shape depends only on structural
+  settings, so Live tuning stays a safeload in Compatible mode too.
+- **Exactness of the folds** against SigmaStudio's chains of separate cells (a store floors to
+  5.23): mute is exact against Gain → Mute. The folded invert is exact against Polarity → Gain
+  (`floor(g·(−x)) = floor(−g·x)`; only a full-scale negative input differs, which the invert cell
+  saturates) and 0 or 1 LSB below Gain → Polarity (`floor(−p) = −floor(p) − 1` when `p` isn't a
+  whole LSB; at 0 dB it is, so a pure polarity block equals `EQ1940Invert` exactly). Clickless, the
+  same holds once the ramp has settled; while it ramps towards a negated target it tracks the
+  negated ramp to within 2 LSBs of output (Polarity → Volume) or 3 (Volume → Polarity), measured,
+  from the low word's floors. A clickless mute is one ramp to 0, not a ramp times a ramp (Volume →
+  clickless Mute).
+- **Coefficient names** (`spi_map`): `{Gain}{ord}_gain` (linked) or `_gain_ch1..N`, the word to
+  write for the gain (the ramp target when clickless), then `_step` when clickless.
+- **Cost**: plain saves one NOP per channel against `Gain1940AlgNS`, and linked takes one word
+  instead of N; clickless linked equals the grown cell; clickless unlinked takes N + 1 words where
+  N cells take 2N. Against the chains it replaces (printed by the cost test):
+
+  | Chain of SigmaStudio cells | Merged | 2 ch: chain → merged (instructions, data, parameters) | 8 ch |
+  |---|---|---|---|
+  | Gain → Mute → Polarity (per channel) | one plain unlinked Gain | (14, 6, 5) → (4, 2, 2) | (56, 24, 17) → (16, 8, 8) |
+  | Volume → clickless Mute → Polarity (shared) | one clickless linked Gain | (32, 16, 6) → (13, 7, 2) | (68, 34, 12) → (25, 13, 2) |
+  | Volume (per channel) → Polarity (per channel) | one clickless unlinked Gain | (26, 14, 6) → (22, 12, 3) | (104, 56, 24) → (88, 48, 9) |
+  | Volume (linked) → Polarity (per channel) | clickless linked Gain → plain unlinked Gain | (17, 9, 4) → (17, 9, 4) | (41, 21, 10) → (41, 21, 10) |
+
+  A shared ramp can't carry per-channel signs, so a linked clickless volume with per-channel
+  polarity stays two blocks (and costs what the two cells did).
+- **Tests** (`engine/tests/native_gain.rs`): class A for every option at 1, 2 and 8 channels across
+  three Live edits each (mute; unmute and flip every polarity; new gains and slew) written as
+  `param_diff`s; class A of the settings of older files (`gain::Legacy`) against their SigmaStudio
+  cells across their edits; the folds against the Gain / Mute / Polarity and Volume / Polarity
+  chains (bounds above, reached); a functional ramp check (rise, mute, unmute, a clickless polarity
+  flip through zero); hazard-clean chains of every option after every other; coefficient sharing;
+  tunables and every control keep `same_layout` and only touch the block's words, equal structure
+  keys ⇔ same layout; the `spi_map` snapshot; serde round trips and older files; Compatible lowering
+  = the hand-built SigmaStudio design; both cost ratchets; `support` lookups and channel limits;
+  control metadata. The editor's `native::tests::merged_blocks_load_as_gain` opens a project saved
+  with them (see [Loading older files](#loading-older-files)).
+
+### DC (`Native.DC`, `native/dc.rs`)
+
+Preset: **DC**. Class A.
+
+- **Settings**: `value` (tunable; no channels). Coefficient `value` (`DC1_value`).
+- **Body**: `DCInpAlg`'s code; default 1.0, as SigmaStudio sets a dropped `DCInpAlg`. Serialized as
+  `{"DC": {...}}`. **Replaces** `DCInpAlg`; cost equal.
+- **Tests** (`engine/tests/native_gain_family.rs`, with the Clipper): class A across Live edits;
+  the common checks.
+
+### Sine, oscillators, noise and sweep
+
+**Defaults**: a placed source starts at −20 dB (`source::DEFAULT_LEVEL_DB`), not SigmaStudio's
+0 dB, so a block dropped onto a live speaker system doesn't play at full scale; noise and sweeps
+also start off, as SigmaStudio's cells do. The class-A comparisons are made at 0 dB, on.
+
+`native/sine.rs`, `oscillator.rs`, `noise.rs`, `sweep.rs`; shared helpers (level word, frequency
+word, controls) in `native/source.rs`. Presets: **Sine**, **Quadrature sine**, **Square**,
+**Triangle**, **Saw**, **Pulse**, **White noise**, **Pink noise**, **Sweep**. All class A. Every
+source has a tunable `level_db` and `on`: the output multiplier is `on ? 10^(dB/20) : 0`
+(SigmaStudio's `osc_gain`), and the generator keeps running while off. Frequency words use
+SigmaStudio's formulas at the default 48 kHz. Every block's module has a `REPLACES` list.
 
 | Block | Settings (S = structural, T = tunable) | Coefficients | Replaces |
 |---|---|---|---|
-| `Native.Clipper` | `channels` S, `threshold_db` T | `threshold` | `HardClipNewAlg` (grown); same code as `HardClipAlg`, `ClipAlg` |
-| `Native.DC` | `value` T (no channels) | `value` | `DCInpAlg` |
+| `Native.Sine` | `outputs` S (1..=15), `freq_hz` T, `level_db` T, `on` T, `phases_deg` T (per output, ≥ 2 outputs) | 1 output: `mask`, `increment`, `level`; N: `increment`, `mask`, `level`, `phase_hi_out{k}`, `phase_lo_out{k}` | `sin_lookupAlg1940`, `sin_lookupPhase` |
+| `Native.Oscillator` | `shape` S (`Square` / `Triangle` / `Saw` / `Pulse`), `freq_hz` T, `level_db` T, `on` T, `duty_pct` T, `rounded` T (pulse) | square `mask`, `increment`, `level`; triangle `table`, `table_p1..p3`, `mask`, `increment`, `level`; saw `increment`, `level`; pulse `step`, `duty`, `level`, `rounded` | `SquareAlg`, `TriAlg`, `SawAlg`, `PulseAlg` |
+| `Native.Noise` | `color` S (`White` / `Pink`), `channels` S (1..=8), `level_db` T, `on` T | `mxx`, `level`, `seed_ch2..N`; pink: `pole1..6`, `feed1..6`, `tap_zm1`, `tap`, `input_gain` | `WhiteNAlgNew`, `WhiteNAlgNew2`, `PinkFAlg` (with its white source) |
+| `Native.Sweep` | `scale` S (`Linear` / `Log`), `burst` S, `trigger_pin` S, `start_hz` / `stop_hz` T, `steps` T (2..), `cycles_per_step` T (1..), `level_db` T, `on` T | `start`, `stop`, `cycles`, `increment`, `mask`, `steps`, `on` (unless `trigger_pin`), `level` | `LinearSweepAlg`, `LogSweepAlg` and their `…Burst`, `…ExTrigAlg`, `…ExTrigAlgBurst` variants (8 cells) |
 
-- **Clipper**: the grown `HardClipNewAlg` code verbatim (one shared `up` word, here `threshold`,
-  the linear level of `threshold_db`). How the core compares the latched accumulators is not
-  confirmed on hardware (the simulator models a signed compare, an upper clip); the code is
-  SigmaStudio's, so the block clips as `HardClipNewAlg` does.
-- **DC**: `DCInpAlg`'s code; default 1.0 as SigmaStudio sets a dropped `DCInpAlg`. Serialized as
-  `{"DC": {...}}`.
-- **NOPs**: SigmaStudio's placement is kept (the Clipper has them).
-- **Cost**: equal to the reference; the Optimised program and parameter RAM are word-for-word the
-  reference's.
-- **Tests** (`engine/tests/native_gain_family.rs`): class A at 1, 2 and 8 channels, over noise and
-  steps (clipping), across three Live edits each written as a `param_diff`; coefficient words;
-  tunables and every control keep `same_layout` and only touch the
-  block's words, equal structure keys ⇔ same layout; the `spi_map` snapshot; JSON / MessagePack
-  round trips and missing / unknown fields; Compatible lowering = the hand-built SigmaStudio design;
-  cost ratchet; `support` lookups and channel limits; control metadata.
+- **Sine**: one output is `sin_lookupAlg1940`'s code verbatim (phase accumulator, 256-entry ROM
+  table, linear interpolation, NOP included), its `ison` word holding the level (SigmaStudio's
+  checkbox writes 0 / 1; the word is a plain multiplier), minus the `one_minus_ison` data word it
+  never uses. With N outputs `sin_lookupPhase` runs one accumulator per output, all identical; the
+  block runs it once and each further output re-reads it (2 MACs + the mask load) before adding
+  its phase (`osc_phase`: `deg·256/360` as integer + fraction·2^23 words) and doing the lookup
+  as `sin_lookupPhase` does: per extra output 4 instructions, 4 data words and 1 parameter word
+  less (one shared `level` instead of `Gain_k`). Reference: `sin_lookupAlg1940`, or
+  `sin_lookupPhase` grown to N with every `Gain_k` = the level.
+- **Oscillator**: each shape is its cell's code verbatim, the final `ison` multiplier holding the
+  level. Square, triangle and pulse keep the cell's declarations, so the program and parameter
+  RAM are the cell's word for word. The triangle's 4-point table is 4 named words (`TriAlg` reads
+  one word past its table, which is `mask`, 3 LSB; the block keeps that order). The saw drops
+  `SawAlg`'s never-read `mask` word. The pulse is unipolar (0 / level). `rounded`: the wrap
+  restarts at exactly 1, so the period is `N = round(fs/f)` samples; the step is `1/N` rounded up
+  to the next LSB (SigmaStudio adds an uncaptured "round-loss delta" there; the block's choice
+  gives exactly N samples, checked in the simulator).
+- **Noise**: `WhiteNAlgNew`'s generator (`x ← 345675·x + 1 mod 2^23`, period 2^22 samples, output
+  `x·2^-23 − 0.5`). Its `enable` gate (a `ucr` latch and a conditional zero) is replaced by
+  `level · output` (two instructions for two); its NOP after the output store stays where it
+  was, before the store is read. Channels 2..N start
+  from seeds written on the first sample as `WhiteNAlgNew2` does, with one first-sample flag for the
+  block. Seed k is the generator's state `(2^19 − 1)·(k − 1)` samples on: power-of-two spacings
+  correlate (the jumped generator is close to the identity modulo 2^23; 2^20 gives ρ = −0.13),
+  this one keeps every pair below 0.01 at any lag. Pink fuses `PinkFAlg` (Kellet's six-pole filter,
+  SigmaStudio's own constant words and −10.1 dB input gain) onto the generator; its output gain is
+  the level; the unused seventh pole state is dropped. Reference per channel: `WhiteNAlgNew` (or
+  `WhiteNAlgNew2` with the seed), enabled, into a `Gain1940AlgNS` (white) or `PinkFAlg` (pink).
+- **Sweep**: SigmaStudio's sweep code verbatim, NOPs included. Linear vs log is one instruction,
+  burst drops the six instructions that hold a continuous tone when start = stop, the trigger pin
+  replaces `ison` by the pin (restart on its rising edge, output gated by its value). The sweep
+  plays `steps` frequencies for `cycles_per_step` cycles each (`Sweep::duration_s`), then stops;
+  a rising edge of `on` restarts it. SigmaStudio's sweeps have no level (and `ison` is also the
+  restart trigger), so the final multiply reads a separate `level` word (trigger pin: two more
+  instructions scale the gated output); a level change never restarts the sweep. Reference: the
+  matching cell + a `Gain1940AlgNS` holding the level.
+- **Not covered**: the `…WithPhase` square / triangle / saw cells, the VCOs, `PulseAlg_withInputPin`,
+  `sweep_lookup_Alg`, the legacy `WhiteNAlg` and the `…Fix` noise variants (−24 dB fixed gain) stay
+  SigmaStudio cells.
+- **Cost** (instructions, data, parameters): sine 1 output 19, 7, 3 vs 19, 8, 3; quadrature 40, 10,
+  7 vs 44, 14, 8; 12 outputs 220, 20, 27 vs 264, 64, 38; oscillators equal (saw one parameter
+  less); white 1 ch 8, 4, 2 vs 11, 4, 3; white 8 ch 81, 27, 9 vs 123, 46, 31; pink 1 ch 37, 18, 17
+  vs 39, 21, 18; pink 8 ch 313, 139, 24 vs 347, 182, 151; sweep 81, 19, 8 vs 84, 20, 8 (trigger
+  pin 84 vs 85).
+- **Tests** (`engine/tests/native_sources.rs`): class A against `reference()` for every structural
+  variant (sine 1 / 2 / 3 / 12 / 15 outputs, every shape and a rounded pulse, white and pink at 1 /
+  2 / 8 channels, all 8 sweep variants) across a run of Live changes written as `param_diff`s
+  (frequency, level, on / off, phases, duty, rounding, sweep range, steps and restarts, trigger
+  edges); the folded level = SigmaStudio's cell at 0 dB + a gain cell, sample for sample; white
+  noise at 0 dB = `WhiteNAlgNew`; square, triangle and pulse programs word for word; measured in the
+  simulator: frequency (±0.05 Hz), level, 90° / 120° / 240° phase offsets, square / triangle / saw
+  shapes, pulse duty and whole-sample periods, noise range, mean, RMS and channel decorrelation,
+  white (+12 dB from 250–500 Hz to 4–8 kHz) and pink (0 dB, −3 dB per octave) spectra, the sweep's
+  step frequencies, duration, silence after the end, continuous tone vs burst, restart; hazard-clean;
+  tunables and every control keep `same_layout` and touch only the block's words, equal structure
+  keys ⇔ same layout; the `spi_map` snapshot; serde round trips and tolerance; Compatible lowering;
+  presets; controls; the cost ratchet.
 
-## Mixer / router (`Native.Mixer`, `native/mixer.rs`)
+### Aux ADC and GPIO (`Native.AuxAdc`, `Native.GpioIn`, `Native.GpioOut`; `native/aux_adc.rs`, `gpio.rs`)
 
-One block for every mixing and routing job, replacing the earlier `Native.Mixer` (matrix only),
-`Native.Crossfade`, `Native.Mux` and `Native.Demux`: M inputs × K outputs, each **N channels**
-wide, and each output with its own **mode**. The generator emits, per output, the code of the
-SigmaStudio cell that mode replaces (or cheaper code with bit-identical output), so every mode keeps
-the class A guarantee its block had.
+Presets: **Aux ADC**, **Volume pot** (log taper, 20 ms smoothing), **GPIO input**, **GPIO code**
+(MP0 + MP1 as an integer index), **GPIO output**. Each module lists the SigmaStudio cells it
+covers in `REPLACES`.
+
+| Block | Settings (S = structural, T = tunable) | Coefficients | Replaces | Class |
+|---|---|---|---|---|
+| `Native.AuxAdc` | `channel` (0..=3) S, `taper` (`Linear` / `Log`) S, `smoothing` S, `log_range_db` T, `smoothing_ms` T; `zones` (count S, cases T) | `taper_0..17`, `mask` (log), `smoothing`; zones: `case_base`, `threshold_{k}`, `step_{k}` | `AuxADCInput` (the editor's synthetic cell) | A plain and zones, C otherwise |
+| `Native.GpioIn` | `pins` (1..=12 of MP0..=11, distinct) S, `output` (`Levels` / `Code`) S, `bit` (0..=27) T; `map` (code, ≤ 3 pins: form S, cases T) | `high` (levels) or `weight_mp{p}` (code); map: `base` (additive) or `case_{j}` (table) | `GPIOInput` | A |
+| `Native.GpioOut` | `pin` (MP0..=11) S, `compare` S, `threshold` T | `threshold` (compare) | none | C, hardware-unverified |
+
+- **Aux ADC**: plain, `AuxADCInput`'s code (word for word). **Log taper**: 17-point table
+  `10^(−range·(1 − x)/20)` (0 at x = 0; `taper_17` repeats `taper_16` so a reading of exactly 1.0
+  stays in range), interpolated: segment `i = x >> 19` (`2_POW_M19`, loaded into `yreg`),
+  fraction `16·(x & (2^19 − 1))` (`accum0_and_xreg` with the `mask` word), `t[i]·(1 − f) +
+  t[i+1]·f` through `coeff[taper_0 + yreg]` / `coeff[taper_1 + yreg]`; a negative reading is
+  taken as 0. **Smoothing**: `MonoEnvelopeDetectAlg`'s double-precision one-pole average with
+  `k = 1 − e^(−1/(τ·fs))`. The Volume pot takes 24 instructions. Taper and smoothing are class
+  C (table interpolation within 4 LSB, 63 % at τ, exact settling, monotonic) and rest on
+  simulator models of `accum0_and_xreg`, `yreg`-indexed coefficients and the low-word shifts.
+- **GPIO in**: levels, per pin `accum0 = GPIO_p · 1, ucr; accum0 = high · 1, skip, acc0_eq_0;
+  store` (3 instructions instead of `GPIOInput` + `BufferAlg`'s 6); reference: `GPIOInput` per pin
+  into one grown `BufferAlg`. Code: `optimise::gpio_code_lines` (the fused selector code), the
+  weights renamed `weight_mp{p}`; reference: `GPIOInput` → `BufferAlg` per pin → `AdderAlg`, which
+  Optimised mode fuses into the very same program (tested).
+- **Case maps and zones** (what the editor generates for a Switch / Case or multiplexer selector,
+  see [Switch / Case and multiplexers](#switch--case-and-multiplexers); no panel setting):
+  `GpioIn.map` (Code output, at most 3 pins) makes the output `map[code]`, a 28.0 case index, for
+  the binary code of the pins. A map that is a base plus a step per high pin (`map[b] =
+  map[0] + Σ (map[2^k] − map[0])`: always with one pin, any binary count, reversed or offset) is the
+  fused code with `base` as its starting word and the steps as the pin weights (2 + 2 per pin
+  instructions); any other map is a table, `case_{j}` read through `yreg` after the code (`yreg =
+  data[code]; nop; accum0 = coeff[case_0 + yreg]·1`, 4 more). Which form is structural; the entries
+  are tunable within it. `AuxAdc.zones` cuts the plain reading into N equal zones (edges `k/N`, a
+  zone starts strictly above its edge) and outputs the zone's case: `accum1` holds the reading,
+  `accum2` starts at `case_base` and adds `step_k = case_k − case_{k−1}` unless `reading −
+  threshold_k ≤ 0` (`ucr` then `skip, acc0_lte_0`), 2N + 1 instructions, exact integer words; taper
+  and smoothing don't apply. References: the editor's chains (`GPIOInput` → `BufferAlg` →
+  `AdderAlg` → a lookup `DCinputmuxAlg` over one `DCInpAlg` per code; `AuxADCInput`, per edge
+  `DCInpAlg` → `SubAlg` → `MaxAlg` with 0 → `BufferAlg`, `AdderAlg`, the lookup): class A, tested
+  with Live edits of the entries.
+- **GPIO out**: `regout[GPIO_n] = input` (2 instructions), or with `compare` 1.0 / 0 against
+  `threshold` (5). No catalog cell writes a GPIO output: its own reference. The high level (1.0)
+  and the timing are hardware-unverified (HARDWARE-TEST-PLAN §10.5).
+- **Readback**: unlike `AuxADCInput` / `GPIOInput`, the native inputs have no readback tap yet
+  (the Meter tap waits for [LIVE-READBACK-PLAN.md](LIVE-READBACK-PLAN.md)).
+- **Cost** (instructions, data, parameters; native vs reference): 3-pin GPIO code 8, 1, 3 vs
+  23, 7, 3; 12 GPIO levels 36, 12, 1 vs 72, 24, 1.
+- **Tests** (`engine/tests/native_io.rs`, shared with the math and detection blocks below): class A
+  at 1, 2, 3 and 8 channels (2 to 16 inputs for MinMax, 1 to 12 pins for GPIO in) over bursts of
+  noise, exact silence, quiet noise and slow sines, toggling pins and ramping aux-ADC readings,
+  comparing every `digout` and GPIO `regout` word, across Live edits of every tunable written as
+  `param_diff`s (control outputs must switch both ways); SigmaStudio's code word for word where
+  emitted; the silence flag's timing and GPIO word; envelope hold, decay and mean square; the
+  hysteresis comparator against a model; the taper, smoothing and GPIO outputs functionally; GPIO
+  codes against the optimiser; hazard-clean; tunables keep `same_layout` and touch only the block's
+  words, equal structure keys ⇔ same layout; the `spi_map` snapshot; serde; Compatible lowering
+  (spot-checked against hand-built designs); cost ratchet; bad settings are errors.
+
+### Compare and Min / Max (`Native.Compare`, `Native.MinMax`; `native/compare.rs`, `minmax.rs`)
+
+Presets: **Compare**, **Compare (hysteresis)**, **Crossing detect**, **Max**, **Min**, **Abs max**,
+**Abs**. Tests in `engine/tests/native_io.rs` (see above).
+
+| Block | Settings (S = structural, T = tunable) | Coefficients | Replaces | Class |
+|---|---|---|---|---|
+| `Native.Compare` | `channels` (1..=8) S, `mode` (`Above` / `Crossing` / `Zero` / `NonZero`) S, `hysteresis` S, `threshold`, `hysteresis_width`, `bit` (0..=27) T | `threshold`, `release`, `high` (as the mode uses them) | `ZeroCompareAlg`, `BufferAlg`, `ValueCrossAlg` | A (hysteresis: C) |
+| `Native.MinMax` | `op` (`Max` / `Min` / `AbsMax` / `Abs`) S, `inputs` (2..=16 / 2..=15 / 2..=15 / 1..=8) S | none | `MaxAlg`, `MinAlg`, `AbsMaxAlg`, `AbsAlg` | A |
+
+- **Compare**: `Above` latches `in − threshold` and loads `high` (2^bit, SigmaStudio's bit-select
+  word; 23 = 1.0) when positive: 5 instructions per channel, class A against the SigmaStudio chain
+  `DCInpAlg` → `SubAlg` → `MaxAlg` (with a 0 DC) → `BufferAlg` (18 instructions, 6 data words for
+  one channel). With **hysteresis** each channel keeps its previous output (a `state_zm1` /
+  `state` pair): cleared at or below `release = threshold − width`, set above `threshold`, else
+  held; checked against a model on every sample. `Crossing` is `ValueCrossAlg`'s template per
+  channel (a 1.0 pulse on the sample the input crosses, either way); `Zero` / `NonZero` are the grown
+  `ZeroCompareAlg` / `BufferAlg` code. `CondAlg` / `CondAlg2` are not covered: their comparison is
+  a per-instance structural `State` whose variants aren't captured.
+- **MinMax**: the running result stays in `accum1`; each further input is latched against it and
+  loaded only when it wins (2 instructions per input; `AbsMax` stores `|in|` once, after the NOP
+  `accum0_abs` needs). Max of 16: 32 instructions, 1 data word instead of 77 and 2; min of 15: 30
+  instead of 93. `Abs` is `AbsAlg` per channel.
+- **Cost**: 8-channel crossing 104, 25, 1 vs 104, 32, 8 (instructions, data, parameters).
+
+### Signal detect and envelope (`Native.SignalDetect`, `Native.Envelope`; `native/signal_detect.rs`, `envelope.rs`)
+
+Presets: **Signal detect**, **Envelope (RMS)**, **Envelope (peak)**. Tests in
+`engine/tests/native_io.rs` (see above).
+
+| Block | Settings (S = structural, T = tunable) | Coefficients | Replaces | Class |
+|---|---|---|---|---|
+| `Native.SignalDetect` | `channels` (1..=8) S, `combine` (`Max` / `Sum`) S, `gpio` (MP0..=11 or none) S, `threshold_db` T, `duration_ms` T | `time_constant`, `floor`, `threshold` | `SignalDetectAlg` | A (the GPIO write: C) |
+| `Native.Envelope` | `channels` (1..=8) S, `detector` (`Rms` / `Average` / `Peak` / `AccuratePeak`) S, `rms_tc_dbps`, `hold_ms`, `decay_dbps` T | `rms_tc` (RMS, average), `hold`, `decay` (+ `f1_b0..f3_a1` accurate peak) | `MonoEnvelopeDetectAlg`, `MonoRunAvgDetectAlg`, `MonoEnvelopePeakAlg`, `MonoEnvelopeAccuratePeakAlg` | A |
+
+- **Signal detect**: SigmaStudio's code: the level is `|in|` (grown: the **sum** of the inputs'
+  `|in|`); above the threshold an accumulator reloads to 16, otherwise it decays by
+  `time_constant` per sample, and the output is **1.0 once it has decayed to 0.0001** (the level
+  stayed at or below the threshold), 0 while there is signal: a silence / auto-standby flag.
+  `Sum` is SigmaStudio's grown code verbatim (word for word); `Max` (default) detects the loudest
+  channel, a running maximum in `accum1` (5 instructions per extra channel), class A against
+  `AbsMaxAlg` → `SignalDetectAlg`. Duration uses SigmaStudio's `signal_detect_tc` formula; the flag
+  rises `ln(160000)/ln(16) · duration · fs/2` samples after the signal stops (tested), i.e. ≈ 2.2 s
+  per unit at 48 kHz, so SigmaStudio's default 120 is about 4 minutes. With `gpio`, the flag also
+  goes to `regout[GPIO_n]` (one instruction; the reference ends in a `Native.GpioOut`).
+- **Envelope**: every channel runs its SigmaStudio cell's template verbatim, generated from the
+  catalog by `channels::template_channel` (pins and per-channel state renamed, coefficients
+  declared once, scratch words `val`, `x_sq_hi`, `x_sq_lo` shared), so one channel is the cell
+  word for word. Outputs are the cells' own: the RMS follower outputs the **mean square** (A²/2
+  for a sine of amplitude A), the others a linear level; then hold for `hold` samples and a linear
+  fall of `decay` per sample (tested). Not covered: `MonoEnvelopePeakExtDecayAlg` (decay from a
+  pin), `MonoEnvelopeAccuratePeakExtDecayAlg` (SigmaStudio refuses its code), `MultiEnvelopeDetectAlg`
+  (one channel per sample through coefficient-RAM stores, which the Sigma100 compiler has no form
+  for) and the display-only level detectors (`LevelDet*`, `SingleBandLevelDet`, …).
+- **Cost** (instructions, data, parameters): 8-channel max signal detect 47, 4, 3 vs 79, 7, 3;
+  8-channel RMS envelope 248, 75, 3 vs 248, 96, 24.
+
+### Mixer / router (`Native.Mixer`, `native/mixer.rs`)
+
+One block for every mixing and routing job: M inputs × K outputs, each **N channels** wide, and
+each output with its own **mode**. The generator emits, per output, the code of the SigmaStudio
+cell that mode replaces (or cheaper code with bit-identical output), so every mode is class A
+against that cell.
 
 Presets: **Mixer** (2 → 1, 0 dB, the preset's channel count, so 2 channels mix two stereo pairs
 into one), **Source select** (a clickless Select between two inputs), **Crossfade** (A = input 1,
@@ -811,14 +1058,7 @@ B = input 2), **Router** (4 × 4, output k selects input k).
   a destination change writes two words.
 - **Settling**: a settled clickless Select still sums two rounded voices, so its output can sit 1
   LSB off the selected input (SigmaStudio's cells do the same).
-- **Earlier blocks** (`mixer::legacy`): `Native.Crossfade` → one Crossfade output over two inputs,
-  `Native.Mux` → one Select output, `Native.Demux` → one input and Route outputs, with the same pins
-  in the same order; a mixer without `outs` whose `clickless` was set → every output a clickless
-  Mix (`MixerRepr`). `NativeBlock` no longer has their variants, so the editor reads their stored
-  settings as an unknown block and converts them on load (`native_mixer::migrate_mixing_block`, from
-  the same hook as the merged gain blocks), keeping the wires; their channel counts are clamped to 8.
-
-### Tests
+#### Tests
 
 `engine/tests/native_mix.rs`: class A against `reference()` per mode at several sizes and channel
 counts (Mix 1×1 to 15×3, 2×12 and 2 / 3 / 5 channels, clickless or not; Crossfade 1 to 8
@@ -832,342 +1072,120 @@ positions, slew rates, the route), so clickless ramps match sample for sample; f
 word-for-word programs; sample for sample against every cell listed under *Replaces*; the class B
 bound; every program hazard-clean; channels sharing coefficients; tunables keeping `same_layout`
 and touching only the block's words, equal structure keys ⇔ same layout; the `spi_map` snapshot;
-serde round trips, the previous mixer fields and the replaced blocks' migration; Compatible
+serde round trips and settings from older files; Compatible
 lowering; the cost ratchet and the savings against separate blocks (printed with `--nocapture`);
 presets; controls. `editor/src/native_mixer.rs`: structural edits keep every wire on its pin key,
 tunable matrix edits are parameter-only in both modes, projects with the replaced blocks load as
 mixers that compile to the same program, the matrix renders headlessly.
 
-## Delay (`Native.Delay`, `native/delay.rs`)
+## Editor side (`editor/src/native.rs`)
 
-Preset: **Delay**. A whole-sample delay, write-first, so a delay of 0 is a wire.
+- **Node**: a native block is a `Kind::Cell("Native.<Name>")` node with `Node.native:
+  Option<NativeBlock>`. Its pins come from `pins()` (`Node::refresh_native`; inputs first, then
+  outputs, so `App::engine_pin` numbers them `P1..` without a class lookup) and its `params` mirror
+  `coeff_values()` (informational: the engine compiles from the settings). Coefficient names, where
+  the editor shows them, come from `compile::coeff_names` on a cell carrying the real settings
+  (`Node::native_coeff_names`), not from the class-wide `support::coeff_names`.
+- **Project file**: `NodeDoc.native: Option<NativeDoc>` (`#[serde(default)]`, so format v1 is
+  unchanged for older files). `NativeDoc` is untagged: `Known(NativeBlock)` in the block's own
+  encoding (`{"Gain": {...}}`), else `Unknown(RawValue)`, any MessagePack value kept exactly as
+  decoded (integer signs and float widths preserved, so it re-encodes to the same bytes). A block
+  this build can't read (a newer version's block, or a settings shape it can't parse) loads as an
+  **unsupported placeholder**: `Node.native = None`, the raw value in `Node.native_raw`, pins taken
+  from the wires saved with it (`fit_placeholder_pins`, growing only, at most 64), title
+  "*Name* (unsupported)" and a "!" note (`App::native_note`). `build_ic` adds it without settings,
+  so the compile fails on that node with "a native block this version doesn't know" instead of
+  dropping it; saving (and undo snapshots) write the raw value back unchanged. Known settings are
+  `sanitize()`d on load; settings on a non-native node are dropped, and a registered class without
+  usable settings starts from its defaults.
+- **`build_ic`**: `ic.add_native(settings)`. Compatible mode lowers it in the engine.
+- **Cell → node mapping**: `build_ic` ids are `0..cell_owners().len()`. Lowering keeps the native
+  cell's id for its first reference cell and gives the others fresh ids after that, in emission
+  order; `App::compiled_cell_owners` appends them (Compatible only), so `node_of_cell` (compile
+  errors, the switch budget, meters) maps every lowered cell back to its native node. The switch
+  budget reads costs by cell id.
+- **Panel** (`App::native_props`): generic, from the generator's metadata. Settings
+  (`NativeGen::settings`): counts as combos (as a number field past 32 values), choices as combos,
+  flags as checkboxes, each with its help as hover text; a change goes through
+  `App::set_native_setting`, which re-derives the pins and drops wires on removed pins (tunable
+  ones change no pin). Controls (`NativeControl`): sliders with unit and range, through
+  `App::set_native_control`. Live tuning sees a parameter-only diff for both. The collapsed
+  "Advanced" section lists the coefficients. The canvas title is the block's name (`native_title`:
+  "DC blocker" for a first-order block set to it). Response editors replace the generic view:
+  - **Native.EQ** reuses the SigmaStudio EQ cells' editor: its response plot with draggable band
+    points (`properties::response_plot`) and its band columns (`properties::band_grid`, generic over
+    the band type) with the native band controls (type menu grouping the 19 band types by shape
+    with a design / order sub-menu, frequency, boost, width with its unit toggle, gain, bypass).
+    The columns are the band sliders, so only Output Gain stays a slider.
+  - **Native.Crossover** has its own designer (`editor/src/native_crossover.rs`,
+    `App::native_crossover_editor`) for any way count: the crossover plot shared with the
+    SigmaStudio crossover cells' designer (`properties::crossover_plot`: each band's magnitude, the
+    **Sum** of the bands' complex responses in white, so gains, polarity and phase show, and
+    optionally the sum's wrapped phase below) with a draggable handle per split (two when the
+    split is unlinked), a Link checkbox per split, the Phase-aligned checkbox (3+ ways; greyed out
+    with a reason unless every split is Linkwitz-Riley of one order), and a column per band with
+    its low corner (high-pass edge: frequency, type), high corner (low-pass edge), gain and Invert.
+    Channels, Ways and Precision stay generic settings; there are no sliders. A way or channel
+    change goes through `App::set_native_crossover`, which moves each output wire to the pin of the
+    same (channel, band) (`native_crossover::pin_moves`: outputs are numbered by channel, then
+    band, so a way change renumbers them) and drops the wires of removed channels or bands.
+  - **Native.FirstOrder** shows its curve with a draggable corner (not for the DC blocker, whose
+    cutoff is below the plot).
+  - **Native.Compressor** has the SigmaStudio compressor cells' curve editor
+    (`App::native_compressor_curve`, the plot shared as `properties::curve_plot_editor`): Mode
+    Standard (Threshold, Ratio, Gate, Gate ratio) or Breakpoints (draggable on the transfer-curve
+    plot and listed, add / remove), Hard / Soft knee, Reset 1:1. Switching to Breakpoints starts
+    from the current curve's points (the same table words); back to Standard drops them and the
+    kept threshold / ratio / gate apply again. The time constants (RMS TC, Hold, Decay) and Post
+    Gain stay sliders.
+  - **Native.Delay** shows Max delay and each Delay as the SigmaStudio delay cells do
+    (`App::native_delay_editor`): in ms, metres or samples (double-click a label to switch; the
+    unit preference is shared with those cells), each with what it is in samples, and the memory it
+    reserves. Typed ms and metres round up to the next sample as SigmaStudio's delay cells convert
+    their ms field (`delay::samples_for_ms`, `samples_for_metres`); a value shown for a whole
+    sample stays on it.
+- **Mixer matrix** (`editor/src/native_mixer.rs`): the mixer replaces the generic settings and
+  sliders with a matrix, a row per input and a column per output (groups labelled "In 1 (L/R)"),
+  the channel count, input and output counts above it. Per column: a mode menu (Mix, Mix
+  clickless, Select, Select clickless, Crossfade, Route); in each input row a dB field (Mix: drag
+  to the bottom or type "off" for off, right-click for 0 dB / off), a radio (Select), A / B buttons
+  (Crossfade) or, for the Route columns, one shared radio row (the routed input: a radio in another
+  row moves it, a structural edit); below, the control-pin checkboxes, crossfade positions and slew
+  rates. Structural edits go through `App::set_native_mixer`, which re-derives the pins and moves
+  each wire to the pin with the same `mixer::PinKey` (control, input group and channel, output group
+  and channel), dropping only wires of removed pins; `App::set_native_setting` takes the same path
+  for the mixer. Tunable edits (gains, selections, positions, slew rates, the route destination)
+  only write parameters. The canvas title follows the routing (`native_mixer::mixer_title`:
+  Source select, Crossfade, Router, Demux, else Mixer), so the toolbox reveals the matching preset.
+- **Toolbox**: one entry per **preset** (`CatEntry.preset`, key `native:<label>`), placed by
+  `Spawn::Native(preset)` with the preset's settings (`App::spawn` / `spawn_at` →
+  `App::apply_preset`), listed first in its class's category (`families::category`).
+  `entry_for(class)` is the class's first preset's entry; a node reveals the preset its title names
+  (`App::node_toolbox_key`). `NativeInfo::replaces` names the SigmaStudio classes a block fully
+  covers; those are hidden by default like legacy and duplicate cells, with a note naming the block
+  (shown before the legacy note). A SigmaStudio family with nothing left offered is hidden with its
+  members (mute, 2nd-order filter, mux…), else its entry places the first variant still offered (the
+  gain family, **Gain (SigmaStudio)**, places `ExtSWGainDB`). A SigmaStudio cell or family titled
+  like a preset gets " (SigmaStudio)" (Delay, Mixer, Clipper), so titles stay unique. The **Show
+  SigmaStudio cells** checkbox lists all of them. Imported SigmaStudio projects keep their
+  SigmaStudio cells. A native Delay at 0 samples gets the Compatible-mode note SigmaStudio's delay
+  cell gets.
+- **Tests** (`editor/src/native.rs`, `toolbox.rs`): every preset at 1 and 2 channels plus one
+  variant per setting (each flag flipped, each choice moved on, counts at 3) with every control
+  moved, built through `build_ic`, simulates sample-identical in both compiler modes to the
+  document built in the editor from its SigmaStudio reference cells (a grown EQ cell as chained
+  single-section cells, the editor's EQ cells holding one section; select / position pins fed
+  valid indices; a folded 2/3-way crossover's inverted MID / 2-way HIGH band, class B, within a few
+  LSB); every variant round-trips through the project file byte for byte; broken
+  settings of every class are repaired on load; tunable settings are parameter-only in both modes
+  and keep the wires, a structural one rebuilds; Gain's channel / link edits, the unknown-block
+  placeholder, lowered cells mapping back to their node; each preset places its class with its
+  settings (drag and click); every replaced cell is hidden with a note and still compiles; the
+  band menu reaches every type once. The fuzz documents carry one of every preset at 2 channels
+  (over the instruction limit) and one per class at 1 channel (compiles), so every panel renders
+  headlessly, with and without a compiled program.
 
-| Setting | Kind | Meaning |
-|---|---|---|
-| `channels` (1..=8) | structural | inputs = outputs = channels |
-| `max_delay` (samples, ≥ 1) | structural | line length per channel: `max_delay + 1` data words each, `channels · (max_delay + 1)` ≤ 2048 |
-| `linked` | structural | one delay (`offset`) for every channel, or `offset_ch1..N` |
-| `delay` | tunable | samples, when linked; the default for channels without their own entry |
-| `channel_delays` | tunable | per-channel samples when not linked; above `max_delay` plays as `max_delay` |
-
-- **Body**: the line is turned round. Each channel stores its input at the line's **head**
-  (`line + max_delay`, a fixed address) and then reads `line + xreg`, with `xreg` = the read
-  offset `max_delay − delay`. Data RAM is circular (a word written at `a` is at `a − d` d samples
-  later), so the read sees the input from `delay` samples ago, and this sample's input at 0.
-  SigmaStudio's `MultCtrlDelGrowAlg` reads `buff` and then stores at `buff + Delay`, so its
-  indexed access is the store; turned round, it is the read, which comes after the store anyway,
-  and the `xreg` load's spacing is filled with stores instead of NOPs.
-- **`xreg` spacing**: three words between each `xreg` load and its first indexed access
-  (`delay::XREG_GAP`), as SigmaStudio's `MultCtrlDelGrowAlg` leaves, although the pipeline rule
-  asks for one (HARDWARE-TEST-PLAN §9.1). Linked: one load, then the stores of channels 1 and 2
-  fill it, so ≥ 2 channels need no NOP. Per channel: one load per channel, filled by the previous
-  channel's output store and this channel's input store; the first channel has no previous one and
-  takes one NOP. NOP elision (opt-in) removes it.
-- **Coefficients** (28.0 integers): `offset` or `offset_ch{n}` = `max_delay − delay`, so the word
-  is not the delay itself (an MCU writes `max_delay − delay`): `Delay1_offset`,
-  `Delay2_offset_ch3`. Any delay 0..=max is a parameter write (safeload), at any line length.
-- **Live changes**: the whole line always holds the last `max_delay + 1` inputs, so a new delay
-  plays at once. SigmaStudio's cell plays out what it had queued (shorter delay) or stale words
-  (longer delay) for up to the new delay first.
-- **Self-feedback**: every channel stores its input before it writes its output (and a linked
-  block stores its first two inputs before any output), so an input wired straight to this block's
-  own output can see it one sample late. The optimiser's rewrite 4 keeps SigmaStudio's order for
-  such a delay; here, route the feedback through another block or use the SigmaStudio cell.
-- **Units**: `delay::samples_for_ms` (SigmaStudio's `ceil(ms · fs / 1000)`) and
-  `samples_for_metres` (343 m/s) for the UI; settings stay in samples.
-- **Reference**: linked, one `MultCtrlDelGrowAlg` grown to N channels; per channel, one
-  single-channel `MultCtrlDelGrowAlg` each; `max_delay` on every cell, delay words from its own
-  `delay_samples` formula. **Compatible mode lowers to these SigmaStudio cells as they are**
-  (read-first): exactly SigmaStudio's program and behaviour, so a delay of 0 there is SigmaStudio's
-  stale word (the nearest written word above the line, or the input ~2048 samples late; see
-  `delay::delay_body`), not a wire. Optimised compiles the generator (a wire at 0). The editor
-  should note a 0 in Compatible mode, as it does for `MultCtrlDelGrowAlg`.
-- **Replaces**: `MultCtrlDelGrowAlg` (grown and single). Not the fractional delays (below).
-- **Cost**: data the reference's (line `max_delay + 1` words per channel, plus the output words);
-  parameter words 1 (linked) or N, the reference's. Instructions: linked with ≥ 2 channels
-  `1 + 4N`, the same as SigmaStudio's read-first cell; one channel or per channel, one NOP more
-  than SigmaStudio's cells (`5N + 1`). Always ≤ the reference's Optimised (write-first `OptDelay`)
-  program, the only reference that also plays 0, which takes one NOP per cell.
-- **Validation**: class A at every fixed delay against the reference's Optimised program, delays
-  0 and max included, and against its Compatible program at delays ≥ 1; every output is also the
-  input shifted by exactly the delay. Across a Live change, class A again once the reference's
-  transition is over (≤ `max_delay` samples), and the native output is the exactly shifted input
-  throughout.
-- **Tests** (`engine/tests/native_delay.rs`): the above at 1, 2 and 8 channels, linked and per
-  channel, lines of 1, 64, 200 and 300 samples, with a mid-run `param_diff` that lengthens and
-  shortens every channel; hazard-clean and the `xreg` spacing; tunables (0 ⇄ max) keep
-  `same_layout` and touch only the block's words, equal structure keys ⇔ same layout; data RAM =
-  the reference's; the `spi_map` snapshot and its words; serde round trips and tolerance;
-  Compatible lowering = the hand-built SigmaStudio design; cost ratchet; `support` lookups, the
-  preset, data-RAM overflow.
-
-### Fractional delay (not yet)
-
-`MultCtrlFracDelGrow{,AllPass,Fixed}Alg` are left for later. Their code is ported
-(`delay::delay_body`) and Delay 0 is a wire, but what the control means isn't settled: the word is
-`Delay / 100` (`frac_delay`), and in the simulator a Delay of `x` on a line of `N` samples gives a
-delay of about `x · N / 100` samples (an interpolated `0.84 / 0.16` split for `x = 2`, `N = 8`),
-not `x` samples; the obsolete `MultCtrlFracDelGrowAlg` adds a few samples on top (4 with
-`N = 8`). A native block
-needs that semantics confirmed (SigmaStudio's own output or a board) before it can say what its
-`delay` setting means.
-
-## Compressor, limiter, noise gate (`Native.Compressor`, `native/compressor.rs`)
-
-Presets: **Compressor** (RMS, 4:1 above -20 dB, soft knee), **Limiter** (peak, 100:1 above -1 dB,
-200 dB/s recovery), **Noise gate** (peak, 1:10 expansion below -60 dB, 50 ms hold). Milestone N9
-step 1; all class A.
-
-| Setting | Kind | Meaning |
-|---|---|---|
-| `channels` (1..=8) | structural | inputs = outputs = channels |
-| `detector` (`Rms` / `Peak`) | structural | SigmaStudio's RMS or peak detector code |
-| `linked` | structural | one detector for every channel, or one per channel (ignored at 1 channel) |
-| `post_gain` | structural | SigmaStudio's post-gain stage (4 instructions per channel) |
-| `threshold_db`, `ratio`, `soft_knee`, `gate_db`, `gate_ratio` | tunable | the curve: 1:1, `ratio`:1 above the threshold, 1:`gate_ratio` below the gate |
-| `breakpoints` | tunable | 3+ free-form `(in dB, out dB)` points replace the parametric curve |
-| `rms_tc_dbps`, `hold_ms`, `decay_dbps` | tunable | SigmaStudio's RMS TC (RMS only), Hold and Decay |
-| `post_gain_db` | tunable | the post gain |
-
-- **Which SigmaStudio cells**: the "Lower Range, Standard Resolution" family, the cells every
-  other dynamics cell varies on:
-  - RMS: `MonoNoPostGain`, `MonoAlg` (post gain), `TwoChannelSingleDetectAlgNoGainFix`,
-    `TwoChannelSingleDetectAlgFix` (post gain);
-  - peak: `MonoChannelSingleDetectNoPost2prec`, `TwoChannelSingleDetectNoPost2prec`,
-    `TwoChannelSingleDetect2prec` (post gain).
-
-  Left out (checkbox-only): external detector / gain-output variants, full range (-90…+24 dB),
-  hi-resolution, combo, fast release, attack-hold-decay, the "Standard" three-breakpoint curve and
-  `limiterAlg`'s fixed curve; they are other cells, not settings of these.
-- **Body**: SigmaStudio's code verbatim per detector (RMS: double-precision one-pole mean square,
-  `db`; peak: `x²/4`, `db`; then hold, decay and the interpolated table lookup), then per channel
-  `gain × input` (and twice `√post gain`). **Linked** detection is SigmaStudio's stereo rule
-  extended to N: RMS detects the channels' mean (`2_POW_M1` at two channels, a ROM `2^-k` at 2^k,
-  else a `link` = 1/N coefficient), peak the largest `x²` (the stereo cell's compare-and-skip,
-  chained). Per-channel detectors are N copies of the mono code. With one channel, or two linked,
-  the program and parameter RAM are the SigmaStudio cell's word for word (tested); a mono peak
-  with post gain has no SigmaStudio cell.
-- **Curve**: `curves::GeneralCurve` (SigmaStudio's general compressor control, `SoftCurve` with a
-  75 % or 1 % knee) from the breakpoints or from threshold / ratio / gate, packed in the
-  detector's layout: RMS `[g0, g0, g1..g32]` (34 words, `GeneralCompressor`), peak `[g0..g32]` (33,
-  `CompressorPeak`). Scalars: SigmaStudio's own `rms_tc`, `post_gain_sqrt`, `hold_samples`,
-  `decay_rate` formulas.
-- **Shared words**: one table and one set of time constants for every detector, where N
-  SigmaStudio cells carry N copies (34 + 3 words instead of 37·N for N per-channel RMS detectors).
-- **Coefficients**: `curve_0..curve_33` (RMS) / `curve_0..curve_32` (peak), then `rms_tc` (RMS),
-  `post_gain`, `hold`, `decay`, `link`: `Compressor1_curve_0`, `Compressor2_decay`.
-- **Controls**: Threshold, Ratio, Gate, Gate ratio (each rewrites the table; setting one drops
-  free-form breakpoints), RMS TC (RMS), Hold, Decay, Post Gain (with a post gain). Soft knee is a
-  tunable flag setting (it also drops free-form breakpoints). `sanitize` drops non-finite
-  breakpoints, clamps them to the curve's input range, sorts them and drops the set if the curve
-  still can't be built.
-- **Reference**: one channel or per channel: `MonoNoPostGain` / `MonoAlg` /
-  `MonoChannelSingleDetectNoPost2prec` per channel; linked stereo: the stereo cell; linked beyond
-  two channels (no SigmaStudio cell): RMS `SingleCtrlMixer1940` (1/N) →
-  `N_ChannelStereoDetectInNoGainB`, peak `AbsMaxAlg` → `MonoChannelSeparateDetectNoPost2prec` per
-  channel. A post gain the cell lacks is two `Gain1940AlgNS` at `√gain` per channel.
-- **Replaces**: `MonoNoPostGain`, `MonoAlg`, `TwoChannelSingleDetectAlgNoGainFix`,
-  `TwoChannelSingleDetectAlgFix`, `MonoChannelSingleDetectNoPost2prec`,
-  `TwoChannelSingleDetectNoPost2prec`, `TwoChannelSingleDetect2prec`; functionally (linked N
-  channels) `N_ChannelStereoDetectInNoGainB` and `MonoChannelSeparateDetectNoPost2prec` fed by a
-  mixer / abs-max.
-- **Simulator**: the static curve depends on the simulator's `db` model (`1 + log2(v)/32`,
-  [SIMULATOR.md](SIMULATOR.md)); a sine of amplitude A sits at `6·log2(A)` ≈ dBFS peak on the
-  curve's axis for both detectors.
-- **Cost**: the reference cells' instructions and data (fewer where the reference needs a mixer,
-  an abs-max or post-gain cells); parameter words one cell's worth whatever the channel count.
-- **Tests** (`engine/tests/native_dynamics.rs`): class A at 1, 2, 3 and 8 channels × RMS / peak ×
-  linked / per channel × post gain, over bursts that attack, hold and decay, across three Live
-  edits (threshold, ratio, hold, decay; free-form breakpoints, knee, RMS TC, post gain; gate) as
-  `param_diff`s; the SigmaStudio cells word for word; hazard-clean; the static curve measured in
-  the simulator against `curves.rs` (RMS and peak, compressor / limiter / gate curves, ±0.05 dB);
-  hold and decay from a step response, linked ducking; one table for N channels; tunables keep
-  `same_layout`; the `spi_map` snapshot; serde; Compatible lowering = the hand-built SigmaStudio
-  design; cost ratchet; bad settings are errors.
-- **Next steps**: N-channel detection modes SigmaStudio doesn't have (class C: sum / max of RMS,
-  per-channel RMS then max), attack smoothing (`MonoExtraDetectAttackHoldDecay_B`), external
-  detector input (side-chain) and gain output pins, full-range / hi-res tables, lookahead.
-
-## Sources (N8)
-
-**Defaults**: a placed source starts at −20 dB (`source::DEFAULT_LEVEL_DB`), not SigmaStudio's
-0 dB, so a block dropped onto a live speaker system doesn't play at full scale; noise and sweeps
-also start off, as SigmaStudio's cells do. The class-A comparisons are made at 0 dB, on.
-
-`native/sine.rs`, `oscillator.rs`, `noise.rs`, `sweep.rs`; shared helpers (level word, frequency
-word, controls) in `native/source.rs`. Presets: **Sine**, **Quadrature sine**, **Square**,
-**Triangle**, **Saw**, **Pulse**, **White noise**, **Pink noise**, **Sweep**. All class A. Every
-source has a tunable `level_db` and `on`: the output multiplier is `on ? 10^(dB/20) : 0`
-(SigmaStudio's `osc_gain`), and the generator keeps running while off. Frequency words use
-SigmaStudio's formulas at the default 48 kHz. Every block's module has a `REPLACES` list.
-
-| Block | Settings (S = structural, T = tunable) | Coefficients | Replaces |
-|---|---|---|---|
-| `Native.Sine` | `outputs` S (1..=15), `freq_hz` T, `level_db` T, `on` T, `phases_deg` T (per output, ≥ 2 outputs) | 1 output: `mask`, `increment`, `level`; N: `increment`, `mask`, `level`, `phase_hi_out{k}`, `phase_lo_out{k}` | `sin_lookupAlg1940`, `sin_lookupPhase` |
-| `Native.Oscillator` | `shape` S (`Square` / `Triangle` / `Saw` / `Pulse`), `freq_hz` T, `level_db` T, `on` T, `duty_pct` T, `rounded` T (pulse) | square `mask`, `increment`, `level`; triangle `table`, `table_p1..p3`, `mask`, `increment`, `level`; saw `increment`, `level`; pulse `step`, `duty`, `level`, `rounded` | `SquareAlg`, `TriAlg`, `SawAlg`, `PulseAlg` |
-| `Native.Noise` | `color` S (`White` / `Pink`), `channels` S (1..=8), `level_db` T, `on` T | `mxx`, `level`, `seed_ch2..N`; pink: `pole1..6`, `feed1..6`, `tap_zm1`, `tap`, `input_gain` | `WhiteNAlgNew`, `WhiteNAlgNew2`, `PinkFAlg` (with its white source) |
-| `Native.Sweep` | `scale` S (`Linear` / `Log`), `burst` S, `trigger_pin` S, `start_hz` / `stop_hz` T, `steps` T (2..), `cycles_per_step` T (1..), `level_db` T, `on` T | `start`, `stop`, `cycles`, `increment`, `mask`, `steps`, `on` (unless `trigger_pin`), `level` | `LinearSweepAlg`, `LogSweepAlg` and their `…Burst`, `…ExTrigAlg`, `…ExTrigAlgBurst` variants (8 cells) |
-
-- **Sine**: one output is `sin_lookupAlg1940`'s code verbatim (phase accumulator, 256-entry ROM
-  table, linear interpolation, NOP included), its `ison` word holding the level (SigmaStudio's
-  checkbox writes 0 / 1; the word is a plain multiplier), minus the `one_minus_ison` data word it
-  never uses. With N outputs `sin_lookupPhase` runs one accumulator per output, all identical; the
-  block runs it once and each further output re-reads it (2 MACs + the mask load) before adding
-  its phase (`osc_phase`: `deg·256/360` as integer + fraction·2^23 words) and doing the lookup
-  as `sin_lookupPhase` does: per extra output 4 instructions, 4 data words and 1 parameter word
-  less (one shared `level` instead of `Gain_k`). Reference: `sin_lookupAlg1940`, or
-  `sin_lookupPhase` grown to N with every `Gain_k` = the level.
-- **Oscillator**: each shape is its cell's code verbatim, the final `ison` multiplier holding the
-  level. Square, triangle and pulse keep the cell's declarations, so the program and parameter
-  RAM are the cell's word for word. The triangle's 4-point table is 4 named words (`TriAlg` reads
-  one word past its table, which is `mask`, 3 LSB; the block keeps that order). The saw drops
-  `SawAlg`'s never-read `mask` word. The pulse is unipolar (0 / level). `rounded`: the wrap
-  restarts at exactly 1, so the period is `N = round(fs/f)` samples; the step is `1/N` rounded up
-  to the next LSB (SigmaStudio adds an uncaptured "round-loss delta" there; the block's choice
-  gives exactly N samples, checked in the simulator).
-- **Noise**: `WhiteNAlgNew`'s generator (`x ← 345675·x + 1 mod 2^23`, period 2^22 samples, output
-  `x·2^-23 − 0.5`). Its `enable` gate (a `ucr` latch and a conditional zero) is replaced by
-  `level · output` (two instructions for two); its NOP after the output store stays where it
-  was, before the store is read. Channels 2..N start
-  from seeds written on the first sample as `WhiteNAlgNew2` does, with one first-sample flag for the
-  block. Seed k is the generator's state `(2^19 − 1)·(k − 1)` samples on: power-of-two spacings
-  correlate (the jumped generator is close to the identity modulo 2^23; 2^20 gives ρ = −0.13),
-  this one keeps every pair below 0.01 at any lag. Pink fuses `PinkFAlg` (Kellet's six-pole filter,
-  SigmaStudio's own constant words and −10.1 dB input gain) onto the generator; its output gain is
-  the level; the unused seventh pole state is dropped. Reference per channel: `WhiteNAlgNew` (or
-  `WhiteNAlgNew2` with the seed), enabled, into a `Gain1940AlgNS` (white) or `PinkFAlg` (pink).
-- **Sweep**: SigmaStudio's sweep code verbatim, NOPs included. Linear vs log is one instruction,
-  burst drops the six instructions that hold a continuous tone when start = stop, the trigger pin
-  replaces `ison` by the pin (restart on its rising edge, output gated by its value). The sweep
-  plays `steps` frequencies for `cycles_per_step` cycles each (`Sweep::duration_s`), then stops;
-  a rising edge of `on` restarts it. SigmaStudio's sweeps have no level (and `ison` is also the
-  restart trigger), so the final multiply reads a separate `level` word (trigger pin: two more
-  instructions scale the gated output); a level change never restarts the sweep. Reference: the
-  matching cell + a `Gain1940AlgNS` holding the level.
-- **Not covered**: the `…WithPhase` square / triangle / saw cells, the VCOs, `PulseAlg_withInputPin`,
-  `sweep_lookup_Alg`, the legacy `WhiteNAlg` and the `…Fix` noise variants (−24 dB fixed gain) stay
-  SigmaStudio cells.
-- **Cost** (instructions, data, parameters): sine 1 output 19, 7, 3 vs 19, 8, 3; quadrature 40, 10,
-  7 vs 44, 14, 8; 12 outputs 220, 20, 27 vs 264, 64, 38; oscillators equal (saw one parameter
-  less); white 1 ch 8, 4, 2 vs 11, 4, 3; white 8 ch 81, 27, 9 vs 123, 46, 31; pink 1 ch 37, 18, 17
-  vs 39, 21, 18; pink 8 ch 313, 139, 24 vs 347, 182, 151; sweep 81, 19, 8 vs 84, 20, 8 (trigger
-  pin 84 vs 85).
-- **Tests** (`engine/tests/native_sources.rs`): class A against `reference()` for every structural
-  variant (sine 1 / 2 / 3 / 12 / 15 outputs, every shape and a rounded pulse, white and pink at 1 /
-  2 / 8 channels, all 8 sweep variants) across a run of Live changes written as `param_diff`s
-  (frequency, level, on / off, phases, duty, rounding, sweep range, steps and restarts, trigger
-  edges); the folded level = SigmaStudio's cell at 0 dB + a gain cell, sample for sample; white
-  noise at 0 dB = `WhiteNAlgNew`; square, triangle and pulse programs word for word; measured in the
-  simulator: frequency (±0.05 Hz), level, 90° / 120° / 240° phase offsets, square / triangle / saw
-  shapes, pulse duty and whole-sample periods, noise range, mean, RMS and channel decorrelation,
-  white (+12 dB from 250–500 Hz to 4–8 kHz) and pink (0 dB, −3 dB per octave) spectra, the sweep's
-  step frequencies, duration, silence after the end, continuous tone vs burst, restart; hazard-clean;
-  tunables and every control keep `same_layout` and touch only the block's words, equal structure
-  keys ⇔ same layout; the `spi_map` snapshot; serde round trips and tolerance; Compatible lowering;
-  presets; controls; the cost ratchet.
-
-## Control and I/O blocks (N10)
-
-`native/signal_detect.rs`, `envelope.rs`, `compare.rs`, `minmax.rs`, `aux_adc.rs`, `gpio.rs`. Tests:
-`engine/tests/native_io.rs`. Each module lists the SigmaStudio cells it covers in `REPLACES`.
-
-| Block | Settings (S = structural, T = tunable) | Coefficients | Replaces | Class |
-|---|---|---|---|---|
-| `Native.SignalDetect` | `channels` (1..=8) S, `combine` (`Max` / `Sum`) S, `gpio` (MP0..=11 or none) S, `threshold_db` T, `duration_ms` T | `time_constant`, `floor`, `threshold` | `SignalDetectAlg` | A (the GPIO write: C) |
-| `Native.Envelope` | `channels` (1..=8) S, `detector` (`Rms` / `Average` / `Peak` / `AccuratePeak`) S, `rms_tc_dbps`, `hold_ms`, `decay_dbps` T | `rms_tc` (RMS, average), `hold`, `decay` (+ `f1_b0..f3_a1` accurate peak) | `MonoEnvelopeDetectAlg`, `MonoRunAvgDetectAlg`, `MonoEnvelopePeakAlg`, `MonoEnvelopeAccuratePeakAlg` | A |
-| `Native.Compare` | `channels` (1..=8) S, `mode` (`Above` / `Crossing` / `Zero` / `NonZero`) S, `hysteresis` S, `threshold`, `hysteresis_width`, `bit` (0..=27) T | `threshold`, `release`, `high` (as the mode uses them) | `ZeroCompareAlg`, `BufferAlg`, `ValueCrossAlg` | A (hysteresis: C) |
-| `Native.MinMax` | `op` (`Max` / `Min` / `AbsMax` / `Abs`) S, `inputs` (2..=16 / 2..=15 / 2..=15 / 1..=8) S | none | `MaxAlg`, `MinAlg`, `AbsMaxAlg`, `AbsAlg` | A |
-| `Native.AuxAdc` | `channel` (0..=3) S, `taper` (`Linear` / `Log`) S, `smoothing` S, `log_range_db` T, `smoothing_ms` T; `zones` (count S, cases T) | `taper_0..17`, `mask` (log), `smoothing`; zones: `case_base`, `threshold_{k}`, `step_{k}` | `AuxADCInput` (the editor's synthetic cell) | A plain and zones, C otherwise |
-| `Native.GpioIn` | `pins` (1..=12 of MP0..=11, distinct) S, `output` (`Levels` / `Code`) S, `bit` (0..=27) T; `map` (code, ≤ 3 pins: form S, cases T) | `high` (levels) or `weight_mp{p}` (code); map: `base` (additive) or `case_{j}` (table) | `GPIOInput` | A |
-| `Native.GpioOut` | `pin` (MP0..=11) S, `compare` S, `threshold` T | `threshold` (compare) | none | C, hardware-unverified |
-
-Presets: **Signal detect**, **Envelope (RMS)**, **Envelope (peak)**, **Compare**, **Compare
-(hysteresis)**, **Crossing detect**, **Max**, **Min**, **Abs max**, **Abs**, **Aux ADC**, **Volume
-pot** (log taper, 20 ms smoothing), **GPIO input**, **GPIO code** (MP0 + MP1 as an integer index),
-**GPIO output**.
-
-- **Signal detect**: SigmaStudio's code: the level is `|in|` (grown: the **sum** of the inputs'
-  `|in|`); above the threshold an accumulator reloads to 16, otherwise it decays by
-  `time_constant` per sample, and the output is **1.0 once it has decayed to 0.0001** (the level
-  stayed at or below the threshold), 0 while there is signal: a silence / auto-standby flag.
-  `Sum` is SigmaStudio's grown code verbatim (word for word); `Max` (default) detects the loudest
-  channel, a running maximum in `accum1` (5 instructions per extra channel), class A against
-  `AbsMaxAlg` → `SignalDetectAlg`. Duration uses SigmaStudio's `signal_detect_tc` formula; the flag
-  rises `ln(160000)/ln(16) · duration · fs/2` samples after the signal stops (tested), i.e. ≈ 2.2 s
-  per unit at 48 kHz, so SigmaStudio's default 120 is about 4 minutes. With `gpio`, the flag also
-  goes to `regout[GPIO_n]` (one instruction; the reference ends in a `Native.GpioOut`).
-- **Envelope**: every channel runs its SigmaStudio cell's template verbatim, generated from the
-  catalog by `channels::template_channel` (pins and per-channel state renamed, coefficients
-  declared once, scratch words `val`, `x_sq_hi`, `x_sq_lo` shared), so one channel is the cell
-  word for word. Outputs are the cells' own: the RMS follower outputs the **mean square** (A²/2
-  for a sine of amplitude A), the others a linear level; then hold for `hold` samples and a linear
-  fall of `decay` per sample (tested). Not covered: `MonoEnvelopePeakExtDecayAlg` (decay from a
-  pin), `MonoEnvelopeAccuratePeakExtDecayAlg` (SigmaStudio refuses its code), `MultiEnvelopeDetectAlg`
-  (one channel per sample through coefficient-RAM stores, which the Sigma100 compiler has no form
-  for) and the display-only level detectors (`LevelDet*`, `SingleBandLevelDet`, …).
-- **Compare**: `Above` latches `in − threshold` and loads `high` (2^bit, SigmaStudio's bit-select
-  word; 23 = 1.0) when positive: 5 instructions per channel, class A against the SigmaStudio chain
-  `DCInpAlg` → `SubAlg` → `MaxAlg` (with a 0 DC) → `BufferAlg` (18 instructions, 6 data words for
-  one channel). With **hysteresis** each channel keeps its previous output (a `state_zm1` /
-  `state` pair): cleared at or below `release = threshold − width`, set above `threshold`, else
-  held; checked against a model on every sample. `Crossing` is `ValueCrossAlg`'s template per
-  channel (a 1.0 pulse on the sample the input crosses, either way); `Zero` / `NonZero` are the grown
-  `ZeroCompareAlg` / `BufferAlg` code. `CondAlg` / `CondAlg2` are not covered: their comparison is
-  a per-instance structural `State` whose variants aren't captured.
-- **MinMax**: the running result stays in `accum1`; each further input is latched against it and
-  loaded only when it wins (2 instructions per input; `AbsMax` stores `|in|` once, after the NOP
-  `accum0_abs` needs). Max of 16: 32 instructions, 1 data word instead of 77 and 2; min of 15: 30
-  instead of 93. `Abs` is `AbsAlg` per channel.
-- **Aux ADC**: plain, `AuxADCInput`'s code (word for word). **Log taper**: 17-point table
-  `10^(−range·(1 − x)/20)` (0 at x = 0; `taper_17` repeats `taper_16` so a reading of exactly 1.0
-  stays in range), interpolated: segment `i = x >> 19` (`2_POW_M19`, loaded into `yreg`),
-  fraction `16·(x & (2^19 − 1))` (`accum0_and_xreg` with the `mask` word), `t[i]·(1 − f) +
-  t[i+1]·f` through `coeff[taper_0 + yreg]` / `coeff[taper_1 + yreg]`; a negative reading is
-  taken as 0. **Smoothing**: `MonoEnvelopeDetectAlg`'s double-precision one-pole average with
-  `k = 1 − e^(−1/(τ·fs))`. The Volume pot takes 24 instructions. Taper and smoothing are class
-  C (table interpolation within 4 LSB, 63 % at τ, exact settling, monotonic) and rest on
-  simulator models of `accum0_and_xreg`, `yreg`-indexed coefficients and the low-word shifts.
-- **GPIO in**: levels, per pin `accum0 = GPIO_p · 1, ucr; accum0 = high · 1, skip, acc0_eq_0;
-  store` (3 instructions instead of `GPIOInput` + `BufferAlg`'s 6); reference: `GPIOInput` per pin
-  into one grown `BufferAlg`. Code: `optimise::gpio_code_lines` (the fused selector code), the
-  weights renamed `weight_mp{p}`; reference: `GPIOInput` → `BufferAlg` per pin → `AdderAlg`, which
-  Optimised mode fuses into the very same program (tested).
-- **Case maps and zones** (N11: what the editor generates for a Switch / Case or multiplexer
-  selector, see [Switch / Case and multiplexers](#switch--case-and-multiplexers-n11); no panel
-  setting): `GpioIn.map` (Code output, at most 3 pins) makes the output `map[code]`, a 28.0 case
-  index, for the binary code of the pins. A map that is a base plus a step per high pin (`map[b] =
-  map[0] + Σ (map[2^k] − map[0])`: always with one pin, any binary count, reversed or offset) is the
-  fused code with `base` as its starting word and the steps as the pin weights (2 + 2 per pin
-  instructions); any other map is a table, `case_{j}` read through `yreg` after the code (`yreg =
-  data[code]; nop; accum0 = coeff[case_0 + yreg]·1`, 4 more). Which form is structural; the entries
-  are tunable within it. `AuxAdc.zones` cuts the plain reading into N equal zones (edges `k/N`, a
-  zone starts strictly above its edge) and outputs the zone's case: `accum1` holds the reading,
-  `accum2` starts at `case_base` and adds `step_k = case_k − case_{k−1}` unless `reading −
-  threshold_k ≤ 0` (`ucr` then `skip, acc0_lte_0`), 2N + 1 instructions, exact integer words; taper
-  and smoothing don't apply. References: the editor's chains (`GPIOInput` → `BufferAlg` →
-  `AdderAlg` → a lookup `DCinputmuxAlg` over one `DCInpAlg` per code; `AuxADCInput`, per edge
-  `DCInpAlg` → `SubAlg` → `MaxAlg` with 0 → `BufferAlg`, `AdderAlg`, the lookup): class A, tested
-  with Live edits of the entries.
-- **GPIO out**: `regout[GPIO_n] = input` (2 instructions), or with `compare` 1.0 / 0 against
-  `threshold` (5). No catalog cell writes a GPIO output: its own reference. The high level (1.0)
-  and the timing are hardware-unverified (HARDWARE-TEST-PLAN §10.5).
-- **Readback**: unlike `AuxADCInput` / `GPIOInput`, the native inputs have no readback tap yet
-  (the Meter tap waits for [LIVE-READBACK-PLAN.md](LIVE-READBACK-PLAN.md)).
-- **Cost** (instructions, data, parameters; native vs reference): 8-channel max signal detect 47,
-  4, 3 vs 79, 7, 3; 8-channel RMS envelope 248, 75, 3 vs 248, 96, 24; 8-channel crossing 104, 25, 1
-  vs 104, 32, 8; 3-pin GPIO code 8, 1, 3 vs 23, 7, 3; 12 GPIO levels 36, 12, 1 vs 72, 24, 1.
-- **Tests** (`engine/tests/native_io.rs`): class A at 1, 2, 3 and 8 channels (2 to 16 inputs for
-  MinMax, 1 to 12 pins for GPIO in) over bursts of noise, exact silence, quiet noise and slow sines,
-  toggling pins and ramping aux-ADC readings, comparing every `digout` and GPIO `regout` word,
-  across Live edits of every tunable written as `param_diff`s (control outputs must switch both
-  ways); SigmaStudio's code word for word where emitted; the silence flag's timing and GPIO word;
-  envelope hold, decay and mean square; the hysteresis comparator against a model; the taper,
-  smoothing and GPIO outputs functionally; GPIO codes against the optimiser; hazard-clean; tunables
-  keep `same_layout` and touch only the block's words, equal structure keys ⇔ same layout; the
-  `spi_map` snapshot; serde; Compatible lowering (spot-checked against hand-built designs); cost
-  ratchet; bad settings are errors.
-
-## Switch / Case and multiplexers (N11)
+### Switch / Case and multiplexers
 
 In Optimised mode the editor builds a Switch / Case's outputs and a multiplexer node
 (`editor/src/switch_native.rs`) as native blocks instead of SigmaStudio's index muxes and the
@@ -1219,13 +1237,39 @@ selector's generated chains (Compatible mode keeps those exactly):
   case map adds one `base` word so that table edits stay parameter writes), and the clickless
   panel cases kept as Mux Switch cells. The instant Select saves 1 to 4 instructions per output,
   the panel's DC source and the GPIO lookup go, and pots gain the most (their chain was about 14
-  instructions per zone edge, now 2).
+  instructions per zone edge, against 2).
+
+### Loading older files
+
+Settings and toolbox keys saved by earlier builds load as the current blocks. The settings
+conversions live in the engine (`gain::Legacy`, `mixer::legacy`, `crossover::Saved`); the editor
+applies the block conversions when a node is read (`native::migrate_merged_block`, which also runs
+`native_mixer::migrate_mixing_block`), keeping the wires. Each conversion is tested to give the same
+output as before.
+
+- **Gain**: `Native.Volume`, `Native.Mute` and `Native.Polarity` open as the equivalent Gain:
+  Volume → clickless; Mute → linked 0 dB, clickless with `slew_step` 10 (`MuteSWSlewAlg`'s step at
+  48 kHz, `2^-10`) or plain; Polarity → unlinked 0 dB with the same flags. Their `spi_map` names
+  change (`Volume1_target` → `Gain1_gain`, `Mute1_mute` → `Gain1_gain`, `Polarity1_sign_ch2` →
+  `Gain1_gain_ch2`, the ordinals counting every Gain), and a clickless Mute drops `MuteSWSlewAlg`'s
+  two NOPs.
+- **Mixer**: `Native.Crossfade` → one Crossfade output over two inputs, `Native.Mux` → one Select
+  output, `Native.Demux` → one input and Route outputs, with the same pins in the same order; a
+  mixer without `outs` whose `clickless` was set → every output a clickless Mix (`MixerRepr`).
+  `NativeBlock` has no variants for them, so the editor reads them as an unknown block and converts
+  them; their channel counts are clamped to 8.
+- **Crossover**: 2 / 3-way settings with fixed band fields, see
+  [Crossover](#crossover-nativecrossover-nativecrossoverrs).
+- **Toolbox favourites** (`toolbox::toolbox_key`): a class name (`Native.Gain`) maps to the class's
+  first preset; the merged blocks' classes and presets, and the "Crossover 2-way" / "Crossover
+  3-way" presets, map to the preset doing their job.
 
 ## Adding a block: checklist
 
 1. `engine/src/native/<name>.rs`: a settings struct (`#[derive(Debug, Clone, PartialEq,
    Serialize, Deserialize)]`, `#[serde(default)]`, a `Default`, `channels: u16` if it has
-   channels) and its `CLASS` constant.
+   channels) and its `CLASS` constant. Shared helpers (channel checks, pin labels and layouts, SigmaStudio's
+   control formulas) are in `native/channels.rs`.
 2. Implement `NativeGen`. The body declares coefficients with `#define_spi_coeff <name>
    @auto_coeff` (no `@inst`; `_ch{n}` for per-channel ones), pins `I{k}_in` / `O{k}_out` with the
    layout inputs-then-outputs. Validate structural settings in `body()` (out-of-range channel
@@ -1243,5 +1287,5 @@ selector's generated chains (Compatible mode keeps those exactly):
 7. Tests in `engine/tests/native_<name>.rs`: simulator comparison with `reference()` (class A, B or
    C, stated), a mid-run `param_diff`, structure vs tunable, the `spi_map` snapshot, serde round trip
    and tolerance, Compatible lowering, the cost ratchet.
-8. Document it here (settings table, body, reference, cost, tests) and update the status in
-   [NATIVE-PLAN.md](NATIVE-PLAN.md).
+8. Document it here, in its toolbox place (settings table, body, reference, cost, tests), and
+   update [NATIVE-PLAN.md](NATIVE-PLAN.md).

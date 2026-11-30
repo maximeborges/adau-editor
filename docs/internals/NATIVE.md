@@ -619,6 +619,80 @@ needs that semantics confirmed (SigmaStudio's own output or a board) before it c
   per-channel RMS then max), attack smoothing (`MonoExtraDetectAttackHoldDecay_B`), external
   detector input (side-chain) and gain output pins, full-range / hi-res tables, lookahead.
 
+## Sources (N8)
+
+`native/sine.rs`, `oscillator.rs`, `noise.rs`, `sweep.rs`; shared helpers (level word, frequency
+word, controls) in `native/source.rs`. Presets: **Sine**, **Quadrature sine**, **Square**,
+**Triangle**, **Saw**, **Pulse**, **White noise**, **Pink noise**, **Sweep**. All class A. Every
+source has a tunable `level_db` and `on`: the output multiplier is `on ? 10^(dB/20) : 0`
+(SigmaStudio's `osc_gain`), and the generator keeps running while off. Frequency words use
+SigmaStudio's formulas at the default 48 kHz. Every block's module has a `REPLACES` list.
+
+| Block | Settings (S = structural, T = tunable) | Coefficients | Replaces |
+|---|---|---|---|
+| `Native.Sine` | `outputs` S (1..=15), `freq_hz` T, `level_db` T, `on` T, `phases_deg` T (per output, ≥ 2 outputs) | 1 output: `mask`, `increment`, `level`; N: `increment`, `mask`, `level`, `phase_hi_out{k}`, `phase_lo_out{k}` | `sin_lookupAlg1940`, `sin_lookupPhase` |
+| `Native.Oscillator` | `shape` S (`Square` / `Triangle` / `Saw` / `Pulse`), `freq_hz` T, `level_db` T, `on` T, `duty_pct` T, `rounded` T (pulse) | square `mask`, `increment`, `level`; triangle `table`, `table_p1..p3`, `mask`, `increment`, `level`; saw `increment`, `level`; pulse `step`, `duty`, `level`, `rounded` | `SquareAlg`, `TriAlg`, `SawAlg`, `PulseAlg` |
+| `Native.Noise` | `color` S (`White` / `Pink`), `channels` S (1..=8), `level_db` T, `on` T | `mxx`, `level`, `seed_ch2..N`; pink: `pole1..6`, `feed1..6`, `tap_zm1`, `tap`, `input_gain` | `WhiteNAlgNew`, `WhiteNAlgNew2`, `PinkFAlg` (with its white source) |
+| `Native.Sweep` | `scale` S (`Linear` / `Log`), `burst` S, `trigger_pin` S, `start_hz` / `stop_hz` T, `steps` T (2..), `cycles_per_step` T (1..), `level_db` T, `on` T | `start`, `stop`, `cycles`, `increment`, `mask`, `steps`, `on` (unless `trigger_pin`), `level` | `LinearSweepAlg`, `LogSweepAlg` and their `…Burst`, `…ExTrigAlg`, `…ExTrigAlgBurst` variants (8 cells) |
+
+- **Sine**: one output is `sin_lookupAlg1940`'s code verbatim (phase accumulator, 256-entry ROM
+  table, linear interpolation, NOP included), its `ison` word holding the level (SigmaStudio's
+  checkbox writes 0 / 1; the word is a plain multiplier), minus the `one_minus_ison` data word it
+  never uses. With N outputs `sin_lookupPhase` runs one accumulator per output, all identical; the
+  block runs it once and each further output re-reads it (2 MACs + the mask load) before adding
+  its phase (`osc_phase`: `deg·256/360` as integer + fraction·2^23 words) and doing the lookup
+  as `sin_lookupPhase` does: per extra output 4 instructions, 4 data words and 1 parameter word
+  less (one shared `level` instead of `Gain_k`). Reference: `sin_lookupAlg1940`, or
+  `sin_lookupPhase` grown to N with every `Gain_k` = the level.
+- **Oscillator**: each shape is its cell's code verbatim, the final `ison` multiplier holding the
+  level. Square, triangle and pulse keep the cell's declarations, so the program and parameter
+  RAM are the cell's word for word. The triangle's 4-point table is 4 named words (`TriAlg` reads
+  one word past its table, which is `mask`, 3 LSB; the block keeps that order). The saw drops
+  `SawAlg`'s never-read `mask` word. The pulse is unipolar (0 / level). `rounded`: the wrap
+  restarts at exactly 1, so the period is `N = round(fs/f)` samples; the step is `1/N` rounded up
+  to the next LSB (SigmaStudio adds an uncaptured "round-loss delta" there; the block's choice
+  gives exactly N samples, checked in the simulator).
+- **Noise**: `WhiteNAlgNew`'s generator (`x ← 345675·x + 1 mod 2^23`, period 2^22 samples, output
+  `x·2^-23 − 0.5`). Its `enable` gate (a `ucr` latch and a conditional zero) is replaced by
+  `level · output` (two instructions for two); its NOP after the output store stays where it
+  was, before the store is read. Channels 2..N start
+  from seeds written on the first sample as `WhiteNAlgNew2` does, with one first-sample flag for the
+  block. Seed k is the generator's state `(2^19 − 1)·(k − 1)` samples on: power-of-two spacings
+  correlate (the jumped generator is close to the identity modulo 2^23; 2^20 gives ρ = −0.13),
+  this one keeps every pair below 0.01 at any lag. Pink fuses `PinkFAlg` (Kellet's six-pole filter,
+  SigmaStudio's own constant words and −10.1 dB input gain) onto the generator; its output gain is
+  the level; the unused seventh pole state is dropped. Reference per channel: `WhiteNAlgNew` (or
+  `WhiteNAlgNew2` with the seed), enabled, into a `Gain1940AlgNS` (white) or `PinkFAlg` (pink).
+- **Sweep**: SigmaStudio's sweep code verbatim, NOPs included. Linear vs log is one instruction,
+  burst drops the six instructions that hold a continuous tone when start = stop, the trigger pin
+  replaces `ison` by the pin (restart on its rising edge, output gated by its value). The sweep
+  plays `steps` frequencies for `cycles_per_step` cycles each (`Sweep::duration_s`), then stops;
+  a rising edge of `on` restarts it. SigmaStudio's sweeps have no level (and `ison` is also the
+  restart trigger), so the final multiply reads a separate `level` word (trigger pin: two more
+  instructions scale the gated output); a level change never restarts the sweep. Reference: the
+  matching cell + a `Gain1940AlgNS` holding the level.
+- **Not covered**: the `…WithPhase` square / triangle / saw cells, the VCOs, `PulseAlg_withInputPin`,
+  `sweep_lookup_Alg`, the legacy `WhiteNAlg` and the `…Fix` noise variants (−24 dB fixed gain) stay
+  SigmaStudio cells.
+- **Cost** (instructions, data, parameters): sine 1 output 19, 7, 3 vs 19, 8, 3; quadrature 40, 10,
+  7 vs 44, 14, 8; 12 outputs 220, 20, 27 vs 264, 64, 38; oscillators equal (saw one parameter
+  less); white 1 ch 8, 4, 2 vs 11, 4, 3; white 8 ch 81, 27, 9 vs 123, 46, 31; pink 1 ch 37, 18, 17
+  vs 39, 21, 18; pink 8 ch 313, 139, 24 vs 347, 182, 151; sweep 81, 19, 8 vs 84, 20, 8 (trigger
+  pin 84 vs 85).
+- **Tests** (`engine/tests/native_sources.rs`): class A against `reference()` for every structural
+  variant (sine 1 / 2 / 3 / 12 / 15 outputs, every shape and a rounded pulse, white and pink at 1 /
+  2 / 8 channels, all 8 sweep variants) across a run of Live changes written as `param_diff`s
+  (frequency, level, on / off, phases, duty, rounding, sweep range, steps and restarts, trigger
+  edges); the folded level = SigmaStudio's cell at 0 dB + a gain cell, sample for sample; white
+  noise at 0 dB = `WhiteNAlgNew`; square, triangle and pulse programs word for word; measured in the
+  simulator: frequency (±0.05 Hz), level, 90° / 120° / 240° phase offsets, square / triangle / saw
+  shapes, pulse duty and whole-sample periods, noise range, mean, RMS and channel decorrelation,
+  white (+12 dB from 250–500 Hz to 4–8 kHz) and pink (0 dB, −3 dB per octave) spectra, the sweep's
+  step frequencies, duration, silence after the end, continuous tone vs burst, restart; hazard-clean;
+  tunables and every control keep `same_layout` and touch only the block's words, equal structure
+  keys ⇔ same layout; the `spi_map` snapshot; serde round trips and tolerance; Compatible lowering;
+  presets; controls; the cost ratchet.
+
 ## Adding a block: checklist
 
 1. `engine/src/native/<name>.rs`: a settings struct (`#[derive(Debug, Clone, PartialEq,

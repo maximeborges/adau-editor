@@ -24,7 +24,12 @@ pub mod gain;
 pub mod mixer;
 pub mod mute;
 pub mod mux;
+pub mod noise;
+pub mod oscillator;
 pub mod polarity;
+pub mod sine;
+mod source;
+pub mod sweep;
 pub mod volume;
 
 pub use clipper::Clipper;
@@ -39,7 +44,11 @@ pub use gain::Gain;
 pub use mixer::Mixer;
 pub use mute::Mute;
 pub use mux::{Demux, Mux};
+pub use noise::Noise;
+pub use oscillator::Oscillator;
 pub use polarity::Polarity;
+pub use sine::Sine;
+pub use sweep::Sweep;
 pub use volume::Volume;
 
 use crate::schematic::{CellInstance, Ic, Net, PinRef};
@@ -92,6 +101,14 @@ pub enum NativeBlock {
     Compressor(Compressor),
     /// [`Crossover`]: N-channel 2- or 3-way crossover, SP/DP, one shared design.
     Crossover(Crossover),
+    /// [`Sine`]: a sine oscillator, optionally with phase-offset outputs sharing its accumulator.
+    Sine(Sine),
+    /// [`Oscillator`]: a square, triangle, sawtooth or pulse oscillator.
+    Oscillator(Oscillator),
+    /// [`Noise`]: white or pink noise on N decorrelated channels.
+    Noise(Noise),
+    /// [`Sweep`]: a stepped linear or logarithmic sine sweep.
+    Sweep(Sweep),
 }
 
 /// Default settings of a block with the given channel count.
@@ -116,6 +133,10 @@ const REGISTRY: &[(&str, DefaultFn)] = &[
     (delay::CLASS, |channels| NativeBlock::Delay(Delay { channels, ..Delay::default() })),
     (compressor::CLASS, compressor::compressor_preset),
     (crossover::CLASS, |channels| NativeBlock::Crossover(Crossover::two_way(channels))),
+    (sine::CLASS, |_| NativeBlock::Sine(Sine::default())),
+    (oscillator::CLASS, |_| NativeBlock::Oscillator(Oscillator::default())),
+    (noise::CLASS, |channels| NativeBlock::Noise(Noise { channels, ..Noise::default() })),
+    (sweep::CLASS, |_| NativeBlock::Sweep(Sweep::default())),
 ];
 
 /// A toolbox entry that places a registered class with preset settings. Several entries can share
@@ -175,7 +196,21 @@ pub const PRESETS: &[Preset] = &[
         class: crossover::CLASS,
         build: |c| NativeBlock::Crossover(Crossover::three_way(c)),
     },
+    Preset { label: "Sine", class: sine::CLASS, build: REGISTRY[15].1 },
+    Preset { label: "Quadrature sine", class: sine::CLASS, build: |_| NativeBlock::Sine(Sine::quadrature()) },
+    Preset { label: "Square", class: oscillator::CLASS, build: REGISTRY[16].1 },
+    Preset { label: "Triangle", class: oscillator::CLASS, build: |_| osc(oscillator::Shape::Triangle) },
+    Preset { label: "Saw", class: oscillator::CLASS, build: |_| osc(oscillator::Shape::Saw) },
+    Preset { label: "Pulse", class: oscillator::CLASS, build: |_| osc(oscillator::Shape::Pulse) },
+    Preset { label: "White noise", class: noise::CLASS, build: REGISTRY[17].1 },
+    Preset { label: "Pink noise", class: noise::CLASS, build: |c| NativeBlock::Noise(Noise::pink(c)) },
+    Preset { label: "Sweep", class: sweep::CLASS, build: REGISTRY[18].1 },
 ];
+
+/// An oscillator preset.
+fn osc(shape: oscillator::Shape) -> NativeBlock {
+    NativeBlock::Oscillator(Oscillator::with_shape(shape))
+}
 
 /// Every registered native class, in toolbox order.
 pub fn classes() -> impl Iterator<Item = &'static str> {
@@ -207,6 +242,10 @@ impl NativeBlock {
             NativeBlock::Delay(g) => g,
             NativeBlock::Compressor(g) => g,
             NativeBlock::Crossover(x) => x,
+            NativeBlock::Sine(s) => s,
+            NativeBlock::Oscillator(o) => o,
+            NativeBlock::Noise(n) => n,
+            NativeBlock::Sweep(w) => w,
         }
     }
 
@@ -228,6 +267,10 @@ impl NativeBlock {
             NativeBlock::Delay(g) => g,
             NativeBlock::Compressor(g) => g,
             NativeBlock::Crossover(x) => x,
+            NativeBlock::Sine(s) => s,
+            NativeBlock::Oscillator(o) => o,
+            NativeBlock::Noise(n) => n,
+            NativeBlock::Sweep(w) => w,
         }
     }
 

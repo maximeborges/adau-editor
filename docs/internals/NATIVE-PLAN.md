@@ -78,7 +78,7 @@ native versions exist).
 | N5 | Crossover as a native block (`Native.Crossover`: explicit `channels`, polarity folding, no input taps; [NATIVE.md](NATIVE.md#crossover-nativecrossover-nativecrossoverrs)) | N2 | engine ✅ / editor ⏳ |
 | N6 | Mixer, Crossfade, Mux, Demux (`Native.Mixer`, `Native.Crossfade`, `Native.Mux`, `Native.Demux`) | N2 | engine ✅ / editor ⏳ |
 | N7 | Delay ([NATIVE.md](NATIVE.md#delay-nativedelay-nativedelayrs)), Fractional delay | N2 | Delay: engine ✅ / editor ⏳ · Fractional delay ⏳ (control semantics unconfirmed) |
-| N8 | Sources | N2 | ⏳ |
+| N8 | Sources: Sine (+ phase outputs), Oscillator (square / triangle / saw / pulse), Noise (white / pink, N ch), Sweep ([NATIVE.md](NATIVE.md#sources-n8)) | N2 | engine ✅ / editor ⏳ |
 | N9 | Dynamics: `Native.Compressor` (RMS / peak, linked N-ch, gate via the curve; [NATIVE.md](NATIVE.md#compressor-limiter-noise-gate-nativecompressor-nativecompressorrs)); next: side-chain, attack, other N-ch detection | N2 | engine step 1 ✅ / editor ⏳ |
 | N10 | GPIO in/out, Aux ADC, Meter tap, Signal detect, Compare, Min/Max | N2 | ⏳ |
 | N11 | Switch / Case and selectors emit native Mux / GPIO code | N6, N10 | ⏳ |

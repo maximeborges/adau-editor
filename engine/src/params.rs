@@ -1482,8 +1482,8 @@ mod tests {
         }
     }
 
-    /// Soft clip's internal `alpham1` = 1/Alpha (it scales the input; it used to stay 0, which
-    /// silenced the cell).
+    /// Soft clip's internal `alpham1` = 1/Alpha (it scales the input; left at 0 it silences the
+    /// cell).
     #[test]
     fn soft_clip_derives_its_inverse_alpha() {
         close(param("SoftClipAlgG2", "alpham1", &seeded("SoftClipAlgG2")), 1.0);

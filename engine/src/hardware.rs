@@ -36,7 +36,7 @@
 //!   final separate `0x081C = 0x001C` starts the core). The widths sum to 24.
 //!
 //! # Friendly ↔ register bit map (datasheet-grounded)
-//! The register NAMES↔addresses are now confirmed (SigmaStudio Hardware-Config screenshot + the
+//! The register NAMES↔addresses are confirmed (SigmaStudio Hardware-Config screenshot + the
 //! `ADICtrls` control names). The exact BIT definitions below come from the **ADAU1701 datasheet**
 //! register tables (Rev. 0 PDF, cross-checked against the Rev. C page renders and the Linux
 //! `sound/soc/codecs/adau1701.c` driver — no discrepancy in this block), and were verified against
@@ -88,8 +88,8 @@ impl Register {
 // ---------------------------------------------------------------------------------------------
 
 /// Serial-input framing mode — `0x081F` bits `M[2:0]` (datasheet Table 50/51). This also mirrors the
-/// editor's `InMode` for channel labelling. Unlike before, it now **does** encode into `0x081F`
-/// (the bit layout is confirmed from the datasheet and cross-checked vs the Linux driver).
+/// editor's `InMode` for channel labelling, and encodes into `0x081F` (the bit layout is
+/// confirmed from the datasheet and cross-checked vs the Linux driver).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SerialInMode {
     /// I2S (M=000). 2 channels (L/R) per SDATA_IN pin.

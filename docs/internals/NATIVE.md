@@ -51,14 +51,19 @@ and milestones are in [NATIVE-PLAN.md](NATIVE-PLAN.md).
     net from a native output starts at the reference pin that drives it, a native input fans out to
     the reference pins it feeds, then the references' internal nets follow. A design without native
     blocks is passed through untouched (no copy), so every oracle ratchet is unaffected.
+  - A block, or a structural setting of one, that SigmaStudio has no equivalent for (a comparator
+    with hysteresis, the aux-ADC taper, GPIO outputs) puts **itself** in its reference
+    (`native::own_reference`): `lower` keeps a native cell it finds in a reference as it is, so
+    Compatible mode compiles that generator. Such blocks are class C.
   - **Optimised** compiles the generators; the existing rewrites keep applying to SigmaStudio cells
     and leave native cells alone (dead-code removal treats them like any cell).
 - **`support`**: `pin_counts`, `coeff_names`, `schematic_pin` and `cell_status` take a native class
   with the channel count passed as `repeat` (as for multi-channel crossovers) and use the block's
   default settings. Settings other than `channels` change coefficient names (a linked gain has one
   coefficient), so callers that have the settings should use `compile::coeff_names(&cell)`.
-- **Readback taps**: none yet. The first block with a tap (Meter tap, N10) adds a generator method
-  and its hook in `compile::readback_out_pins`.
+- **Readback taps**: none yet. The first block with a tap (Meter tap, waiting for
+  [LIVE-READBACK-PLAN.md](LIVE-READBACK-PLAN.md)) adds a generator method and its hook in
+  `compile::readback_out_pins`.
 
 ## Coefficient names (`spi_map`)
 
@@ -479,12 +484,6 @@ Compatible lowering; the cost ratchet (savings printed with `--nocapture`); pres
 
 Preset: **Delay**. A whole-sample delay, write-first, so a delay of 0 is a wire.
 
-## Compressor, limiter, noise gate (`Native.Compressor`, `native/compressor.rs`)
-
-Presets: **Compressor** (RMS, 4:1 above -20 dB, soft knee), **Limiter** (peak, 100:1 above -1 dB,
-200 dB/s recovery), **Noise gate** (peak, 1:10 expansion below -60 dB, 50 ms hold). Milestone N9
-step 1; all class A.
-
 | Setting | Kind | Meaning |
 |---|---|---|
 | `channels` (1..=8) | structural | inputs = outputs = channels |
@@ -555,6 +554,15 @@ not `x` samples; the obsolete `MultCtrlFracDelGrowAlg` adds a few samples on top
 needs that semantics confirmed (SigmaStudio's own output or a board) before it can say what its
 `delay` setting means.
 
+## Compressor, limiter, noise gate (`Native.Compressor`, `native/compressor.rs`)
+
+Presets: **Compressor** (RMS, 4:1 above -20 dB, soft knee), **Limiter** (peak, 100:1 above -1 dB,
+200 dB/s recovery), **Noise gate** (peak, 1:10 expansion below -60 dB, 50 ms hold). Milestone N9
+step 1; all class A.
+
+| Setting | Kind | Meaning |
+|---|---|---|
+| `channels` (1..=8) | structural | inputs = outputs = channels |
 | `detector` (`Rms` / `Peak`) | structural | SigmaStudio's RMS or peak detector code |
 | `linked` | structural | one detector for every channel, or one per channel (ignored at 1 channel) |
 | `post_gain` | structural | SigmaStudio's post-gain stage (4 instructions per channel) |
@@ -696,6 +704,91 @@ SigmaStudio's formulas at the default 48 kHz. Every block's module has a `REPLAC
   tunables and every control keep `same_layout` and touch only the block's words, equal structure
   keys ⇔ same layout; the `spi_map` snapshot; serde round trips and tolerance; Compatible lowering;
   presets; controls; the cost ratchet.
+
+## Control and I/O blocks (N10)
+
+`native/signal_detect.rs`, `envelope.rs`, `compare.rs`, `minmax.rs`, `aux_adc.rs`, `gpio.rs`. Tests:
+`engine/tests/native_io.rs`. Each module lists the SigmaStudio cells it covers in `REPLACES`.
+
+| Block | Settings (S = structural, T = tunable) | Coefficients | Replaces | Class |
+|---|---|---|---|---|
+| `Native.SignalDetect` | `channels` (1..=8) S, `combine` (`Max` / `Sum`) S, `gpio` (MP0..=11 or none) S, `threshold_db` T, `duration_ms` T | `time_constant`, `floor`, `threshold` | `SignalDetectAlg` | A (the GPIO write: C) |
+| `Native.Envelope` | `channels` (1..=8) S, `detector` (`Rms` / `Average` / `Peak` / `AccuratePeak`) S, `rms_tc_dbps`, `hold_ms`, `decay_dbps` T | `rms_tc` (RMS, average), `hold`, `decay` (+ `f1_b0..f3_a1` accurate peak) | `MonoEnvelopeDetectAlg`, `MonoRunAvgDetectAlg`, `MonoEnvelopePeakAlg`, `MonoEnvelopeAccuratePeakAlg` | A |
+| `Native.Compare` | `channels` (1..=8) S, `mode` (`Above` / `Crossing` / `Zero` / `NonZero`) S, `hysteresis` S, `threshold`, `hysteresis_width`, `bit` (0..=27) T | `threshold`, `release`, `high` (as the mode uses them) | `ZeroCompareAlg`, `BufferAlg`, `ValueCrossAlg` | A (hysteresis: C) |
+| `Native.MinMax` | `op` (`Max` / `Min` / `AbsMax` / `Abs`) S, `inputs` (2..=16 / 2..=15 / 2..=15 / 1..=8) S | none | `MaxAlg`, `MinAlg`, `AbsMaxAlg`, `AbsAlg` | A |
+| `Native.AuxAdc` | `channel` (0..=3) S, `taper` (`Linear` / `Log`) S, `smoothing` S, `log_range_db` T, `smoothing_ms` T | `taper_0..17`, `mask` (log), `smoothing` | `AuxADCInput` (the editor's synthetic cell) | A plain, C otherwise |
+| `Native.GpioIn` | `pins` (1..=12 of MP0..=11, distinct) S, `output` (`Levels` / `Code`) S, `bit` (0..=27) T | `high` (levels) or `weight_mp{p}` (code) | `GPIOInput` | A |
+| `Native.GpioOut` | `pin` (MP0..=11) S, `compare` S, `threshold` T | `threshold` (compare) | none | C, hardware-unverified |
+
+Presets: **Signal detect**, **Envelope (RMS)**, **Envelope (peak)**, **Compare**, **Compare
+(hysteresis)**, **Crossing detect**, **Max**, **Min**, **Abs max**, **Abs**, **Aux ADC**, **Volume
+pot** (log taper, 20 ms smoothing), **GPIO input**, **GPIO code** (MP0 + MP1 as an integer index),
+**GPIO output**.
+
+- **Signal detect**: SigmaStudio's code: the level is `|in|` (grown: the **sum** of the inputs'
+  `|in|`); above the threshold an accumulator reloads to 16, otherwise it decays by
+  `time_constant` per sample, and the output is **1.0 once it has decayed to 0.0001** (the level
+  stayed at or below the threshold), 0 while there is signal: a silence / auto-standby flag.
+  `Sum` is SigmaStudio's grown code verbatim (word for word); `Max` (default) detects the loudest
+  channel, a running maximum in `accum1` (5 instructions per extra channel), class A against
+  `AbsMaxAlg` → `SignalDetectAlg`. Duration uses SigmaStudio's `signal_detect_tc` formula; the flag
+  rises `ln(160000)/ln(16) · duration · fs/2` samples after the signal stops (tested), i.e. ≈ 2.2 s
+  per unit at 48 kHz, so SigmaStudio's default 120 is about 4 minutes. With `gpio`, the flag also
+  goes to `regout[GPIO_n]` (one instruction; the reference ends in a `Native.GpioOut`).
+- **Envelope**: every channel runs its SigmaStudio cell's template verbatim, generated from the
+  catalog by `channels::template_channel` (pins and per-channel state renamed, coefficients
+  declared once, scratch words `val`, `x_sq_hi`, `x_sq_lo` shared), so one channel is the cell
+  word for word. Outputs are the cells' own: the RMS follower outputs the **mean square** (A²/2
+  for a sine of amplitude A), the others a linear level; then hold for `hold` samples and a linear
+  fall of `decay` per sample (tested). Not covered: `MonoEnvelopePeakExtDecayAlg` (decay from a
+  pin), `MonoEnvelopeAccuratePeakExtDecayAlg` (SigmaStudio refuses its code), `MultiEnvelopeDetectAlg`
+  (one channel per sample through coefficient-RAM stores, which the Sigma100 compiler has no form
+  for) and the display-only level detectors (`LevelDet*`, `SingleBandLevelDet`, …).
+- **Compare**: `Above` latches `in − threshold` and loads `high` (2^bit, SigmaStudio's bit-select
+  word; 23 = 1.0) when positive: 5 instructions per channel, class A against the SigmaStudio chain
+  `DCInpAlg` → `SubAlg` → `MaxAlg` (with a 0 DC) → `BufferAlg` (18 instructions, 6 data words for
+  one channel). With **hysteresis** each channel keeps its previous output (a `state_zm1` /
+  `state` pair): cleared at or below `release = threshold − width`, set above `threshold`, else
+  held; checked against a model on every sample. `Crossing` is `ValueCrossAlg`'s template per
+  channel (a 1.0 pulse on the sample the input crosses, either way); `Zero` / `NonZero` are the grown
+  `ZeroCompareAlg` / `BufferAlg` code. `CondAlg` / `CondAlg2` are not covered: their comparison is
+  a per-instance structural `State` whose variants aren't captured.
+- **MinMax**: the running result stays in `accum1`; each further input is latched against it and
+  loaded only when it wins (2 instructions per input; `AbsMax` stores `|in|` once, after the NOP
+  `accum0_abs` needs). Max of 16: 32 instructions, 1 data word instead of 77 and 2; min of 15: 30
+  instead of 93. `Abs` is `AbsAlg` per channel.
+- **Aux ADC**: plain, `AuxADCInput`'s code (word for word). **Log taper**: 17-point table
+  `10^(−range·(1 − x)/20)` (0 at x = 0; `taper_17` repeats `taper_16` so a reading of exactly 1.0
+  stays in range), interpolated: segment `i = x >> 19` (`2_POW_M19`, loaded into `yreg`),
+  fraction `16·(x & (2^19 − 1))` (`accum0_and_xreg` with the `mask` word), `t[i]·(1 − f) +
+  t[i+1]·f` through `coeff[taper_0 + yreg]` / `coeff[taper_1 + yreg]`; a negative reading is
+  taken as 0. **Smoothing**: `MonoEnvelopeDetectAlg`'s double-precision one-pole average with
+  `k = 1 − e^(−1/(τ·fs))`. The Volume pot takes 24 instructions. Taper and smoothing are class
+  C (table interpolation within 4 LSB, 63 % at τ, exact settling, monotonic) and rest on
+  simulator models of `accum0_and_xreg`, `yreg`-indexed coefficients and the low-word shifts.
+- **GPIO in**: levels, per pin `accum0 = GPIO_p · 1, ucr; accum0 = high · 1, skip, acc0_eq_0;
+  store` (3 instructions instead of `GPIOInput` + `BufferAlg`'s 6); reference: `GPIOInput` per pin
+  into one grown `BufferAlg`. Code: `optimise::gpio_code_lines` (the fused selector code), the
+  weights renamed `weight_mp{p}`; reference: `GPIOInput` → `BufferAlg` per pin → `AdderAlg`, which
+  Optimised mode fuses into the very same program (tested).
+- **GPIO out**: `regout[GPIO_n] = input` (2 instructions), or with `compare` 1.0 / 0 against
+  `threshold` (5). No catalog cell writes a GPIO output: its own reference. The high level (1.0)
+  and the timing are hardware-unverified (HARDWARE-TEST-PLAN §10.5).
+- **Readback**: unlike `AuxADCInput` / `GPIOInput`, the native inputs have no readback tap yet
+  (the Meter tap waits for [LIVE-READBACK-PLAN.md](LIVE-READBACK-PLAN.md)).
+- **Cost** (instructions, data, parameters; native vs reference): 8-channel max signal detect 47,
+  4, 3 vs 79, 7, 3; 8-channel RMS envelope 248, 75, 3 vs 248, 96, 24; 8-channel crossing 104, 25, 1
+  vs 104, 32, 8; 3-pin GPIO code 8, 1, 3 vs 23, 7, 3; 12 GPIO levels 36, 12, 1 vs 72, 24, 1.
+- **Tests** (`engine/tests/native_io.rs`): class A at 1, 2, 3 and 8 channels (2 to 16 inputs for
+  MinMax, 1 to 12 pins for GPIO in) over bursts of noise, exact silence, quiet noise and slow sines,
+  toggling pins and ramping aux-ADC readings, comparing every `digout` and GPIO `regout` word,
+  across Live edits of every tunable written as `param_diff`s (control outputs must switch both
+  ways); SigmaStudio's code word for word where emitted; the silence flag's timing and GPIO word;
+  envelope hold, decay and mean square; the hysteresis comparator against a model; the taper,
+  smoothing and GPIO outputs functionally; GPIO codes against the optimiser; hazard-clean; tunables
+  keep `same_layout` and touch only the block's words, equal structure keys ⇔ same layout; the
+  `spi_map` snapshot; serde; Compatible lowering (spot-checked against hand-built designs); cost
+  ratchet; bad settings are errors.
 
 ## Adding a block: checklist
 

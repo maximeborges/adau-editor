@@ -220,6 +220,30 @@ and a DAC):
    short line and measure the delay of a click; record the actual delay in samples.
 4. **Write-first Delay at 0**. A `Native.Delay` at 0 samples in Optimised mode should be a wire:
    compare its output with a direct connection (null test).
+5. **GPIO output** (`Native.GpioOut`, and `Native.SignalDetect` with a GPIO). No SigmaStudio cell
+   in the catalog writes `regout[GPIO_n]`, so both the instruction and the word's meaning are
+   ours: the blocks write 1.0 (`0x0800000`) for high and 0 for low. Set MP4 to **GPIO output** in
+   the hardware settings, place a GpioOut on MP4 with **compare** on (threshold 0.5) fed by a DC
+   block, download (Compatible and Optimised both compile the block itself), and measure MP4 with
+   a meter or LED. **Expect:** high with the DC at 1.0, low at 0, toggling live as the DC value
+   moves past 0.5. Then, with compare off, try DC words 1 LSB (`0x0000001`), 0.25, −1.0 and 15.99
+   and record which ones drive the pin high (which bits the core uses). Also note whether the pin
+   follows within one sample (scope a 1 kHz square through the block) or is latched later.
+6. **Signal detect on a GPIO**. A `Native.SignalDetect` (−60 dB, Duration 0.05) driving MP4:
+   with music playing the pin is low; stop the music and it goes high after about
+   `4.33 · 0.05 · fs / 2` samples (≈ 0.11 s at 48 kHz); any sound brings it low at once.
+7. **GPIO input levels and codes** (`Native.GpioIn`). The simulator reads a high pin as 1.0;
+   the block only tests non-zero, as SigmaStudio's LBuffer does. A GpioIn **code** on MP2 + MP3
+   feeding a Mux select pin: each switch combination selects its source (as §5.2, without the
+   SigmaStudio chain).
+8. **Aux ADC range, taper and smoothing** (`Native.AuxAdc`). The simulator assumes a reading in
+   0..1. Place an Aux ADC (plain) on channel 0 with Meters on (through a ReadBack cell) and turn
+   the pot end to end: record the lowest and highest readings (a reading of exactly 1.0 or below
+   0 is clamped by the taper, any other range spoils it). Then the **Volume pot** preset into a
+   Volume's gain pin or a multiplier: the level should change smoothly (no zipper noise) and by
+   about 30 dB at mid travel. The taper relies on `accum0_and_xreg` and a `yreg`-indexed
+   coefficient read, both used by SigmaStudio's own cells but not by any audio path we have
+   verified.
 
 ## Results
 

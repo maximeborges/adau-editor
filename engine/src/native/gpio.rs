@@ -1,0 +1,352 @@
+//! `Native.GpioIn` and `Native.GpioOut`: multipurpose pins (MP0..MP11) as control inputs and
+//! outputs. The pins' functions (GPIO input / output) are set in the hardware configuration, not
+//! here.
+//!
+//! - **GpioIn** reads one or more pins. **Levels**: one output per pin, the `high` word (2^bit, as
+//!   SigmaStudio's LBuffer writes it) while the pin reads non-zero, else 0. **Code**: one output,
+//!   the pins' weights summed (pin k weighs 2^(bit + k)): the optimiser's fused GPIO code
+//!   (`optimise::gpio_code_lines`, 2 instructions per pin), called, not copied. The reference is
+//!   SigmaStudio's chain, `GPIOInput` → `BufferAlg` per pin (→ `AdderAlg` for a code): class A.
+//! - **GpioOut** writes its input (or, comparing, 1.0 while the input is above a threshold, else
+//!   0) to `regout[GPIO_n]`. No SigmaStudio cell in the catalog writes a GPIO output, so the
+//!   block is its own reference (Compatible mode compiles it as is) and is validated functionally
+//!   in the simulator (class C). Which bits of the written word set the pin is **not confirmed on
+//!   hardware**: the block writes 1.0 (5.23) for high, the level a high input pin reads
+//!   (docs/HARDWARE-TEST-PLAN.md).
+
+use super::{channels, own_reference, Body, NativeBlock, NativeControl, NativeGen, Reference};
+use crate::compile::GPIO_INPUT_CLASS;
+use crate::schematic::{Ic, PinRef};
+use serde::{Deserialize, Serialize};
+
+/// GPIO input class name.
+pub const IN_CLASS: &str = "Native.GpioIn";
+
+/// GPIO output class name.
+pub const OUT_CLASS: &str = "Native.GpioOut";
+
+/// SigmaStudio cells (and the editor's synthetic GPIO input) [`IN_CLASS`] covers.
+pub const IN_REPLACES: &[&str] = &[GPIO_INPUT_CLASS];
+
+/// SigmaStudio cells [`OUT_CLASS`] covers: none (no catalog cell drives a GPIO output).
+pub const OUT_REPLACES: &[&str] = &[];
+
+/// Highest multipurpose pin (MP11).
+pub const MAX_PIN: u8 = 11;
+
+/// Highest bit a weight can set (bit 27 is the 28-bit word's sign).
+pub const MAX_BIT: u8 = 27;
+
+/// SigmaStudio's logic buffer: `output1` (2^bit) when its input is non-zero.
+const BUFFER_CLASS: &str = "BufferAlg";
+const ADDER_CLASS: &str = "AdderAlg";
+
+/// `pin` as a multipurpose pin number, or why `class` can't use it.
+pub(crate) fn check_pin(class: &str, pin: u8) -> Result<u8, String> {
+    if pin <= MAX_PIN {
+        Ok(pin)
+    } else {
+        Err(format!("{class}: MP{pin} (MP0..=MP{MAX_PIN})"))
+    }
+}
+
+/// The word SigmaStudio's LBuffer writes for bit `bit` (2^bit as a 28.0 integer), clamped to
+/// [`MAX_BIT`].
+fn bit_word(bit: u32) -> f64 {
+    channels::sigma_values(BUFFER_CLASS, &[bit.min(MAX_BIT as u32) as f64], 1)[0]
+}
+
+/// A bit-index control (0..=27).
+fn bit_control(label: &str, default: u8, coeffs: Vec<usize>) -> NativeControl {
+    NativeControl {
+        label: label.into(),
+        unit: None,
+        min: 0.0,
+        max: MAX_BIT as f64,
+        hard_min: 0.0,
+        hard_max: MAX_BIT as f64,
+        default: default as f64,
+        coeffs,
+    }
+}
+
+/// What a [`GpioIn`] outputs.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub enum GpioOutput {
+    /// One output per pin: the `high` word while the pin is high, else 0.
+    #[default]
+    Levels,
+    /// One output: the sum of the high pins' weights (pin k weighs 2^(bit + k)), e.g. a mux index.
+    Code,
+}
+
+/// Settings of an [`IN_CLASS`] block.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct GpioIn {
+    /// The pins read, MP0..=MP11, distinct, 1 to 12 of them; the first is the code's lowest bit.
+    /// Structural.
+    pub pins: Vec<u8>,
+    /// One level per pin or one code. Structural.
+    pub output: GpioOutput,
+    /// The bit a high pin sets (0..=27): 23 is 1.0, 0 is the integer 1 (a 28.0 index, what a mux
+    /// select pin reads). With a code, pin k sets bit `bit + k` (capped at 27). Tunable.
+    pub bit: u8,
+}
+
+impl Default for GpioIn {
+    /// One pin, MP0, reading 1.0 when high.
+    fn default() -> GpioIn {
+        GpioIn { pins: vec![0], output: GpioOutput::Levels, bit: 23 }
+    }
+}
+
+impl GpioIn {
+    /// A code of `pins` pins (MP0, MP1, …) as an integer index, e.g. to drive a mux select pin.
+    pub fn code(pins: u8) -> GpioIn {
+        GpioIn { pins: (0..pins.clamp(1, MAX_PIN + 1)).collect(), output: GpioOutput::Code, bit: 0 }
+    }
+
+    fn check(&self) -> Result<(), String> {
+        if self.pins.is_empty() || self.pins.len() > MAX_PIN as usize + 1 {
+            return Err(format!("{IN_CLASS}: {} pins (1..={})", self.pins.len(), MAX_PIN + 1));
+        }
+        for (k, &p) in self.pins.iter().enumerate() {
+            check_pin(IN_CLASS, p)?;
+            if self.pins[..k].contains(&p) {
+                return Err(format!("{IN_CLASS}: MP{p} listed twice"));
+            }
+        }
+        Ok(())
+    }
+
+    fn is_code(&self) -> bool {
+        self.output == GpioOutput::Code
+    }
+}
+
+impl NativeGen for GpioIn {
+    fn class(&self) -> &'static str {
+        IN_CLASS
+    }
+
+    fn pins(&self) -> (Vec<String>, Vec<String>) {
+        if self.is_code() {
+            return (Vec::new(), vec!["Code".into()]);
+        }
+        (Vec::new(), self.pins.iter().map(|p| format!("MP{p}")).collect())
+    }
+
+    fn body(&self) -> Result<Body, String> {
+        self.check()?;
+        if self.is_code() {
+            let pins: Vec<String> = self.pins.iter().map(|p| p.to_string()).collect();
+            let class = format!("{}_{}", crate::optimise::OPT_GPIO_CODE, pins.join("_"));
+            let (code, layout) = crate::optimise::gpio_code_lines(&class, self.pins.len())
+                .ok_or_else(|| format!("{IN_CLASS}: no fused code for {class}"))?;
+            let mut lines = Vec::with_capacity(code.len());
+            for line in code.iter().filter(|l| l.trim() != "START_CELL") {
+                let mut line = line.clone();
+                // `w{k}_@inst` → `weight_mp{p}` (highest k first, so `w1` never eats `w10`).
+                for (k, p) in self.pins.iter().enumerate().rev() {
+                    line = line.replace(&format!("w{k}_@inst"), &format!("weight_mp{p}"));
+                }
+                lines.push(line);
+            }
+            return Ok(Body { lines, layout });
+        }
+        let mut lines = vec!["#define_spi_coeff high @auto_coeff".to_string()];
+        lines.extend((0..self.pins.len()).map(|k| format!("#define_data O{k}_out auto")));
+        for (k, p) in self.pins.iter().enumerate() {
+            lines.extend([
+                format!("accum0 = 0 + coeff[GPIO_{p}]*data[one], ucr;"),
+                "accum0 = 0 + coeff[high]*data[one], skip, acc0_eq_0;".to_string(),
+                format!("data[O{k}_out] = accum0;"),
+            ]);
+        }
+        let layout = (0..self.pins.len()).map(|k| format!("O{k}")).collect::<Vec<_>>().join(" ");
+        Ok(Body { lines, layout })
+    }
+
+    fn coeff_values(&self) -> Vec<f64> {
+        if self.is_code() {
+            (0..self.pins.len()).map(|k| bit_word(self.bit as u32 + k as u32)).collect()
+        } else {
+            vec![bit_word(self.bit as u32)]
+        }
+    }
+
+    fn structure_key(&self) -> String {
+        format!("{IN_CLASS} pins={:?} output={:?}", self.pins, self.output)
+    }
+
+    fn controls(&self) -> Vec<NativeControl> {
+        let n = self.coeff_values().len();
+        let (label, default) = if self.is_code() { ("Lowest bit", 0) } else { ("Bit", 23) };
+        vec![bit_control(label, default, (0..n).collect())]
+    }
+
+    fn control_value(&self, k: usize) -> Option<f64> {
+        (k == 0).then_some(self.bit as f64)
+    }
+
+    fn set_control(&mut self, k: usize, value: f64) -> bool {
+        if k != 0 {
+            return false;
+        }
+        self.bit = value.round().clamp(0.0, MAX_BIT as f64) as u8;
+        true
+    }
+
+    /// Per pin a `GPIOInput` → `BufferAlg`; levels share one grown `BufferAlg` (one `output1`),
+    /// a code gives each pin its own buffer weight and sums them in an `AdderAlg`.
+    fn reference(&self) -> Reference {
+        let mut ic = Ic::new();
+        let mut r = Reference::default();
+        let n = self.pins.len() as u16;
+        let gpio: Vec<u32> = self.pins.iter().map(|&p| ic.add(GPIO_INPUT_CLASS, vec![p as f64])).collect();
+        let read = |g: u32| PinRef { cell: g, pin: 1 };
+        let words = self.coeff_values();
+        if !self.is_code() {
+            let buf = ic.add_repeated(BUFFER_CLASS, words, n);
+            for (k, &g) in gpio.iter().enumerate() {
+                ic.connect(read(g), channels::cell_pin(buf, BUFFER_CLASS, n, true, k));
+                r.outputs.push(channels::cell_pin(buf, BUFFER_CLASS, n, false, k));
+            }
+        } else {
+            let bufs: Vec<u32> = words.iter().map(|&w| ic.add(BUFFER_CLASS, vec![w])).collect();
+            for (&g, &b) in gpio.iter().zip(&bufs) {
+                ic.connect(read(g), channels::cell_pin(b, BUFFER_CLASS, 0, true, 0));
+            }
+            let out = |b: u32| channels::cell_pin(b, BUFFER_CLASS, 0, false, 0);
+            if n == 1 {
+                r.outputs.push(out(bufs[0]));
+            } else {
+                let add = ic.add_repeated(ADDER_CLASS, Vec::new(), n);
+                for (k, &b) in bufs.iter().enumerate() {
+                    ic.connect(out(b), channels::cell_pin(add, ADDER_CLASS, n, true, k));
+                }
+                r.outputs.push(channels::cell_pin(add, ADDER_CLASS, n, false, 0));
+            }
+        }
+        r.ic = ic;
+        r
+    }
+}
+
+/// Settings of an [`OUT_CLASS`] block.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct GpioOut {
+    /// The pin driven, MP0..=MP11 (set it as a GPIO output in the hardware settings). Structural.
+    pub pin: u8,
+    /// Drive the pin high (1.0) while the input is above `threshold`, low (0) otherwise, instead
+    /// of writing the input word as is. Structural.
+    pub compare: bool,
+    /// The comparison level, linear (1.0 = full scale). Tunable.
+    pub threshold: f64,
+}
+
+impl Default for GpioOut {
+    fn default() -> GpioOut {
+        GpioOut { pin: 0, compare: false, threshold: 0.5 }
+    }
+}
+
+impl NativeGen for GpioOut {
+    fn class(&self) -> &'static str {
+        OUT_CLASS
+    }
+
+    fn pins(&self) -> (Vec<String>, Vec<String>) {
+        (vec!["Input".into()], Vec::new())
+    }
+
+    fn body(&self) -> Result<Body, String> {
+        let p = check_pin(OUT_CLASS, self.pin)?;
+        let mut lines = vec!["#define_data I0_in auto".to_string()];
+        if self.compare {
+            lines.extend(
+                [
+                    "#define_spi_coeff threshold @auto_coeff",
+                    "accum0 = 0 + coeff[2_POW_P0]*data[I0_in];",
+                    "accum0 = accum0 - coeff[threshold]*data[one], ucr;",
+                    "accum0 = 0 + coeff[2_POW_P0]*data[zero];",
+                    "accum0 = 0 + coeff[2_POW_P0]*data[one], skip, acc0_lte_0;",
+                ]
+                .map(String::from),
+            );
+        } else {
+            lines.push("accum0 = 0 + coeff[2_POW_P0]*data[I0_in];".into());
+        }
+        lines.push(format!("regout[GPIO_{p}] = accum0;"));
+        Ok(Body { lines, layout: "I0".into() })
+    }
+
+    fn coeff_values(&self) -> Vec<f64> {
+        if self.compare {
+            channels::sigma_values("DCInpAlg", &[self.threshold], 1)
+        } else {
+            Vec::new()
+        }
+    }
+
+    fn structure_key(&self) -> String {
+        format!("{OUT_CLASS} pin={} compare={}", self.pin, self.compare)
+    }
+
+    fn controls(&self) -> Vec<NativeControl> {
+        if !self.compare {
+            return Vec::new();
+        }
+        vec![NativeControl {
+            label: "Threshold".into(),
+            unit: Some("FS"),
+            min: -1.0,
+            max: 1.0,
+            hard_min: -16.0,
+            hard_max: 15.999_999,
+            default: 0.5,
+            coeffs: vec![0],
+        }]
+    }
+
+    fn control_value(&self, k: usize) -> Option<f64> {
+        (self.compare && k == 0).then_some(self.threshold)
+    }
+
+    fn set_control(&mut self, k: usize, value: f64) -> bool {
+        if !self.compare || k != 0 {
+            return false;
+        }
+        self.threshold = value;
+        true
+    }
+
+    /// No SigmaStudio equivalent: the block itself.
+    fn reference(&self) -> Reference {
+        own_reference(NativeBlock::GpioOut(self.clone()))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn weights_are_bit_words() {
+        assert_eq!(GpioIn::default().coeff_values(), [1.0]);
+        let lsb = 1.0 / (1u32 << 23) as f64;
+        assert_eq!(GpioIn::code(3).coeff_values(), [lsb, 2.0 * lsb, 4.0 * lsb]);
+        assert_eq!(GpioIn { bit: 26, ..GpioIn::code(3) }.coeff_values()[2], bit_word(27));
+    }
+
+    #[test]
+    fn bad_pins_are_errors() {
+        assert!(GpioIn { pins: vec![], ..GpioIn::default() }.body().is_err());
+        assert!(GpioIn { pins: vec![2, 2], ..GpioIn::default() }.body().is_err());
+        assert!(GpioIn { pins: vec![12], ..GpioIn::default() }.body().is_err());
+        assert!(GpioOut { pin: 12, ..GpioOut::default() }.body().is_err());
+        assert!(GpioIn { pins: (0..12).collect(), ..GpioIn::code(1) }.body().is_ok());
+    }
+}

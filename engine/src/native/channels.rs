@@ -49,6 +49,85 @@ pub(crate) fn sigma_values(class: &str, values: &[f64], n: usize) -> Vec<f64> {
     p
 }
 
+/// Pin `k` (0-based input or output ordinal) of reference cell `cell`, a `class` cell at `repeat`
+/// units, as a schematic [`PinRef`](crate::schematic::PinRef) (SigmaStudio's own pin numbering).
+pub(crate) fn cell_pin(
+    cell: u32,
+    class: &str,
+    repeat: u16,
+    input: bool,
+    k: usize,
+) -> crate::schematic::PinRef {
+    crate::schematic::PinRef { cell, pin: crate::support::schematic_pin(class, repeat, input, k) }
+}
+
+/// One channel of SigmaStudio cell `class`'s own template code, renamed for a multi-channel native
+/// body: `_in` / `_out` become `I{ch}_in` / `O{ch}_out`; each coefficient is renamed by `coeffs`
+/// (template base name → native name, declared on channel 0 only, so every channel shares it);
+/// names in `shared` are scratch words kept as they are (declared on channel 0 only, reused by
+/// every channel); every other `X_@inst` data word becomes channel state `X_ch{ch}`. The code is
+/// the template's, word for word, so a channel computes exactly what one reference cell does.
+pub(crate) fn template_channel(
+    class: &str,
+    ch: usize,
+    coeffs: &[(&str, &str)],
+    shared: &[&str],
+) -> Result<Vec<String>, String> {
+    let raw = crate::catalog::get(class).ok_or_else(|| format!("{class}: no template"))?.raw;
+    let in_pin = format!("I{ch}_in");
+    let out_pin = format!("O{ch}_out");
+    let rename = |tok: &str| -> String {
+        let base = tok.strip_suffix("_@inst").unwrap_or(tok);
+        if let Some((_, to)) = coeffs.iter().find(|(from, _)| *from == base) {
+            return to.to_string();
+        }
+        match tok {
+            "_in" => in_pin.clone(),
+            "_out" => out_pin.clone(),
+            _ if shared.contains(&base) => base.to_string(),
+            _ if tok.ends_with("_@inst") => format!("{base}_ch{ch}"),
+            _ => tok.to_string(),
+        }
+    };
+    let mut out = Vec::new();
+    for line in raw.lines() {
+        let t = line.trim();
+        if t.is_empty() || t == "START_CELL" {
+            continue;
+        }
+        let decl = |prefix: &str| t.strip_prefix(prefix).and_then(|r| r.split_whitespace().next());
+        if let Some(name) = decl("#define_spi_coeff") {
+            if ch == 0 {
+                out.push(format!("#define_spi_coeff {} @auto_coeff", rename(name)));
+            }
+            continue;
+        }
+        if let Some(name) = decl("#define_data") {
+            let base = name.strip_suffix("_@inst").unwrap_or(name);
+            if ch == 0 || !shared.contains(&base) {
+                out.push(format!("#define_data {} auto", rename(name)));
+            }
+            continue;
+        }
+        // Rename every identifier-like token (letters, digits, `_`, `@`).
+        let mut line = String::with_capacity(t.len() + 8);
+        let mut word = String::new();
+        for c in t.chars().chain(std::iter::once(' ')) {
+            if c.is_ascii_alphanumeric() || c == '_' || c == '@' {
+                word.push(c);
+            } else {
+                if !word.is_empty() {
+                    line.push_str(&rename(&word));
+                    word.clear();
+                }
+                line.push(c);
+            }
+        }
+        out.push(line.trim_end().to_string());
+    }
+    Ok(out)
+}
+
 /// A [`NativeControl`] shaped like reference cell `class`'s control `k` (range, default), labelled
 /// `label`, writing `coeffs`.
 pub(crate) fn control_like(class: &str, k: usize, label: String, coeffs: Vec<usize>) -> NativeControl {

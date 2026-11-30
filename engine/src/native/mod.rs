@@ -11,42 +11,54 @@
 //! instead of the generator ([`lower`]), so a Compatible program only ever holds SigmaStudio's own
 //! code. See docs/internals/NATIVE.md.
 
+pub mod aux_adc;
 mod channels;
 pub mod clipper;
+pub mod compare;
 pub mod compressor;
 pub mod crossfade;
 pub mod crossover;
 pub mod dc;
 pub mod delay;
+pub mod envelope;
 pub mod eq;
 pub mod first_order;
 pub mod gain;
+pub mod gpio;
+pub mod minmax;
 pub mod mixer;
 pub mod mute;
 pub mod mux;
 pub mod noise;
 pub mod oscillator;
 pub mod polarity;
+pub mod signal_detect;
 pub mod sine;
 mod source;
 pub mod sweep;
 pub mod volume;
 
+pub use aux_adc::{AuxAdc, Taper};
 pub use clipper::Clipper;
+pub use compare::{Compare, CompareMode};
 pub use compressor::{Compressor, Detector};
 pub use crossfade::Crossfade;
 pub use crossover::Crossover;
 pub use dc::Dc;
 pub use delay::Delay;
+pub use envelope::{Envelope, EnvelopeDetector};
 pub use eq::Equalizer;
 pub use first_order::FirstOrder;
 pub use gain::Gain;
+pub use gpio::{GpioIn, GpioOut, GpioOutput};
+pub use minmax::{MinMax, MinMaxOp};
 pub use mixer::Mixer;
 pub use mute::Mute;
 pub use mux::{Demux, Mux};
 pub use noise::Noise;
 pub use oscillator::Oscillator;
 pub use polarity::Polarity;
+pub use signal_detect::{Combine, SignalDetect};
 pub use sine::Sine;
 pub use sweep::Sweep;
 pub use volume::Volume;
@@ -109,6 +121,20 @@ pub enum NativeBlock {
     Noise(Noise),
     /// [`Sweep`]: a stepped linear or logarithmic sine sweep.
     Sweep(Sweep),
+    /// [`SignalDetect`]: one silence detector over N channels, optionally driving a GPIO.
+    SignalDetect(SignalDetect),
+    /// [`Envelope`]: N-channel RMS / average / peak envelope follower, shared constants.
+    Envelope(Envelope),
+    /// [`Compare`]: per-channel threshold, crossing or zero comparator producing a control signal.
+    Compare(Compare),
+    /// [`MinMax`]: max / min / abs-max of N inputs, or abs of N channels.
+    MinMax(MinMax),
+    /// [`AuxAdc`]: an aux-ADC channel (pot), optional log taper and smoothing.
+    AuxAdc(AuxAdc),
+    /// [`GpioIn`]: GPIO pins as levels or one code.
+    GpioIn(GpioIn),
+    /// [`GpioOut`]: drive a GPIO pin from a signal or a threshold.
+    GpioOut(GpioOut),
 }
 
 /// Default settings of a block with the given channel count.
@@ -137,6 +163,15 @@ const REGISTRY: &[(&str, DefaultFn)] = &[
     (oscillator::CLASS, |_| NativeBlock::Oscillator(Oscillator::default())),
     (noise::CLASS, |channels| NativeBlock::Noise(Noise { channels, ..Noise::default() })),
     (sweep::CLASS, |_| NativeBlock::Sweep(Sweep::default())),
+    (signal_detect::CLASS, |channels| {
+        NativeBlock::SignalDetect(SignalDetect { channels, ..SignalDetect::default() })
+    }),
+    (envelope::CLASS, |channels| NativeBlock::Envelope(Envelope { channels, ..Envelope::default() })),
+    (compare::CLASS, |channels| NativeBlock::Compare(Compare { channels, ..Compare::default() })),
+    (minmax::CLASS, |_| NativeBlock::MinMax(MinMax::default())),
+    (aux_adc::CLASS, |_| NativeBlock::AuxAdc(AuxAdc::default())),
+    (gpio::IN_CLASS, |_| NativeBlock::GpioIn(GpioIn::default())),
+    (gpio::OUT_CLASS, |_| NativeBlock::GpioOut(GpioOut::default())),
 ];
 
 /// A toolbox entry that places a registered class with preset settings. Several entries can share
@@ -205,6 +240,57 @@ pub const PRESETS: &[Preset] = &[
     Preset { label: "White noise", class: noise::CLASS, build: REGISTRY[17].1 },
     Preset { label: "Pink noise", class: noise::CLASS, build: |c| NativeBlock::Noise(Noise::pink(c)) },
     Preset { label: "Sweep", class: sweep::CLASS, build: REGISTRY[18].1 },
+    Preset { label: "Signal detect", class: signal_detect::CLASS, build: REGISTRY[19].1 },
+    Preset { label: "Envelope (RMS)", class: envelope::CLASS, build: REGISTRY[20].1 },
+    Preset {
+        label: "Envelope (peak)",
+        class: envelope::CLASS,
+        build: |channels| {
+            NativeBlock::Envelope(Envelope {
+                channels,
+                detector: EnvelopeDetector::Peak,
+                ..Envelope::default()
+            })
+        },
+    },
+    Preset { label: "Compare", class: compare::CLASS, build: REGISTRY[21].1 },
+    Preset {
+        label: "Compare (hysteresis)",
+        class: compare::CLASS,
+        build: |channels| NativeBlock::Compare(Compare { channels, hysteresis: true, ..Compare::default() }),
+    },
+    Preset {
+        label: "Crossing detect",
+        class: compare::CLASS,
+        build: |channels| {
+            NativeBlock::Compare(Compare { channels, mode: CompareMode::Crossing, ..Compare::default() })
+        },
+    },
+    Preset { label: "Max", class: minmax::CLASS, build: REGISTRY[22].1 },
+    Preset {
+        label: "Min",
+        class: minmax::CLASS,
+        build: |_| NativeBlock::MinMax(MinMax { op: MinMaxOp::Min, ..MinMax::default() }),
+    },
+    Preset {
+        label: "Abs max",
+        class: minmax::CLASS,
+        build: |_| NativeBlock::MinMax(MinMax { op: MinMaxOp::AbsMax, ..MinMax::default() }),
+    },
+    Preset {
+        label: "Abs",
+        class: minmax::CLASS,
+        build: |channels| NativeBlock::MinMax(MinMax { op: MinMaxOp::Abs, inputs: channels }),
+    },
+    Preset { label: "Aux ADC", class: aux_adc::CLASS, build: REGISTRY[23].1 },
+    Preset {
+        label: "Volume pot",
+        class: aux_adc::CLASS,
+        build: |_| NativeBlock::AuxAdc(AuxAdc::volume_pot(0)),
+    },
+    Preset { label: "GPIO input", class: gpio::IN_CLASS, build: REGISTRY[24].1 },
+    Preset { label: "GPIO code", class: gpio::IN_CLASS, build: |_| NativeBlock::GpioIn(GpioIn::code(2)) },
+    Preset { label: "GPIO output", class: gpio::OUT_CLASS, build: REGISTRY[25].1 },
 ];
 
 /// An oscillator preset.
@@ -246,6 +332,13 @@ impl NativeBlock {
             NativeBlock::Oscillator(o) => o,
             NativeBlock::Noise(n) => n,
             NativeBlock::Sweep(w) => w,
+            NativeBlock::SignalDetect(g) => g,
+            NativeBlock::Envelope(g) => g,
+            NativeBlock::Compare(g) => g,
+            NativeBlock::MinMax(g) => g,
+            NativeBlock::AuxAdc(g) => g,
+            NativeBlock::GpioIn(g) => g,
+            NativeBlock::GpioOut(g) => g,
         }
     }
 
@@ -271,6 +364,13 @@ impl NativeBlock {
             NativeBlock::Oscillator(o) => o,
             NativeBlock::Noise(n) => n,
             NativeBlock::Sweep(w) => w,
+            NativeBlock::SignalDetect(g) => g,
+            NativeBlock::Envelope(g) => g,
+            NativeBlock::Compare(g) => g,
+            NativeBlock::MinMax(g) => g,
+            NativeBlock::AuxAdc(g) => g,
+            NativeBlock::GpioIn(g) => g,
+            NativeBlock::GpioOut(g) => g,
         }
     }
 
@@ -461,6 +561,21 @@ pub fn lower(ic: &Ic) -> Result<Cow<'_, Ic>, String> {
         }
     }
     Ok(Cow::Owned(out))
+}
+
+/// The reference of a block (or a setting of one) SigmaStudio has no equivalent for: the block
+/// itself, so Compatible mode compiles its generator ([`lower`] keeps a native cell found in a
+/// reference as it is). Such blocks are validated functionally (class C).
+pub(crate) fn own_reference(block: NativeBlock) -> Reference {
+    let (ins, outs) = block.generator().pins();
+    let (ins, outs) = (ins.len() as u16, outs.len() as u16);
+    let mut ic = Ic::new();
+    let cell = ic.add_native(block);
+    Reference {
+        ic,
+        inputs: (0..ins).map(|k| vec![PinRef { cell, pin: k + 1 }]).collect(),
+        outputs: (0..outs).map(|k| PinRef { cell, pin: ins + k + 1 }).collect(),
+    }
 }
 
 /// A native cell's class must be its settings' class (a mismatch is a corrupt project).

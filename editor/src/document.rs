@@ -589,7 +589,7 @@ impl App {
         ui.menu_button("Examples", |ui| {
             for (k, ex) in crate::demos::EXAMPLES.iter().enumerate() {
                 let hover = match ex.file {
-                    Some(f) => format!("{}\n\nAlso in the source tree as examples/{f}.", ex.about),
+                    Some(f) => format!("{}\n\nAlso in the source tree as examples/{}.", ex.about, f.name),
                     None => ex.about.to_string(),
                 };
                 if ui.button(ex.title).on_hover_text(hover).clicked() {

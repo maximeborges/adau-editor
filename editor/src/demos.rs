@@ -1,19 +1,36 @@
-//! The built-in examples (File ▸ Examples), built here from code so they ship inside the binary
-//! and stay in step with the editor. Each is also committed under `examples/`:
-//! `ADAU_WRITE_EXAMPLES=1 cargo test -p adau-editor demos` rewrites those files; otherwise the tests
-//! check that the committed files still load and compile to what the builders make.
+//! The built-in examples (File ▸ Examples). Each is a project committed under `examples/` and
+//! embedded in the binary: the file is the source of truth for the layout (positions, wire routes,
+//! which are hand-edited), while a builder here describes the same design in code. The tests check
+//! that every file still loads and compiles to exactly what its builder makes, so a file can't
+//! drift from the design it documents. `ADAU_WRITE_EXAMPLES=1 cargo test -p adau-editor demos`
+//! writes a file only when it is missing (a new example); it never overwrites an edited one.
 
 use super::*;
 use crate::designs::CrossoverDesign;
 use crate::switch::SwitchDesign;
 
-/// One built-in example: its menu title, hover text, file under `examples/` (`None` = not shipped
-/// as a file) and builder (fills an empty document and compiles it).
+/// One built-in example: its menu title, hover text, file under `examples/` with its embedded
+/// bytes (what File ▸ Examples opens; `None` = built from code only), and builder (the same design
+/// in code, checked against the file).
 pub(crate) struct Example {
     pub(crate) title: &'static str,
     pub(crate) about: &'static str,
-    pub(crate) file: Option<&'static str>,
+    pub(crate) file: Option<ExampleFile>,
     pub(crate) build: fn(&mut App),
+}
+
+/// A committed example project: its name under `examples/` and its bytes.
+#[derive(Clone, Copy)]
+pub(crate) struct ExampleFile {
+    pub(crate) name: &'static str,
+    pub(crate) data: &'static [u8],
+}
+
+/// `examples/<name>`, embedded.
+macro_rules! example_file {
+    ($name:literal) => {
+        Some(ExampleFile { name: $name, data: include_bytes!(concat!("../../examples/", $name)) })
+    };
 }
 
 /// File ▸ Examples, in menu order.
@@ -22,46 +39,46 @@ pub(crate) const EXAMPLES: &[Example] = &[
         title: "2-way active crossover (stereo)",
         about: "ADC L/R → LR24 crossover at 2.5 kHz per channel → per band gain, delay (tweeter \
                 alignment) and limiter → woofers on DAC0/1, tweeters on DAC2/3.",
-        file: Some("active_crossover_2way.adauproj"),
+        file: example_file!("active_crossover_2way.adauproj"),
         build: active_crossover_2way,
     },
     Example {
         title: "2.1 system with sub level pot",
         about: "Stereo mains high-passed at 80 Hz (LR24) → DAC0/1; L+R low-passed at 80 Hz → sub \
                 level from a pot on aux ADC 0 (MP9) → DAC2.",
-        file: Some("system_2_1_sub_pot.adauproj"),
+        file: example_file!("system_2_1_sub_pot.adauproj"),
         build: system_2_1_sub_pot,
     },
     Example {
         title: "Tone control + pot volume",
         about: "Stereo bass and treble shelves → 3-band parametric EQ → master volume from a pot on \
                 aux ADC 0 (MP9) → limiter → DAC0/1.",
-        file: Some("tone_control_volume_pot.adauproj"),
+        file: example_file!("tone_control_volume_pot.adauproj"),
         build: tone_control_volume_pot,
     },
     Example {
         title: "Test signal generator",
         about: "1 kHz sine, 20 Hz–20 kHz log sweep or pink noise (a clickless Mux: pick the signal \
                 in its Properties) → level → all four DACs. For board bring-up and speaker checks.",
-        file: Some("test_signal_generator.adauproj"),
+        file: example_file!("test_signal_generator.adauproj"),
         build: test_signal_generator,
     },
     Example {
         title: "GPIO: full range / 2-way switch",
         about: "A Switch / Case on GPIO MP2: stereo full range, or stereo tops + a mono sub at 100 Hz.",
-        file: Some("gpio_2way_switch.adauproj"),
+        file: example_file!("gpio_2way_switch.adauproj"),
         build: gpio_two_way_switch,
     },
     Example {
         title: "GPIO: stereo source select",
         about: "One clickless stereo Mux picking ADC / SDIN0 / SDIN1 from GPIO pins MP2 + MP3.",
-        file: Some("gpio_source_select.adauproj"),
+        file: example_file!("gpio_source_select.adauproj"),
         build: gpio_source_select,
     },
     Example {
         title: "Minimal: one filter",
         about: "Input → 2nd-order filter → DAC1: the smallest complete design.",
-        file: None,
+        file: example_file!("minimal_filter.adauproj"),
         build: App::demo_biq,
     },
 ];
@@ -73,8 +90,16 @@ impl App {
     pub(crate) fn open_example(&mut self, k: usize) {
         let Some(ex) = EXAMPLES.get(k) else { return };
         self.reset_document();
+        match ex.file.and_then(|f| project::ProjectFile::from_bytes(f.data).ok()) {
+            Some(doc) => {
+                self.apply_doc(doc);
+            }
+            None => (ex.build)(self),
+        }
+        // The pin setup starts from the user's default, as File ▸ New does, not from whatever the
+        // example file was saved with.
         self.hw = crate::hardware_panel::load_default_hardware();
-        (ex.build)(self);
+        self.compile();
         self.sel_nodes.clear();
         self.project_path = None;
         // Not saved yet: the title shows the unsaved marker until it is saved somewhere.
@@ -262,25 +287,25 @@ pub(crate) fn gpio_two_way_switch(app: &mut App) {
         wire(app, (port(app, s, true, ch, 0), 0), (port(app, s, false, ch, 0), 0));
     }
 
-    // Case 2: a 2-way LR24 crossover per channel, the lows summed at -6 dB each into the sub.
+    // Case 2: one stereo 2-way LR24 crossover (outputs by channel: L low, L high, R low, R high),
+    // the lows summed at -6 dB each into the sub.
     app.show_case(1);
-    let mut lows = Vec::new();
+    let xo = add(app, Kind::Cell("CrossoverFilter2WayAlgDP".into()), 300.0, 0.0);
+    app.nodes[xo].xover = Some(CrossoverDesign {
+        xo: sigma100::filter::CrossoverDesign::two_way_lr4(XO_HZ, sigma100::filter::FS_DEFAULT).into(),
+        link_low: true,
+        link_high: false,
+    });
+    app.set_crossover_channels(xo, 2);
     for ch in 0..2u16 {
-        let xo = add(app, Kind::Cell("CrossoverFilter2WayAlgDP".into()), 300.0, 200.0 * ch as f32);
-        app.nodes[xo].xover = Some(CrossoverDesign {
-            xo: sigma100::filter::CrossoverDesign::two_way_lr4(XO_HZ, sigma100::filter::FS_DEFAULT).into(),
-            link_low: true,
-            link_high: false,
-        });
-        wire(app, (port(app, s, true, ch, 1), 0), (xo, 0));
-        wire(app, (xo, 1), (port(app, s, false, ch, 1), 0)); // high-pass → L / R
-        lows.push(xo);
+        wire(app, (port(app, s, true, ch, 1), 0), (xo, ch as usize));
+        wire(app, (xo, 2 * ch as usize + 1), (port(app, s, false, ch, 1), 0)); // high-pass → L / R
     }
     let mix = add(app, Kind::Cell("TwoChanXMixer1940Alg".into()), 600.0, 420.0);
     app.nodes[mix].controls = vec![-6.0, -6.0];
     app.nodes[mix].apply_controls();
-    wire(app, (lows[0], 0), (mix, 0));
-    wire(app, (lows[1], 0), (mix, 1));
+    wire(app, (xo, 0), (mix, 0));
+    wire(app, (xo, 2), (mix, 1));
     wire(app, (mix, 0), (port(app, s, false, 2, 1), 0));
     app.leave_group(1);
     app.refresh_groups();
@@ -385,37 +410,39 @@ pub(crate) fn active_crossover_2way(app: &mut App) {
 /// aux ADC 0 (pin MP9, configured as an aux-ADC input with the control ADC on).
 ///
 /// ```text
-/// ADC0 (L) ─► Crossover L (LR24, 80 Hz) ─ high ─► DAC0 "Main L"
-///                                       ─ low ──┐
-/// ADC1 (R) ─► Crossover R (LR24, 80 Hz) ─ high ─┼► DAC1 "Main R"
-///                                       ─ low ──┴► L+R mix (−6 dB each) ─► Sub level ─► DAC2 "Sub"
-/// Aux ADC 0 (pot) ───────────────────────────────────────────────────────────┘ (0 = off, 1 = 0 dB)
+/// ADC0 (L) ─► Stereo crossover ─ L high ─► DAC0 "Main L"
+/// ADC1 (R) ─► (LR24, 80 Hz)     ─ R high ─► DAC1 "Main R"
+///                               ─ L low ──┬► L+R mix (−6 dB each) ─► Sub level ─► DAC2 "Sub"
+///                               ─ R low ──┘                              ▲
+/// Aux ADC 0 (pot) ───────────────────────────────────────────────────────┘ (0 = off, 1 = 0 dB)
 /// ```
 ///
-/// Each channel's 80 Hz low-pass comes from its crossover, so summing the two low bands is the
+/// One crossover splits both channels with one design (one set of coefficients). Each channel's
+/// 80 Hz low-pass comes from it, so summing the two low bands is the
 /// L+R sum low-passed at 80 Hz, without a third filter. The pot sets the sub gain linearly through
 /// SigmaStudio's external-volume cell (as its `Volume_AuxADC` sample), clickless.
 pub(crate) fn system_2_1_sub_pot(app: &mut App) {
     const XO_HZ: f64 = 80.0;
     let inp = add(app, Kind::In { mode: InMode::I2s }, 0.0, 120.0);
-    let xo_l = lr24_crossover(app, "CrossoverFilter2WayAlgDP", XO_HZ, 220.0, 20.0);
-    let xo_r = lr24_crossover(app, "CrossoverFilter2WayAlgDP", XO_HZ, 220.0, 220.0);
-    wire(app, (inp, 0), (xo_l, 0));
-    wire(app, (inp, 1), (xo_r, 0));
+    // One stereo crossover: outputs by channel (L low, L high, R low, R high).
+    let xo = lr24_crossover(app, "CrossoverFilter2WayAlgDP", XO_HZ, 220.0, 20.0);
+    app.set_crossover_channels(xo, 2);
+    wire(app, (inp, 0), (xo, 0));
+    wire(app, (inp, 1), (xo, 1));
     let mix = add(app, Kind::Cell("TwoChanXMixer1940Alg".into()), 520.0, 380.0);
     app.nodes[mix].label = "L+R to mono".into();
     app.nodes[mix].controls = vec![-6.0, -6.0];
     app.nodes[mix].apply_controls();
-    wire(app, (xo_l, 0), (mix, 0));
-    wire(app, (xo_r, 0), (mix, 1));
+    wire(app, (xo, 0), (mix, 0));
+    wire(app, (xo, 2), (mix, 1));
     let level = pot(app, 0, "Sub level pot", 520.0, 520.0);
     let sub = add(app, Kind::Cell("ExtSWGainDB".into()), 800.0, 420.0);
     app.nodes[sub].label = "Sub level".into();
     wire(app, (level, 0), (sub, 0));
     wire(app, (mix, 0), (sub, 1));
-    for (k, (xo, name)) in [(xo_l, "Main L"), (xo_r, "Main R")].into_iter().enumerate() {
+    for (k, name) in ["Main L", "Main R"].into_iter().enumerate() {
         let out = output(app, 8 + k as u16, name, 1080.0, 40.0 + 200.0 * k as f32);
-        wire(app, (xo, 1), (out, 0));
+        wire(app, (xo, 2 * k + 1), (out, 0));
     }
     let out = output(app, 10, "Sub", 1080.0, 430.0);
     wire(app, (sub, 0), (out, 0));
@@ -535,12 +562,12 @@ mod tests {
         ic.nets.iter().find(|n| n.to.contains(&PinRef { cell, pin })).map(|n| n.from)
     }
 
-    /// (Re)writes `name` under `ADAU_WRITE_EXAMPLES`, and checks the committed file compiles to the
-    /// same program and parameters as the builder's document.
+    /// Writes `name` under `ADAU_WRITE_EXAMPLES` when it doesn't exist yet, and checks the committed
+    /// file compiles to the same program and parameters as the builder's document.
     fn check_example(name: &str, app: &App) {
         let built = program(app);
         let path = examples_dir().join(name);
-        if std::env::var_os("ADAU_WRITE_EXAMPLES").is_some() {
+        if std::env::var_os("ADAU_WRITE_EXAMPLES").is_some() && !path.exists() {
             std::fs::create_dir_all(examples_dir()).unwrap();
             std::fs::write(&path, app.to_doc().to_bytes()).unwrap();
         }
@@ -561,7 +588,7 @@ mod tests {
         let class = |c: &str| ic.cells.iter().filter(|x| x.cell_type == c).count();
         assert_eq!(class("DCinputmuxAlgSlew"), 3, "one slewed mux per output");
         assert_eq!(class("DCinputmuxAlg"), 1, "the GPIO lookup");
-        assert_eq!(class("CrossoverFilter2WayAlgDP"), 2);
+        assert_eq!(class("CrossoverFilter2WayAlgDP"), 1, "one stereo crossover");
         assert_eq!(class(sigma100::compile::GPIO_INPUT_CLASS), 1);
         assert_eq!(class("ICSigma100Out"), 3);
         // The GPIO read is MP2 (coeff[GPIO_2]); every mux's select is the lookup's output.
@@ -637,7 +664,7 @@ mod tests {
     fn examples_optimise_without_changing_the_sound() {
         use sigma100::optimise::{compile, CompilerMode};
         use sigma100::sim::Sim;
-        for name in EXAMPLES.iter().filter_map(|e| e.file) {
+        for name in EXAMPLES.iter().filter_map(|e| e.file.map(|f| f.name)) {
             let (mut app, cfg) = test_app(&format!("opt-{name}"));
             let doc = project::ProjectFile::load(&examples_dir().join(name)).unwrap();
             app.apply_doc(doc);
@@ -721,13 +748,13 @@ mod tests {
     fn examples_compile_cleanly() {
         use sigma100::optimise::{compile, CompilerMode};
         for ex in EXAMPLES {
-            let (mut app, cfg) = test_app(&format!("clean-{}", ex.file.unwrap_or("minimal")));
+            let (mut app, cfg) = test_app(&format!("clean-{}", ex.file.map_or("minimal", |f| f.name)));
             (ex.build)(&mut app);
             app.refresh_hw_notes();
             let notes: Vec<&str> = app.hw_notes.iter().map(|n| n.text.as_str()).collect();
             assert!(notes.is_empty(), "{}: {notes:?}", ex.title);
             // (The 2-way switch's full-range case leaves its Sub output undriven on purpose.)
-            if ex.file != Some("gpio_2way_switch.adauproj") {
+            if ex.file.map(|f| f.name) != Some("gpio_2way_switch.adauproj") {
                 assert!(!app.needs_zero_source(), "{}: an input is open", ex.title);
             }
             for mode in [CompilerMode::Compatible, CompilerMode::Optimised] {
@@ -735,7 +762,7 @@ mod tests {
                 eprintln!("{} ({mode:?}): {} instructions, data {}", ex.title, instructions(&p), p.data_used);
                 assert!(instructions(&p) <= 1016 && p.data_used <= 2048, "{}", ex.title);
             }
-            if let Some(file) = ex.file {
+            if let Some(file) = ex.file.map(|f| f.name) {
                 check_example(file, &app);
             }
             let _ = std::fs::remove_dir_all(cfg);

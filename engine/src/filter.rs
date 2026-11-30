@@ -1021,7 +1021,7 @@ fn crossover_body(x: &Crossover, dp: bool) -> Vec<String> {
     }
     crossover_invert_coeffs(x, &mut lines);
     let outs = vec!["_out".to_string(); bands.len()];
-    crossover_channel(x, &bands, dp, "_in", &outs, "", true, &mut lines);
+    crossover_channel(x, &bands, dp, &BandInput::Tap("_in".to_string()), &outs, "", true, &mut lines);
     lines
 }
 
@@ -1039,24 +1039,63 @@ pub const CROSSOVER_MAX_CHANNELS: u16 = 8;
 /// data slot stays unique within the cell. Coefficient names (and so the `spi_map`) are the mono
 /// cell's, in the same order, so the design's [`Crossover::coeff_layout`] still fills them.
 pub fn crossover_ir_body_channels(x: &Crossover, dp: bool, channels: u16) -> (Vec<String>, String) {
+    crossover_channels_body(x, dp, channels, false)
+}
+
+/// [`crossover_ir_body_channels`] without the per-band input taps: every band's first section reads
+/// its channel's input directly as its `x[n]` history, through a shift register declared on the
+/// input pin (`#set_shiftreg_len 2`: `biquad_x_zm2_c{ch}`, `biquad_x_zm1_c{ch}`, `I{ch}_in`; length 1
+/// without `zm2` when no band starts with a 2nd-order section), the `EQ1940` cells' idiom. So there
+/// are no `LowInvert` / `HighInvert` coefficients and no `biquad_in_*` slots: the caller folds each
+/// band's polarity into its first section's B coefficients ([`Crossover::coeff_layout_folded`]).
+/// Per band and channel this drops SigmaStudio's tap, its `nop` and the store (3 instructions) and
+/// the band's 2–3 input words; the band arithmetic is unchanged.
+pub fn crossover_ir_body_folded(x: &Crossover, dp: bool, channels: u16) -> (Vec<String>, String) {
+    crossover_channels_body(x, dp, channels, true)
+}
+
+fn crossover_channels_body(x: &Crossover, dp: bool, channels: u16, direct: bool) -> (Vec<String>, String) {
     let bands = x.bands();
     let nb = bands.len();
     let ch_n = channels as usize;
+    // The input history the first sections read: zm2 only if some band starts 2nd order.
+    let zm2 = bands.iter().any(|b| b.first().is_some_and(|s| !is_first_order_section(s)));
     let mut lines = vec!["START_CELL".to_string()];
     let mut layout: Vec<String> = Vec::new();
     for ch in 0..ch_n {
-        lines.push(format!("#define_data I{ch}_in auto"));
+        if direct {
+            lines.push(format!("#set_shiftreg_len {}", if zm2 { 2 } else { 1 }));
+            if zm2 {
+                lines.push(format!("#define_data biquad_x_zm2_c{ch}_@inst auto"));
+            }
+            lines.push(format!("#define_data biquad_x_zm1_c{ch}_@inst auto"));
+            lines.push(format!("#define_data I{ch}_in auto"));
+            lines.push("#end_set_shiftreg".to_string());
+        } else {
+            lines.push(format!("#define_data I{ch}_in auto"));
+        }
         layout.push(format!("I{ch}"));
     }
     for o in 0..ch_n * nb {
         lines.push(format!("#define_data O{o}_out auto"));
         layout.push(format!("O{o}"));
     }
-    crossover_invert_coeffs(x, &mut lines);
+    if !direct {
+        crossover_invert_coeffs(x, &mut lines);
+    }
     for ch in 0..ch_n {
         let outs: Vec<String> = (0..nb).map(|b| format!("O{}_out", ch * nb + b)).collect();
         let tag = if ch == 0 { String::new() } else { format!("_c{ch}") };
-        crossover_channel(x, &bands, dp, &format!("I{ch}_in"), &outs, &tag, ch == 0, &mut lines);
+        let input = if direct {
+            BandInput::Direct([
+                format!("I{ch}_in"),
+                format!("biquad_x_zm1_c{ch}_@inst"),
+                format!("biquad_x_zm2_c{ch}_@inst"),
+            ])
+        } else {
+            BandInput::Tap(format!("I{ch}_in"))
+        };
+        crossover_channel(x, &bands, dp, &input, &outs, &tag, ch == 0, &mut lines);
     }
     (lines, layout.join(" "))
 }
@@ -1069,6 +1108,15 @@ fn crossover_invert_coeffs(x: &Crossover, lines: &mut Vec<String>) {
     }
 }
 
+/// Where a crossover channel's bands take their input from.
+enum BandInput {
+    /// SigmaStudio's code: every band copies the input (`_in` or a named pin) through its polarity
+    /// tap into its own input history (`biquad_in_zm*`).
+    Tap(String),
+    /// The first sections read this `[x0, x1, x2]` input history directly (no tap).
+    Direct([String; 3]),
+}
+
 /// One channel of a crossover body (see [`crossover_body`]): reads `input`, writes band `b` to
 /// `outs[b]`, names its state with `tag` after the section number, and declares the section
 /// coefficients only when `coeffs` (the first channel; the others read the same ones).
@@ -1077,7 +1125,7 @@ fn crossover_channel(
     x: &Crossover,
     bands: &[Vec<Biquad>],
     dp: bool,
-    input: &str,
+    input: &BandInput,
     outs: &[String],
     tag: &str,
     coeffs: bool,
@@ -1098,7 +1146,7 @@ fn crossover_channel(
                     }
                 }
             }
-            if i == 0 {
+            if i == 0 && matches!(input, BandInput::Tap(_)) {
                 if !fo {
                     lines.push(format!("#define_data biquad_in_zm2_{num}{tag}_@inst auto"));
                 }
@@ -1120,14 +1168,16 @@ fn crossover_channel(
             num += 1;
         }
 
-        let tap = match (x.ways, band_i) {
-            (_, 0) => "LowInvert_@inst",
-            (Ways::Three, 2) => "HighInvert_@inst",
-            _ => "2_POW_P0",
-        };
-        lines.push(format!("accum0 = 0 + coeff[{tap}] * data[{input}];"));
-        lines.push("nop".to_string());
-        lines.push(format!("data[biquad_in_zm0_{first}{tag}_@inst] = accum0"));
+        if let BandInput::Tap(input) = input {
+            let tap = match (x.ways, band_i) {
+                (_, 0) => "LowInvert_@inst",
+                (Ways::Three, 2) => "HighInvert_@inst",
+                _ => "2_POW_P0",
+            };
+            lines.push(format!("accum0 = 0 + coeff[{tap}] * data[{input}];"));
+            lines.push("nop".to_string());
+            lines.push(format!("data[biquad_in_zm0_{first}{tag}_@inst] = accum0"));
+        }
 
         for (j, bq) in band.iter().enumerate() {
             let fo = is_first_order_section(bq);
@@ -1150,19 +1200,15 @@ fn crossover_channel(
                     "accum0 = accum0 + coeff[A2_{n}_@inst] * data[biquad_zm2_{n}{tag}_@inst];"
                 ));
             }
-            let (x0, x1, x2) = if j == 0 {
-                (format!("biquad_in_zm0_{n}"), format!("biquad_in_zm1_{n}"), format!("biquad_in_zm2_{n}"))
-            } else {
-                (
-                    format!("biquad_zm0_{}", n - 1),
-                    format!("biquad_zm1_{}", n - 1),
-                    format!("biquad_zm2_{}", n - 1),
-                )
+            let [x0, x1, x2] = match (j, input) {
+                (0, BandInput::Direct(h)) => h.clone(),
+                (0, BandInput::Tap(_)) => [0, 1, 2].map(|z| format!("biquad_in_zm{z}_{n}{tag}_@inst")),
+                _ => [0, 1, 2].map(|z| format!("biquad_zm{z}_{}{tag}_@inst", n - 1)),
             };
-            lines.push(format!("accum0 = accum0 + coeff[B0_{n}_@inst]*data[{x0}{tag}_@inst];"));
-            lines.push(format!("accum0 = accum0 + coeff[B1_{n}_@inst]*data[{x1}{tag}_@inst];"));
+            lines.push(format!("accum0 = accum0 + coeff[B0_{n}_@inst]*data[{x0}];"));
+            lines.push(format!("accum0 = accum0 + coeff[B1_{n}_@inst]*data[{x1}];"));
             if !fo {
-                lines.push(format!("accum0 = accum0 + coeff[B2_{n}_@inst]*data[{x2}{tag}_@inst];"));
+                lines.push(format!("accum0 = accum0 + coeff[B2_{n}_@inst]*data[{x2}];"));
             }
             lines.push("nop".to_string());
             lines.push(format!("data[biquad_zm0_{n}{tag}_@inst] = accum0;"));
@@ -1356,6 +1402,37 @@ impl Crossover {
                 if !is_first_order_section(&bq) {
                     out.push((suffix(&format!("B2_{sec}")), a[3]));
                     out.push((suffix(&format!("A2_{sec}")), a[4]));
+                }
+                sec += 1;
+            }
+        }
+        out
+    }
+}
+
+impl Crossover {
+    /// The coefficients of [`crossover_ir_body_folded`], in its declaration order:
+    /// [`Crossover::coeff_layout`] without `LowInvert` / `HighInvert`, with band `b`'s polarity
+    /// `signs[b]` (±1; missing = +1) multiplied into its first section's `B0`, `B1` (and `B2`).
+    ///
+    /// Exact: the 5.23 encoder rounds half away from zero, so a negated value encodes to exactly the
+    /// negated word, and the core's products are exact, so `(−B)·x` adds exactly what SigmaStudio's
+    /// `B·(−x)` does. The one input SigmaStudio's tap cannot negate is the most negative word
+    /// (−16.0, which its store saturates to +16 − 2⁻²³); the folded form uses the exact value there.
+    pub fn coeff_layout_folded(&self, signs: &[f64]) -> Vec<(String, f64)> {
+        let mut out = Vec::new();
+        let mut sec = 0usize;
+        for (b, band) in self.bands().into_iter().enumerate() {
+            let sign = signs.get(b).copied().unwrap_or(1.0);
+            for (j, bq) in band.into_iter().enumerate() {
+                let a = bq.to_adau(); // [B0, B1, A1, B2, A2]
+                let g = if j == 0 { sign } else { 1.0 };
+                out.push((format!("B0_{sec}"), g * a[0]));
+                out.push((format!("B1_{sec}"), g * a[1]));
+                out.push((format!("A1_{sec}"), a[2]));
+                if !is_first_order_section(&bq) {
+                    out.push((format!("B2_{sec}"), g * a[3]));
+                    out.push((format!("A2_{sec}"), a[4]));
                 }
                 sec += 1;
             }

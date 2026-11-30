@@ -1615,6 +1615,22 @@ fn subst_pins(line: &str, addrs: &HashMap<Sym, u16>) -> Result<String, String> {
 /// Two passes: (1) allocate data/coeff addresses walking cells in netlist order, binding each
 /// net to its shared data address; (2) emit IC-boundary + cell-body IR and assemble.
 pub fn compile_ic(ic: &Ic) -> Result<CompiledProgram, String> {
+    compile_ic_with(ic, false).map(|(p, _)| p)
+}
+
+/// [`compile_ic`] with every NOP the pipeline rules don't need removed (`hazard::redundant_nops`
+/// over the whole emitted program, before assembly, so the instruction limit applies to what is
+/// left). Returns the program and how many NOPs went. Addresses, `spi_map` and parameters are
+/// those of [`compile_ic`]; only the program and `cell_cost[..].instructions` shrink.
+///
+/// Not SigmaStudio's output (it never removes a NOP), and the rules are not yet confirmed on a
+/// board: used only by the Optimised mode when asked (`optimise::Options::elide_nops`). The IC
+/// input's `nop; data[a] = ser_port` pairs keep their NOP (see docs/internals/OPTIMISER.md).
+pub fn compile_ic_elide_nops(ic: &Ic) -> Result<(CompiledProgram, usize), String> {
+    compile_ic_with(ic, true)
+}
+
+fn compile_ic_with(ic: &Ic, elide_nops: bool) -> Result<(CompiledProgram, usize), String> {
     // Counted wide: a hostile delay length or channel count must end in the overflow error below,
     // not wrap into a program with aliased RAM.
     let mut data_next: u32 = 0;
@@ -2011,6 +2027,8 @@ pub fn compile_ic(ic: &Ic) -> Result<CompiledProgram, String> {
     for (k, v) in &aliased {
         merged.data.insert(k.clone(), *v);
     }
+    let nops_removed =
+        if elide_nops { elide_redundant_nops(ic, &mut lines, &mut cell_cost, &merged)? } else { 0 };
     let refs: Vec<&str> = lines.iter().map(|s| s.as_str()).collect();
     let program = asm::assemble(&refs, &merged)?;
     // Sigma100Compiler saturates every data address it assigns at the 2048-word data RAM. The
@@ -2030,20 +2048,65 @@ pub fn compile_ic(ic: &Ic) -> Result<CompiledProgram, String> {
     // Sigma100Compiler's `PipeLineViolations` rejects a program that breaks a pipeline rule, over
     // the instructions it assembled (not the padding); so do we. Every SigmaStudio-compiled program
     // is clean, and so is everything this compiler and the optimiser generate around SigmaStudio's
-    // cell code (see the `hazard` tests), so this fires exactly where SigmaStudio fails too.
+    // cell code (see the `hazard` tests), so this fires exactly where SigmaStudio fails too. With
+    // NOPs elided it is also the re-check of the elision (clean by construction).
     let hazards = crate::hazard::check(&program[..lines.len()]);
     if !hazards.is_empty() {
         return Err(hazard_error(ic, &cell_cost, &hazards));
     }
-    Ok(CompiledProgram {
-        program,
-        spi_map,
-        params,
-        data_used: data_next,
-        coeff_used: coeff_next,
-        readback,
-        cell_cost,
-    })
+    Ok((
+        CompiledProgram {
+            program,
+            spi_map,
+            params,
+            data_used: data_next,
+            coeff_used: coeff_next,
+            readback,
+            cell_cost,
+        },
+        nops_removed,
+    ))
+}
+
+/// Delete the NOPs of the emitted program that no pipeline rule needs (`hazard::redundant_nops`),
+/// keeping each cell's instruction count in step. Returns how many went.
+///
+/// The IC input's `nop` before each `data[a] = ser_port` is kept: no rule needs it in our corpus,
+/// but it is part of SigmaStudio's fixed input framing (`ICSigma100In`), not of any cell's code,
+/// and what it is for (serial-port timing?) isn't known; at one word per input channel it is cheap
+/// to leave alone until a board says otherwise.
+fn elide_redundant_nops(
+    ic: &Ic,
+    lines: &mut Vec<String>,
+    cell_cost: &mut [CellCost],
+    sym: &SymTab,
+) -> Result<usize, String> {
+    let words: Vec<u64> = lines
+        .iter()
+        .enumerate()
+        .map(|(i, l)| asm::encode_line(l, sym).map_err(|e| format!("line {i} (`{l}`): {e}")))
+        .collect::<Result<_, _>>()?;
+    // Which cell emitted each line (cells are emitted in `ic.cells` order).
+    let owner: Vec<usize> = cell_cost
+        .iter()
+        .enumerate()
+        .flat_map(|(k, c)| std::iter::repeat_n(k, c.instructions as usize))
+        .collect();
+    debug_assert_eq!(owner.len(), lines.len());
+    let input =
+        |i: usize| owner.get(i).is_some_and(|&k| matches!(ic.cells[k].boundary, Some(Boundary::In { .. })));
+    let gone = crate::hazard::redundant_nops(&words, input);
+    for &i in &gone {
+        cell_cost[owner[i]].instructions -= 1;
+    }
+    let mut next = gone.iter().copied().peekable();
+    let mut i = 0;
+    lines.retain(|_| {
+        let drop = next.next_if_eq(&i).is_some();
+        i += 1;
+        !drop
+    });
+    Ok(gone.len())
 }
 
 /// The compile error for a program with pipeline hazards, naming the cell each flagged word

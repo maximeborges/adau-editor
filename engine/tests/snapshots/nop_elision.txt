@@ -1,0 +1,6 @@
+# NOP elision over the oracle corpus (engine/tests/nop_elision.rs): instructions and NOPs
+# in the programs before elision, NOPs left after (the IC input's NOPs are always kept).
+schematics, SigmaStudio's code (compile_ic_elide_nops): 296 programs | 14166 instructions | NOPs 1725 → 1446 (279 removed; 688 are IC input NOPs)
+schematics, Optimised mode: 296 programs | 14024 instructions | NOPs 1727 → 1446 (281 removed; 688 are IC input NOPs)
+SigmaStudio program files (chains, imports, EEPROM), word level: 17 programs | 1292 instructions | NOPs 183 → 160 (23 removed; 99 are IC input NOPs)
+the same, IC input NOPs elided too (not done; comparison only): 17 programs | 1292 instructions | NOPs 183 → 61 (122 removed; 99 are IC input NOPs)

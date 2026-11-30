@@ -17,6 +17,10 @@
 //! 4. **Write-first delays** — `MultCtrlDelGrowAlg` becomes `delay::WRITE_FIRST_DELAY`: each
 //!    channel stores its input before reading the line, so a Delay of 0 is a wire (SigmaStudio's
 //!    order makes 0 read a stale word); 1..=max sound the same. One `nop` more per cell.
+//!
+//! Then, on the compiled program and only when [`Options::elide_nops`] is set: **NOP elision**,
+//! every NOP SigmaStudio's pipeline rules (`hazard`) don't need is removed
+//! (`compile::compile_ic_elide_nops`). Opt-in until the rules are confirmed on a board.
 
 use crate::catalog;
 use crate::compile::{self, CompiledProgram};
@@ -52,6 +56,16 @@ pub struct OptReport {
     pub lookups_bypassed: usize,
     /// Whole-sample delays made write-first (Delay 0 = a wire).
     pub write_first_delays: usize,
+    /// NOPs removed from the program ([`Options::elide_nops`]).
+    pub nops_removed: usize,
+}
+
+/// Optimised-mode switches (Compatible ignores them: it is SigmaStudio's program, byte for byte).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub struct Options {
+    /// Remove every NOP the pipeline rules don't need (`hazard::redundant_nops`). Off by default:
+    /// the rules are SigmaStudio's, not yet confirmed on silicon (docs/HARDWARE-TEST-PLAN.md §9).
+    pub elide_nops: bool,
 }
 
 impl OptReport {
@@ -60,19 +74,34 @@ impl OptReport {
     }
 }
 
-/// Compile `ic` in `mode`.
+/// Compile `ic` in `mode` with the default [`Options`].
 pub fn compile(ic: &Ic, mode: CompilerMode) -> Result<(CompiledProgram, OptReport), String> {
+    compile_with(ic, mode, Options::default())
+}
+
+/// Compile `ic` in `mode`; `opts` apply to Optimised only.
+pub fn compile_with(
+    ic: &Ic,
+    mode: CompilerMode,
+    opts: Options,
+) -> Result<(CompiledProgram, OptReport), String> {
     match mode {
         // Native blocks compile as their SigmaStudio reference cells (see `native::lower`).
         CompilerMode::Compatible => {
             Ok((compile::compile_ic(&*crate::native::lower(ic)?)?, OptReport::default()))
         }
         CompilerMode::Optimised => {
+            let build = |ic: &Ic| match opts.elide_nops {
+                true => compile::compile_ic_elide_nops(ic),
+                false => compile::compile_ic(ic).map(|p| (p, 0)),
+            };
             // The whole design must compile: an error in a cell nothing reads still counts, even
             // though the optimiser would drop that cell.
-            compile::compile_ic(ic)?;
-            let (opt, report) = optimise(ic);
-            Ok((compile::compile_ic(&opt)?, report))
+            build(ic)?;
+            let (opt, mut report) = optimise(ic);
+            let (program, nops_removed) = build(&opt)?;
+            report.nops_removed = nops_removed;
+            Ok((program, report))
         }
     }
 }

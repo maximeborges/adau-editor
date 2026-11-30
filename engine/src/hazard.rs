@@ -32,6 +32,9 @@
 //! coefficient memory") are checked on the IR text by the assembler (`asm::encode_line`); they
 //! describe forms an assembled word cannot express, so they have no word-level counterpart here.
 //!
+//! [`redundant_nops`] uses the same rules the other way round: which NOPs a program can lose (the
+//! Optimised mode's opt-in NOP elision, `docs/internals/OPTIMISER.md`).
+//!
 //! The minimal distances below are SigmaStudio's; whether the silicon needs exactly these gaps (no
 //! more, no fewer) is not yet confirmed on a board (see `docs/HARDWARE-TEST-PLAN.md`).
 
@@ -240,6 +243,41 @@ pub fn check(program: &[u64]) -> Vec<Violation> {
     out
 }
 
+/// The NOP word (`nop`: condition select 1, everything else 0), as the assembler emits it.
+pub const NOP: u64 = 0x00_0000_0001;
+
+/// The NOPs of `program` that can all be deleted without breaking a rule: indices into `program`,
+/// ascending. `keep(i)` pins NOP `i` (it is never offered for deletion).
+///
+/// One greedy pass in program order. The program built so far (the kept prefix followed by the
+/// untouched rest) stays clean at every step: a NOP is dropped only when the words that become
+/// neighbours across the gap (the two kept words before it, the two original words after it)
+/// break no rule. Every rule spans at most three consecutive words, so any violation the deletion
+/// could create lies inside that window; and a violation inside the window that does not cross
+/// the gap was already in the program. So when `program` is clean the result is clean, and when
+/// it is not, no deletion adds a violation (an existing one only makes the pass more cautious).
+/// Linear time, deterministic. Within a run of NOPs it keeps as few as the rules need; across runs
+/// it is first-come (a NOP kept earlier is never revisited), which is not proven minimal.
+pub fn redundant_nops(program: &[u64], keep: impl Fn(usize) -> bool) -> Vec<usize> {
+    let mut kept: Vec<u64> = Vec::with_capacity(program.len());
+    let mut removed = Vec::new();
+    for (i, &w) in program.iter().enumerate() {
+        if w == NOP && !keep(i) {
+            let window: Vec<u64> = kept[kept.len().saturating_sub(2)..]
+                .iter()
+                .chain(program[i + 1..].iter().take(2))
+                .copied()
+                .collect();
+            if check(&window).is_empty() {
+                removed.push(i);
+                continue;
+            }
+        }
+        kept.push(w);
+    }
+    removed
+}
+
 /// A compile error listing `violations` (empty string when there are none), as the compiler
 /// reports it.
 pub fn describe(violations: &[Violation]) -> String {
@@ -360,6 +398,89 @@ mod tests {
         assert!(describe(std::slice::from_ref(v)).starts_with("word 1:"));
         assert!(check(&[]).is_empty() && check(&prog(&[MAC])).is_empty());
     }
+
+    /// `lines` with the redundant NOPs deleted (and checked clean), as IR text.
+    fn elided(lines: &[&str]) -> Vec<String> {
+        let words = prog(lines);
+        let gone = redundant_nops(&words, |_| false);
+        let out: Vec<u64> =
+            words.iter().enumerate().filter(|(i, _)| !gone.contains(i)).map(|(_, &w)| w).collect();
+        assert!(check(&out).is_empty(), "{lines:?}");
+        out.iter().map(|&w| crate::asm::disassemble_word(w)).collect()
+    }
+
+    fn ir(lines: &[&str]) -> Vec<String> {
+        prog(lines).iter().map(|&w| crate::asm::disassemble_word(w)).collect()
+    }
+
+    /// At each rule's boundary: the NOP the rule needs stays, a NOP it doesn't need goes.
+    #[test]
+    fn elision_keeps_exactly_the_load_bearing_nops() {
+        let (w1, w2) = ("data[5] = accum0", "data[6] = accum0");
+        let slew = "accum0 = 0 + coeff[1536]*data[3], update_slew";
+        let cases: &[(&[&str], &[&str])] = &[
+            // mac-write-write: kept before two writes; one of two NOPs, or before a single write, goes.
+            (&[MAC, NOP, w1, w2], &[MAC, NOP, w1, w2]),
+            (&[MAC, NOP, NOP, w1, w2], &[MAC, NOP, w1, w2]),
+            (&[MAC, NOP, w1, MAC], &[MAC, w1, MAC]),
+            // Across runs: the first NOP goes, so the second becomes the load-bearing one.
+            (&[MAC, NOP, w1, NOP, w2], &[MAC, w1, NOP, w2]),
+            // slew-slew: distance 3 needed, distance 2 is the violation.
+            (&[slew, w1, NOP, slew], &[slew, w1, NOP, slew]),
+            (&[slew, w1, NOP, NOP, slew], &[slew, w1, NOP, slew]),
+            // xreg / yreg load then offset access.
+            (
+                &["xreg = coeff[600]", NOP, "data[10 + xreg] = accum0"],
+                &["xreg = coeff[600]", NOP, "data[10 + xreg] = accum0"],
+            ),
+            (&["xreg = coeff[600]", NOP, "data[10] = accum0"], &["xreg = coeff[600]", "data[10] = accum0"]),
+            (
+                &["yreg = data[7]", NOP, "accum0 = 0 + coeff[600 + yreg]*data[3]"],
+                &["yreg = data[7]", NOP, "accum0 = 0 + coeff[600 + yreg]*data[3]"],
+            ),
+            (
+                &["yreg = data[7]", NOP, "accum0 = 0 + coeff[yreg]*data[3]"],
+                &["yreg = data[7]", "accum0 = 0 + coeff[yreg]*data[3]"],
+            ),
+            // Conditional write then the same / another address.
+            (
+                &["data[9] = accum0, skip", NOP, "accum0 = 0 + coeff[600]*data[9]"],
+                &["data[9] = accum0, skip", NOP, "accum0 = 0 + coeff[600]*data[9]"],
+            ),
+            (
+                &["data[9] = accum0, skip", NOP, "accum0 = 0 + coeff[600]*data[8]"],
+                &["data[9] = accum0, skip", "accum0 = 0 + coeff[600]*data[8]"],
+            ),
+            // ucr MAC then a conditional / plain write.
+            (
+                &["accum0 = 0 + coeff[600]*data[3], ucr", NOP, "data[9] = accum0, skip"],
+                &["accum0 = 0 + coeff[600]*data[3], ucr", NOP, "data[9] = accum0, skip"],
+            ),
+            (
+                &["accum0 = 0 + coeff[600]*data[3], ucr", NOP, "data[9] = accum0"],
+                &["accum0 = 0 + coeff[600]*data[3], ucr", "data[9] = accum0"],
+            ),
+            // MAC then accum0_abs; a store then accum0_abs is fine.
+            (&[MAC, NOP, "data[9] = accum0_abs"], &[MAC, NOP, "data[9] = accum0_abs"]),
+            (&[w1, NOP, "data[9] = accum0_abs"], &[w1, "data[9] = accum0_abs"]),
+            // Leading / trailing NOPs.
+            (&[NOP, MAC, NOP], &[MAC]),
+        ];
+        for (input, want) in cases {
+            assert_eq!(elided(input), ir(want), "{input:?}");
+        }
+    }
+
+    #[test]
+    fn elision_respects_pinned_nops_and_never_adds_a_violation() {
+        let words = prog(&[NOP, "data[5] = ser_port", NOP, MAC]);
+        assert_eq!(redundant_nops(&words, |i| i == 0), [2]);
+        // A program that is already broken stays no worse: a NOP whose window sees the break is kept.
+        let broken =
+            prog(&["data[9] = accum0, skip", "accum0 = 0 + coeff[600]*data[9]", NOP, "data[7] = accum0"]);
+        assert_eq!(redundant_nops(&broken, |_| false), Vec::<usize>::new());
+        assert!(redundant_nops(&[], |_| false).is_empty());
+    }
 }
 
 #[cfg(test)]
@@ -412,5 +533,51 @@ mod own_code {
             refused.into_iter().collect::<Vec<_>>(),
             ["MonoEnvelopeAccuratePeakExtDecayAlg", "SoftClipTanAlg"]
         );
+    }
+}
+
+#[cfg(test)]
+mod elision {
+    use super::{check, NOP};
+    use crate::schematic::Boundary;
+    use crate::support::{initial_repeat, probe_schematic_at};
+    use crate::{catalog, compile, optimise};
+
+    /// Every cell alone between the IC input and outputs, as in `own_code`, compiled plain and with
+    /// NOPs elided (SigmaStudio's code and the Optimised schematic): the elided program is clean,
+    /// no longer, has the same instructions apart from NOPs, the same data / parameter layout and
+    /// per-cell counts that add up; the IC input keeps its NOPs.
+    #[test]
+    fn elided_programs_keep_every_instruction_and_stay_clean() {
+        let (mut programs, mut before, mut after) = (0, 0, 0);
+        for c in catalog::all().map(|c| c.name) {
+            let r = compile::repeat_bounds(&c).map_or_else(|| initial_repeat(&c), |(lo, _)| lo);
+            let ic = probe_schematic_at(&c, r);
+            for ic in [ic.clone(), optimise::optimise(&ic).0] {
+                let Ok(a) = compile::compile_ic(&ic) else { continue };
+                let (b, removed) = compile::compile_ic_elide_nops(&ic).unwrap();
+                let len = |p: &compile::CompiledProgram| -> usize {
+                    p.cell_cost.iter().map(|c| c.instructions as usize).sum()
+                };
+                let (la, lb) = (len(&a), len(&b));
+                assert_eq!(la - lb, removed, "{c}");
+                assert!(check(&b.program[..lb]).is_empty(), "{c}");
+                assert!(b.program[lb..].iter().all(|&w| w == NOP), "{c}");
+                let real = |p: &[u64]| p.iter().copied().filter(|&w| w != NOP).collect::<Vec<_>>();
+                assert_eq!(real(&a.program), real(&b.program), "{c}");
+                assert_eq!((&a.spi_map, &a.params, a.data_used), (&b.spi_map, &b.params, b.data_used), "{c}");
+                // The input framing (`nop; data[a] = ser_port` per channel) is untouched.
+                for (k, cell) in ic.cells.iter().enumerate() {
+                    if matches!(cell.boundary, Some(Boundary::In { .. })) {
+                        assert_eq!(a.cell_cost[k], b.cell_cost[k], "{c}");
+                    }
+                }
+                programs += 1;
+                before += a.program[..la].iter().filter(|&&w| w == NOP).count();
+                after += b.program[..lb].iter().filter(|&&w| w == NOP).count();
+            }
+        }
+        assert!(programs > 400, "{programs} programs");
+        assert!(after < before, "{before} → {after} NOPs");
     }
 }

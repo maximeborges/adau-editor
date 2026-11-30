@@ -49,9 +49,12 @@ fn test_app(tag: &str) -> App {
     App::new()
 }
 
-/// A project exercising every node flavour the format stores (designs, growth, boundaries).
-fn rich_doc() -> project::ProjectFile {
+/// A project exercising every node flavour the format stores (designs, growth, boundaries). `big`
+/// places every native preset at two channels, which exceeds the instruction limit (loading reports
+/// a compile error); otherwise one channel and one preset per block, which fits and compiles.
+fn rich_doc_with(big: bool) -> project::ProjectFile {
     let mut app = test_app("rich");
+    let channels: u16 = if big { 2 } else { 1 };
     let classes = [
         "CrossoverFilter3WayAlgDP",
         MULTIBAND_EQ_CLASS,
@@ -71,15 +74,21 @@ fn rich_doc() -> project::ProjectFile {
         app.add_node_at(Kind::Cell(c.to_string()), Pos2::new(40.0 * k as f32, 30.0 * k as f32));
     }
     // A stereo crossover (channel count stored in `repeat`).
-    app.set_crossover_channels(0, 2);
+    app.set_crossover_channels(0, channels);
     // A 3-channel native gain with per-channel gains (its panel shows one slider per channel).
     let gain = classes.len() - 1;
     app.set_native_setting(gain, 0, 3);
     app.set_native_setting(gain, 1, 0);
     app.set_native_control(gain, 2, -7.5);
     // One of every native preset (each panel: generic settings, the EQ band editor, the first-order
-    // plot), two channels where the block has channels, the Tone EQ with an output gain.
-    for p in 0..sigma100::native::PRESETS.len() {
+    // plot), `channels` channels where the block has channels, the Tone EQ with an output gain.
+    // The fitting document places only the first preset of each class, plus Tone and Router.
+    let mut placed = vec![];
+    for (p, preset) in sigma100::native::PRESETS.iter().enumerate() {
+        if !big && placed.contains(&preset.class) && !["Tone", "Router"].contains(&preset.label) {
+            continue;
+        }
+        placed.push(preset.class);
         app.spawn_at(Spawn::Native(p), Pos2::new(60.0 * p as f32, 400.0));
         let i = app.nodes.len() - 1;
         if app.nodes[i]
@@ -91,21 +100,21 @@ fn rich_doc() -> project::ProjectFile {
             .first()
             .is_some_and(|s| s.label == "Channels")
         {
-            app.set_native_setting(i, 0, 2);
+            app.set_native_setting(i, 0, channels.into());
         }
         // The crossover as a phase-aligned 4-way (raising the ways from 2 turns it on): its plot
         // draws the bands, their sum and its phase.
-        if sigma100::native::PRESETS[p].label == "Crossover" {
+        if preset.label == "Crossover" {
             app.set_native_setting(i, 1, 4);
             let Some(sigma100::native::NativeBlock::Crossover(x)) = &app.nodes[i].native else { panic!() };
             assert!(x.aligned());
         }
-        if sigma100::native::PRESETS[p].label == "Tone" {
+        if preset.label == "Tone" {
             app.set_native_setting(i, 3, 1);
         }
         // The router with every output mode: Mix, Select, Crossfade on a control pin, Route.
         if let (Some(sigma100::native::NativeBlock::Mixer(m)), "Router") =
-            (app.nodes[i].native.clone(), sigma100::native::PRESETS[p].label)
+            (app.nodes[i].native.clone(), preset.label)
         {
             use sigma100::native::mixer::{Mode, Output};
             let mut m = m;
@@ -151,6 +160,16 @@ fn rich_doc() -> project::ProjectFile {
     app.set_mux_selector(mux, sel);
     app.nodes[mux].input_labels = vec!["A".into(), "B".into()];
     app.to_doc()
+}
+
+/// The rich document over the instruction limit: every load takes the compile-error path.
+fn rich_doc() -> project::ProjectFile {
+    rich_doc_with(true)
+}
+
+/// The rich document at one channel per block: it fits, so every load compiles a program.
+fn fitting_doc() -> project::ProjectFile {
+    rich_doc_with(false)
 }
 
 /// Which nodes' properties panels a fuzz case renders.
@@ -280,33 +299,38 @@ fn random_and_corrupted_bytes_never_panic() {
     }
 }
 
-/// The undamaged rich document renders every node's panel in a full frame (canvas and toolbox
-/// with that node selected), so every block's panel is drawn headlessly at least once.
+/// The undamaged rich documents render every node's panel in a full frame (canvas and toolbox
+/// with that node selected), so every block's panel is drawn headlessly at least once, both with a
+/// compiled program and after a compile error.
 #[test]
-fn rich_document_renders_every_panel() {
+fn rich_documents_render_every_panel() {
     let mut app = test_app("rich-render");
     let ctx = egui::Context::default();
     load_and_render(&mut app, &ctx, rich_doc(), Panels::AllFull);
     assert!(app.nodes.iter().filter(|n| n.native.is_some()).count() >= sigma100::native::PRESETS.len());
+    assert!(app.last.is_none(), "the big rich document must exceed the instruction limit");
     // The response plots' phase panels too (properties only).
     app.show_phase = true;
     let all = Panels::Only((0..app.nodes.len()).collect());
     load_and_render(&mut app, &ctx, rich_doc(), all);
+    app.show_phase = false;
+    load_and_render(&mut app, &ctx, fitting_doc(), Panels::AllFull);
+    assert!(app.last.is_some(), "the fitting rich document must compile: {}", app.status);
 }
 
-/// Bit-flipped projects that still decode carry arbitrary values in every field (designs
+/// Bit-flipped projects (of both rich documents, alternately) that still decode carry arbitrary values in every field (designs
 /// included); loading and rendering them must not panic. Each case renders the canvas, the
 /// toolbox and the panels the flip can reach (see [`touched_nodes`]), plus a rotating few more so
 /// that every node's panel is drawn over many corrupted documents.
 #[test]
 fn decodable_corrupted_projects_load_and_render() {
-    let base = rich_doc();
-    let valid = base.to_bytes();
+    let bases = [rich_doc(), fitting_doc()];
+    let valid = bases.each_ref().map(|d| d.to_bytes());
     let mut app = test_app("flip");
     let ctx = egui::Context::default();
     let (mut r, mut decoded, mut panics) = (Rng::new(11), 0, vec![]);
     for seed in 0..iters(1500) {
-        let mut b = valid.clone();
+        let (base, mut b) = (&bases[seed % 2], valid[seed % 2].clone());
         for _ in 0..1 + r.below(4) {
             let i = r.below(b.len() as u64) as usize;
             b[i] = r.next() as u8;
@@ -314,7 +338,7 @@ fn decodable_corrupted_projects_load_and_render() {
         let Ok(doc) = project::ProjectFile::from_bytes(&b) else { continue };
         decoded += 1;
         let n = doc.nodes.len();
-        let mut nodes = touched_nodes(&base, &doc).unwrap_or_else(|| (0..n).collect());
+        let mut nodes = touched_nodes(base, &doc).unwrap_or_else(|| (0..n).collect());
         nodes.extend((0..ROTATE).map(|k| (decoded * ROTATE + k) % n.max(1)));
         // Every other case with the response plots' phase panels shown.
         app.show_phase = decoded % 2 == 1;
@@ -332,12 +356,12 @@ fn decodable_corrupted_projects_load_and_render() {
 /// Untouched nodes whose panels each corrupted case renders as well, cycling through the document.
 const ROTATE: usize = 2;
 
-/// Structurally valid documents with hostile contents: duplicate / extreme ids, unknown classes,
+/// Structurally valid documents (both rich documents, alternately) with hostile contents: duplicate / extreme ids, unknown classes,
 /// absurd repeat counts, wrong param/control lengths, non-finite positions and values, wires to
 /// missing nodes or pins, junk hardware registers.
 #[test]
 fn hostile_documents_load_and_render() {
-    let base = rich_doc();
+    let bases = [rich_doc(), fitting_doc()];
     let classes: Vec<String> = catalog::all().map(|c| c.name).collect();
     let mut app = test_app("hostile");
     let ctx = egui::Context::default();
@@ -346,7 +370,7 @@ fn hostile_documents_load_and_render() {
     // ROBUSTNESS_SEED=<n> replays one seed with the normal panic output.
     let only: Option<usize> = std::env::var("ROBUSTNESS_SEED").ok().and_then(|s| s.parse().ok());
     for seed in 0..only.map_or(iters(300), |s| s + 1) {
-        let mut doc = base.clone();
+        let mut doc = bases[seed % 2].clone();
         for n in &mut doc.nodes {
             if r.chance(20) {
                 n.id = match r.below(3) {

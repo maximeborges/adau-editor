@@ -25,6 +25,21 @@ use sigma100::schematic::{Boundary, Ic, PinRef};
 use sigma100::sim::Sim;
 use sigma100::Q5_23;
 
+/// The blocks at full level and on: the defaults start quieter (and noise / sweeps off), but the
+/// comparisons with SigmaStudio's cells are made at SigmaStudio's own 0 dB, on.
+fn audible_sine() -> Sine {
+    Sine { level_db: 0.0, on: true, ..Sine::default() }
+}
+fn audible_oscillator() -> Oscillator {
+    Oscillator { level_db: 0.0, on: true, ..Oscillator::default() }
+}
+fn audible_noise() -> Noise {
+    Noise { level_db: 0.0, on: true, ..Noise::default() }
+}
+fn audible_sweep() -> Sweep {
+    Sweep { level_db: 0.0, on: true, ..Sweep::default() }
+}
+
 /// `digout` channels in SigmaStudio's listing order (DAC0..3, then DIG0..7).
 const DIGOUTS: [u16; 12] = [8, 9, 10, 11, 0, 1, 2, 3, 4, 5, 6, 7];
 
@@ -149,22 +164,22 @@ fn db(x: f64) -> f64 {
 
 fn sines() -> Vec<Sine> {
     vec![
-        Sine::default(),
-        Sine { freq_hz: 440.0, level_db: -12.0, ..Sine::default() },
+        audible_sine(),
+        Sine { freq_hz: 440.0, level_db: -12.0, ..audible_sine() },
         Sine::quadrature(),
-        Sine { outputs: 3, freq_hz: 50.0, phases_deg: vec![0.0, 120.0, 240.0], ..Sine::default() },
+        Sine { outputs: 3, freq_hz: 50.0, phases_deg: vec![0.0, 120.0, 240.0], ..audible_sine() },
         Sine {
             outputs: 12,
             freq_hz: 3_333.3,
             phases_deg: (0..12).map(|k| k as f64 * 37.5 - 10.0).collect(),
-            ..Sine::default()
+            ..audible_sine()
         },
         // sin_lookupPhase's largest size; outputs 13..15 aren't observed.
         Sine {
             outputs: 15,
             freq_hz: 61.0,
             phases_deg: (0..15).map(|k| k as f64 * 24.0).collect(),
-            ..Sine::default()
+            ..audible_sine()
         },
     ]
 }
@@ -204,7 +219,7 @@ fn sine_level_matches_a_gain_cell_after_sigmastudios_oscillator() {
             outputs,
             level_db: -9.3,
             phases_deg: (0..outputs).map(|k| k as f64 * 24.0).collect(),
-            ..Sine::default()
+            ..audible_sine()
         };
         let out = run(&rig(&NativeBlock::Sine(s.clone()), 0.0).ic, 600);
         // SigmaStudio's oscillator at 0 dB, then a gain cell per output.
@@ -231,7 +246,7 @@ fn sine_level_matches_a_gain_cell_after_sigmastudios_oscillator() {
 
 #[test]
 fn sine_frequency_level_and_phases_are_as_designed() {
-    let s = Sine { freq_hz: 1000.0, level_db: -6.0, ..Sine::default() };
+    let s = Sine { freq_hz: 1000.0, level_db: -6.0, ..audible_sine() };
     let out = run(&rig(&NativeBlock::Sine(s), 0.0).ic, 48_000);
     let x = channel(&out, 0);
     let f = frequency(&x, 0);
@@ -239,7 +254,7 @@ fn sine_frequency_level_and_phases_are_as_designed() {
     let level = db(rms(&x[..48_000]) * 2f64.sqrt());
     assert!((level + 6.0).abs() < 0.01, "{level}");
     // 50 Hz (3-phase), 960 samples per cycle: outputs 2 and 3 lead output 1 by 320 and 640 samples.
-    let s = Sine { outputs: 3, freq_hz: 50.0, phases_deg: vec![0.0, 120.0, 240.0], ..Sine::default() };
+    let s = Sine { outputs: 3, freq_hz: 50.0, phases_deg: vec![0.0, 120.0, 240.0], ..audible_sine() };
     let out = run(&rig(&NativeBlock::Sine(s), 0.0).ic, 4000);
     let (a, b, c) = (channel(&out, 0), channel(&out, 1), channel(&out, 2));
     for n in 0..2000 {
@@ -247,7 +262,7 @@ fn sine_frequency_level_and_phases_are_as_designed() {
         assert!((a[n + 640] - c[n]).abs() < 2e-4, "240° at {n}");
     }
     // Quadrature at 750 Hz (64 samples per cycle): output 2 is output 1 a quarter cycle on.
-    let q = Sine { freq_hz: 750.0, ..Sine::quadrature() };
+    let q = Sine { freq_hz: 750.0, level_db: 0.0, ..Sine::quadrature() };
     let out = run(&rig(&NativeBlock::Sine(q), 0.0).ic, 2000);
     let (s1, s2) = (channel(&out, 0), channel(&out, 1));
     for n in 0..1900 {
@@ -265,9 +280,9 @@ fn oscillators() -> Vec<Oscillator> {
         freq_hz: 1001.0,
         duty_pct: 30.0,
         rounded: true,
-        ..Oscillator::default()
+        ..audible_oscillator()
     });
-    v.push(Oscillator { shape: Shape::Triangle, freq_hz: 77.7, level_db: -20.0, ..Oscillator::default() });
+    v.push(Oscillator { shape: Shape::Triangle, freq_hz: 77.7, level_db: -20.0, ..audible_oscillator() });
     v
 }
 
@@ -306,7 +321,7 @@ fn oscillator_programs_are_the_cells_word_for_word() {
 #[test]
 fn oscillator_frequency_level_and_duty_are_as_designed() {
     for shape in [Shape::Square, Shape::Triangle, Shape::Saw] {
-        let o = Oscillator { shape, freq_hz: 1234.5, level_db: -6.0, ..Oscillator::default() };
+        let o = Oscillator { shape, freq_hz: 1234.5, level_db: -6.0, ..audible_oscillator() };
         let x = channel(&run(&rig(&NativeBlock::Oscillator(o), 0.0).ic, 24_000), 0);
         let f = frequency(&x, 100);
         assert!((f - 1234.5).abs() < 0.1, "{shape:?}: {f}");
@@ -331,7 +346,7 @@ fn oscillator_frequency_level_and_duty_are_as_designed() {
             freq_hz: freq,
             duty_pct: duty,
             rounded,
-            ..Oscillator::default()
+            ..audible_oscillator()
         };
         let x = channel(&run(&rig(&NativeBlock::Oscillator(o), 0.0).ic, 48_000), 0);
         assert!(x.iter().all(|&v| v == 0.0 || v == 1.0));
@@ -355,7 +370,7 @@ fn noises() -> Vec<Noise> {
     let mut v = Vec::new();
     for color in [Color::White, Color::Pink] {
         for channels in [1, 2, 8] {
-            v.push(Noise { color, channels, level_db: -3.0, ..Noise::default() });
+            v.push(Noise { color, channels, level_db: -3.0, ..audible_noise() });
         }
     }
     v
@@ -378,7 +393,7 @@ fn noise_is_bit_identical_to_sigmastudios_generators() {
 /// With the level at 0 dB and one channel, white noise is `WhiteNAlgNew`'s output itself.
 #[test]
 fn white_noise_is_whitenalgnew() {
-    let out = run(&rig(&NativeBlock::Noise(Noise::default()), 0.0).ic, 3000);
+    let out = run(&rig(&NativeBlock::Noise(audible_noise()), 0.0).ic, 3000);
     let mut ic = Ic::new();
     let w = ic.add("WhiteNAlgNew", vec![1.0, 345_675.0 * LSB]);
     let o = ic.add_boundary("ICSigma100Out", Boundary::Out { digout: 8 });
@@ -408,7 +423,7 @@ fn band_power(x: &[f64], lo: f64, hi: f64) -> f64 {
 #[test]
 fn noise_statistics_spectra_and_decorrelation() {
     let g = 10f64.powf(-6.0 / 20.0);
-    let white = Noise { channels: 4, level_db: -6.0, ..Noise::default() };
+    let white = Noise { channels: 4, level_db: -6.0, ..audible_noise() };
     let out = run(&rig(&NativeBlock::Noise(white), 0.0).ic, 48_000);
     let chans: Vec<Vec<f64>> = (0..4).map(|k| channel(&out, k)).collect();
     for x in &chans {
@@ -428,7 +443,7 @@ fn noise_statistics_spectra_and_decorrelation() {
     // White: 4 kHz–8 kHz holds 16× the power of 250–500 Hz (+12 dB); pink: the same (0 dB).
     for (color, want) in [(Color::White, 12.04), (Color::Pink, 0.0)] {
         let x =
-            channel(&run(&rig(&NativeBlock::Noise(Noise { color, ..Noise::default() }), 0.0).ic, 65_536), 0);
+            channel(&run(&rig(&NativeBlock::Noise(Noise { color, ..audible_noise() }), 0.0).ic, 65_536), 0);
         let ratio = 10.0 * (band_power(&x, 4000.0, 8000.0) / band_power(&x, 250.0, 500.0)).log10();
         assert!((ratio - want).abs() < 1.5, "{color:?}: {ratio:.2} dB");
         if color == Color::Pink {
@@ -455,7 +470,7 @@ fn sweeps() -> Vec<Sweep> {
                     stop_hz: 4000.0,
                     steps: 4,
                     cycles_per_step: 6,
-                    ..Sweep::default()
+                    ..audible_sweep()
                 });
             }
         }
@@ -499,7 +514,7 @@ fn sweep_frequencies_duration_burst_and_restart() {
         steps: 4,
         cycles_per_step: 10,
         level_db: -6.0,
-        ..Sweep::default()
+        ..audible_sweep()
     };
     let dur = s.duration_s() * FS;
     assert!((dur - 1800.0).abs() < 1e-9);
@@ -607,12 +622,12 @@ fn tunables_keep_the_layout_and_structure_is_keyed() {
 fn spi_map_names_are_stable() {
     let mut ic = Ic::new();
     let blocks = [
-        NativeBlock::Sine(Sine::default()),
+        NativeBlock::Sine(audible_sine()),
         NativeBlock::Sine(Sine::quadrature()),
         NativeBlock::Oscillator(Oscillator::with_shape(Shape::Triangle)),
         NativeBlock::Oscillator(Oscillator::with_shape(Shape::Pulse)),
         NativeBlock::Noise(Noise::pink(2)),
-        NativeBlock::Sweep(Sweep::default()),
+        NativeBlock::Sweep(audible_sweep()),
     ];
     let mut d = 0;
     for b in blocks {
@@ -771,8 +786,14 @@ fn presets_compile() {
     for label in labels {
         let p = native::PRESETS.iter().find(|p| p.label == label).unwrap_or_else(|| panic!("{label}"));
         for ch in [1, 2] {
-            let b = (p.build)(ch);
+            let mut b = (p.build)(ch);
             assert_eq!(b.class(), p.class);
+            // Noise and sweeps are placed switched off, like SigmaStudio's cells.
+            match &mut b {
+                NativeBlock::Noise(n) => n.on = true,
+                NativeBlock::Sweep(s) => s.on = true,
+                _ => {}
+            }
             let what = format!("{label} ({ch})");
             let out = run(&rig(&b, 1.0).ic, 400);
             assert!(out.iter().any(|o| o.iter().any(|&w| w != 0)), "{what}: silent");

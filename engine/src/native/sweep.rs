@@ -20,7 +20,7 @@
 //! The reference is the matching SigmaStudio sweep cell followed by a `Gain1940AlgNS` holding the
 //! level: class A, sample for sample.
 
-use super::source::{self, FS};
+use super::source::{self, DEFAULT_LEVEL_DB, FS};
 use super::{channels, Body, NativeControl, NativeGen, Reference};
 use crate::schematic::{Ic, PinRef};
 use serde::{Deserialize, Serialize};
@@ -91,8 +91,8 @@ impl Default for Sweep {
             stop_hz: 20_000.0,
             steps: 100,
             cycles_per_step: 4,
-            level_db: 0.0,
-            on: true,
+            level_db: DEFAULT_LEVEL_DB,
+            on: false,
         }
     }
 }
@@ -425,7 +425,7 @@ mod tests {
 
     #[test]
     fn words_and_variants() {
-        let s = Sweep::default();
+        let s = Sweep { level_db: 0.0, on: true, ..Sweep::default() };
         let v = s.coeff_values();
         assert_eq!(v.len(), 8);
         assert_eq!(v[0], 20.0 / 24_000.0);

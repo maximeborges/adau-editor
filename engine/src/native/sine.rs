@@ -59,7 +59,13 @@ pub struct Sine {
 
 impl Default for Sine {
     fn default() -> Sine {
-        Sine { outputs: 1, freq_hz: 1000.0, level_db: 0.0, on: true, phases_deg: Vec::new() }
+        Sine {
+            outputs: 1,
+            freq_hz: 1000.0,
+            level_db: source::DEFAULT_LEVEL_DB,
+            on: true,
+            phases_deg: Vec::new(),
+        }
     }
 }
 

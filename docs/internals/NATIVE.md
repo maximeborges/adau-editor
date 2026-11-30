@@ -621,6 +621,10 @@ needs that semantics confirmed (SigmaStudio's own output or a board) before it c
 
 ## Sources (N8)
 
+**Defaults**: a placed source starts at −20 dB (`source::DEFAULT_LEVEL_DB`), not SigmaStudio's
+0 dB, so a block dropped onto a live speaker system doesn't play at full scale; noise and sweeps
+also start off, as SigmaStudio's cells do. The class-A comparisons are made at 0 dB, on.
+
 `native/sine.rs`, `oscillator.rs`, `noise.rs`, `sweep.rs`; shared helpers (level word, frequency
 word, controls) in `native/source.rs`. Presets: **Sine**, **Quadrature sine**, **Square**,
 **Triangle**, **Saw**, **Pulse**, **White noise**, **Pink noise**, **Sweep**. All class A. Every

@@ -3,6 +3,11 @@
 
 use super::NativeControl;
 
+/// Level a freshly placed source starts at. Not SigmaStudio's 0 dB: a block dropped onto a live
+/// speaker system shouldn't play at full scale. Noise and sweeps also start off, as SigmaStudio's
+/// cells do.
+pub const DEFAULT_LEVEL_DB: f64 = -20.0;
+
 /// Default sample rate the frequency words are computed at (as every native block's).
 pub(crate) const FS: f64 = crate::filter::FS_DEFAULT;
 

@@ -19,7 +19,7 @@
 //! here it holds the level (`on ? 10^(dB/20) : 0`), so level and on/off cost nothing. The reference
 //! is the shape's cell with that word: class A.
 
-use super::source::{self, FS};
+use super::source::{self, DEFAULT_LEVEL_DB, FS};
 use super::{channels, Body, NativeControl, NativeGen, Reference};
 use crate::schematic::{Ic, PinRef};
 use serde::{Deserialize, Serialize};
@@ -95,7 +95,7 @@ impl Default for Oscillator {
         Oscillator {
             shape: Shape::Square,
             freq_hz: 1000.0,
-            level_db: 0.0,
+            level_db: DEFAULT_LEVEL_DB,
             on: true,
             duty_pct: 50.0,
             rounded: false,
@@ -378,7 +378,14 @@ mod tests {
 
     #[test]
     fn pulse_words() {
-        let p = Oscillator { shape: Shape::Pulse, freq_hz: 1000.0, duty_pct: 25.0, ..Oscillator::default() };
+        let p = Oscillator {
+            shape: Shape::Pulse,
+            freq_hz: 1000.0,
+            duty_pct: 25.0,
+            level_db: 0.0,
+            on: true,
+            ..Oscillator::default()
+        };
         assert_eq!(p.coeff_values(), [1000.0 / FS, 0.25, 1.0, 0.0]);
         let r = Oscillator { rounded: true, freq_hz: 1001.0, ..p.clone() };
         // 48 samples: the step is 1/48 rounded up, so 48 steps reach 0 and 47 don't.

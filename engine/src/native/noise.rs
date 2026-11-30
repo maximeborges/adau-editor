@@ -114,7 +114,7 @@ pub struct Noise {
 
 impl Default for Noise {
     fn default() -> Noise {
-        Noise { color: Color::White, channels: 1, level_db: 0.0, on: true }
+        Noise { color: Color::White, channels: 1, level_db: source::DEFAULT_LEVEL_DB, on: false }
     }
 }
 

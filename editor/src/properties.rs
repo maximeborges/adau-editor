@@ -137,6 +137,30 @@ fn props_scroll(ui: &mut egui::Ui, add: impl FnOnce(&mut egui::Ui)) {
     });
 }
 
+/// How many columns of at least `min_w` fit side by side in `ui`'s width (at least 1, at most
+/// `count`). Grids laid out with `ui.columns` this many per row split the panel's width exactly
+/// and wrap the rest, so they never widen the panel or need a sideways scroll.
+pub(crate) fn columns_per_row(ui: &egui::Ui, count: usize, min_w: f32) -> usize {
+    let fits = ((ui.available_width() / (min_w + ui.spacing().item_spacing.x)).floor() as usize).max(1);
+    count.clamp(1, fits)
+}
+
+/// A crossover edge's filter-type menu, as wide as its column.
+pub(crate) fn crossover_type_combo(
+    ui: &mut egui::Ui,
+    salt: impl std::hash::Hash + std::fmt::Debug,
+    ty: &mut filter::CrossoverType,
+) {
+    egui::ComboBox::from_id_salt(salt).selected_text(ty.label()).width(ui.available_width() - 4.0).show_ui(
+        ui,
+        |ui| {
+            for t in filter::CrossoverType::ALL {
+                ui.selectable_value(ty, t, t.label());
+            }
+        },
+    );
+}
+
 impl App {
     /// The Properties side panel: the selected node's (or wire's) properties under a fixed header.
     pub(crate) fn properties_panel(&mut self, root: &mut egui::Ui) {
@@ -663,9 +687,7 @@ impl App {
             let items: Vec<(usize, usize)> =
                 present.iter().flat_map(|&k| (0..layout.counts[k]).map(move |j| (k, j))).collect();
             const FADER_W: f32 = 64.0;
-            let fits =
-                ((ui.available_width() / (FADER_W + ui.spacing().item_spacing.x)).floor() as usize).max(1);
-            let per_row = items.len().clamp(1, fits);
+            let per_row = columns_per_row(ui, items.len(), FADER_W);
             for row in items.chunks(per_row) {
                 ui.columns(per_row, |cols| {
                     for (ui, &(k, j)) in cols.iter_mut().zip(row) {
@@ -1353,14 +1375,7 @@ impl App {
             }
         };
         let type_combo = |ui: &mut egui::Ui, salt: &str, ty: &mut filter::CrossoverType| {
-            egui::ComboBox::from_id_salt(("xover_ty", node_id, salt))
-                .selected_text(ty.label())
-                .width(ui.available_width() - 4.0)
-                .show_ui(ui, |ui| {
-                    for t in filter::CrossoverType::ALL {
-                        ui.selectable_value(ty, t, t.label());
-                    }
-                });
+            crossover_type_combo(ui, ("xover_ty", node_id, salt), ty);
         };
         let gain = |ui: &mut egui::Ui, db: &mut f64| {
             ui.add(
@@ -1393,12 +1408,8 @@ impl App {
                 edited.sync_links();
             }
         });
-        // Band columns split the panel's width exactly (ui.columns), wrapping when it is too narrow,
-        // so they never force a horizontal scroll bar.
-        const MIN_COL_W: f32 = 110.0;
-        let fits =
-            ((ui.available_width() / (MIN_COL_W + ui.spacing().item_spacing.x)).floor() as usize).max(1);
-        let per_row = nb.clamp(1, fits);
+        // Band columns, wrapping when the panel is too narrow.
+        let per_row = columns_per_row(ui, nb, 110.0);
         for row_start in (0..nb).step_by(per_row) {
             if row_start > 0 {
                 ui.separator();
@@ -2322,10 +2333,7 @@ pub(crate) fn band_grid<B>(
 ) -> Option<usize> {
     // `ui.columns` splits the panel's current width exactly, so the grid never widens the panel;
     // widening the panel shows more bands per row, narrowing it wraps them.
-    const MIN_W: f32 = 88.0;
-    let avail = ui.available_width();
-    let fits = ((avail / (MIN_W + ui.spacing().item_spacing.x)).floor() as usize).max(1);
-    let per_row = bands.len().max(1).min(fits);
+    let per_row = columns_per_row(ui, bands.len(), 88.0);
     let can_remove = removable && bands.len() > 1;
     let mut removed = None;
     for (r, row) in bands.chunks_mut(per_row).enumerate() {

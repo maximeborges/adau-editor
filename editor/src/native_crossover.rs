@@ -7,7 +7,7 @@
 //! (the generic settings above the designer).
 
 use super::*;
-use crate::properties::{crossover_plot, xo_band_color, XoPlotBand};
+use crate::properties::{columns_per_row, crossover_plot, crossover_type_combo, xo_band_color, XoPlotBand};
 use sigma100::filter::{self, CrossoverType, FS_DEFAULT};
 use sigma100::native::crossover::{self, Crossover};
 use sigma100::native::NativeBlock;
@@ -167,20 +167,10 @@ impl App {
             }
         };
         let type_combo = |ui: &mut egui::Ui, salt: (usize, bool), ty: &mut CrossoverType| {
-            egui::ComboBox::from_id_salt(("native_xover_ty", id, salt))
-                .selected_text(ty.label())
-                .width(ui.available_width() - 4.0)
-                .show_ui(ui, |ui| {
-                    for t in CrossoverType::ALL {
-                        ui.selectable_value(ty, t, t.label());
-                    }
-                });
+            crossover_type_combo(ui, ("native_xover_ty", id, salt), ty);
         };
-        // Band columns split the panel's width (ui.columns), wrapping when it is too narrow.
-        const MIN_COL_W: f32 = 110.0;
-        let fits =
-            ((ui.available_width() / (MIN_COL_W + ui.spacing().item_spacing.x)).floor() as usize).max(1);
-        let per_row = nb.clamp(1, fits);
+        // Band columns, wrapping when the panel is too narrow.
+        let per_row = columns_per_row(ui, nb, 110.0);
         for row_start in (0..nb).step_by(per_row) {
             if row_start > 0 {
                 ui.separator();

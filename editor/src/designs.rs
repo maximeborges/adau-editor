@@ -599,19 +599,9 @@ pub(crate) fn eq_biquad(band: &EqBand) -> [f64; 5] {
 }
 
 /// Magnitude response (dB) of a single EQ band at `f` Hz, evaluated from its transfer-function
-/// biquad. `z^-1 = e^{-jw}`.
+/// biquad.
 pub(crate) fn eq_band_db(band: &EqBand, f: f64) -> f64 {
-    let [b0, b1, b2, a1, a2] = eq_biquad(band);
-    let w = 2.0 * std::f64::consts::PI * f / FS;
-    let (s1, c1) = (-w).sin_cos();
-    let (s2, c2) = (-2.0 * w).sin_cos();
-    let num_re = b0 + b1 * c1 + b2 * c2;
-    let num_im = b1 * s1 + b2 * s2;
-    let den_re = 1.0 + a1 * c1 + a2 * c2;
-    let den_im = a1 * s1 + a2 * s2;
-    let d = den_re * den_re + den_im * den_im;
-    let mag2 = (num_re * num_re + num_im * num_im) / d;
-    10.0 * mag2.log10()
+    tf_biquad(eq_biquad(band)).response_db(f, FS)
 }
 
 // ===========================================================================================
@@ -670,16 +660,7 @@ impl FoDesign {
     }
     /// Magnitude response (dB) at `f` Hz, from the transfer-function biquad (b2=a2=0).
     pub(crate) fn mag_db(&self, f: f64) -> f64 {
-        let [b0, b1, _b2, a1, _a2] = fo_biquad(self);
-        let w = 2.0 * std::f64::consts::PI * f / FS;
-        let (s1, c1) = (-w).sin_cos();
-        let num_re = b0 + b1 * c1;
-        let num_im = b1 * s1;
-        let den_re = 1.0 + a1 * c1;
-        let den_im = a1 * s1;
-        let d = den_re * den_re + den_im * den_im;
-        let mag2 = (num_re * num_re + num_im * num_im) / d;
-        10.0 * mag2.log10()
+        tf_biquad(fo_biquad(self)).response_db(f, FS)
     }
 
     /// Complex response at `f` Hz as the cell runs it (5.23 coefficients).

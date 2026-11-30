@@ -66,7 +66,10 @@ RUSTDOCFLAGS="-D warnings" cargo doc --workspace --no-deps --locked
   `THIRD-PARTY-LICENSES.md` freshness check. After a dependency change:
   `cargo about generate --locked --fail -o THIRD-PARTY-LICENSES.md about.hbs`.
 - Simulation diagnostics and the live JACK test are opt-in (`#[ignore]`, `ADAU_TEST_JACK=1`).
-  `ADAU_WRITE_EXAMPLES=1 cargo test -p adau-editor demos` rewrites `examples/*.adauproj`.
+- **Examples**: `examples/*.adauproj` are hand-edited (layout, wire routes) and embedded; File ▸
+  Examples opens them. Each has a builder in `editor/src/demos.rs` and the tests check the file
+  compiles to exactly what its builder makes, so a design change goes in both.
+  `ADAU_WRITE_EXAMPLES=1 cargo test -p adau-editor demos` writes only missing files.
 
 ## Validation philosophy
 

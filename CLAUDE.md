@@ -255,5 +255,5 @@ The details and rationale are in [ARCHITECTURE.md](docs/internals/ARCHITECTURE.m
 - No SigmaStudio reference programs for single-precision / 3-way crossovers or the multi-band EQ;
   native blocks SigmaStudio has no cell for (4+ way and phase-aligned crossovers, hysteresis
   compare, aux-ADC taper, GPIO output) are validated functionally only.
-- Analyze doesn't recognise programs compiled with NOP elision.
+- Analyze lists the code around removed NOPs (NOP elision) as unexplained, except crossovers.
 - ~30 cells have partial settings panels (raw coefficients under "Advanced").

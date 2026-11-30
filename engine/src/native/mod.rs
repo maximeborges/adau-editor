@@ -11,13 +11,24 @@
 //! instead of the generator ([`lower`]), so a Compatible program only ever holds SigmaStudio's own
 //! code. See docs/internals/NATIVE.md.
 
+mod channels;
+pub mod clipper;
+pub mod dc;
 pub mod eq;
 pub mod first_order;
 pub mod gain;
+pub mod mute;
+pub mod polarity;
+pub mod volume;
 
+pub use clipper::Clipper;
+pub use dc::Dc;
 pub use eq::Equalizer;
 pub use first_order::FirstOrder;
 pub use gain::Gain;
+pub use mute::Mute;
+pub use polarity::Polarity;
+pub use volume::Volume;
 
 use crate::schematic::{CellInstance, Ic, Net, PinRef};
 use serde::{Deserialize, Serialize};
@@ -44,6 +55,17 @@ pub enum NativeBlock {
     Eq(Equalizer),
     /// [`FirstOrder`]: N-channel first-order filter or DC blocker, shared coefficients.
     FirstOrder(FirstOrder),
+    /// [`Volume`]: clickless N-channel volume, one shared ramp or one per channel, mute folded in.
+    Volume(Volume),
+    /// [`Mute`]: N-channel mute, clickless or instant.
+    Mute(Mute),
+    /// [`Polarity`]: per-channel polarity inversion.
+    Polarity(Polarity),
+    /// [`Clipper`]: N-channel hard clip with one shared threshold.
+    Clipper(Clipper),
+    /// [`Dc`]: a constant source.
+    #[serde(rename = "DC")]
+    Dc(Dc),
 }
 
 /// Default settings of a block with the given channel count.
@@ -56,6 +78,11 @@ const REGISTRY: &[(&str, DefaultFn)] = &[
     (first_order::CLASS, |channels| {
         NativeBlock::FirstOrder(FirstOrder { channels, ..FirstOrder::default() })
     }),
+    (volume::CLASS, |channels| NativeBlock::Volume(Volume { channels, ..Volume::default() })),
+    (mute::CLASS, |channels| NativeBlock::Mute(Mute { channels, ..Mute::default() })),
+    (polarity::CLASS, |channels| NativeBlock::Polarity(Polarity { channels, ..Polarity::default() })),
+    (clipper::CLASS, |channels| NativeBlock::Clipper(Clipper { channels, ..Clipper::default() })),
+    (dc::CLASS, |_| NativeBlock::Dc(Dc::default())),
 ];
 
 /// A toolbox entry that places a registered class with preset settings. Several entries can share
@@ -73,6 +100,10 @@ pub struct Preset {
 /// Every preset, in toolbox order (each registered class's default is also a preset).
 pub const PRESETS: &[Preset] = &[
     Preset { label: "Gain", class: gain::CLASS, build: REGISTRY[0].1 },
+    Preset { label: "Volume", class: volume::CLASS, build: REGISTRY[3].1 },
+    Preset { label: "Mute", class: mute::CLASS, build: REGISTRY[4].1 },
+    Preset { label: "Polarity", class: polarity::CLASS, build: REGISTRY[5].1 },
+    Preset { label: "Clipper", class: clipper::CLASS, build: REGISTRY[6].1 },
     Preset {
         label: "Parametric EQ",
         class: eq::CLASS,
@@ -86,6 +117,7 @@ pub const PRESETS: &[Preset] = &[
         class: first_order::CLASS,
         build: |c| NativeBlock::FirstOrder(FirstOrder::dc_blocker(c)),
     },
+    Preset { label: "DC", class: dc::CLASS, build: REGISTRY[7].1 },
 ];
 
 /// Every registered native class, in toolbox order.
@@ -106,6 +138,11 @@ impl NativeBlock {
             NativeBlock::Gain(g) => g,
             NativeBlock::Eq(e) => e,
             NativeBlock::FirstOrder(f) => f,
+            NativeBlock::Volume(g) => g,
+            NativeBlock::Mute(g) => g,
+            NativeBlock::Polarity(g) => g,
+            NativeBlock::Clipper(g) => g,
+            NativeBlock::Dc(g) => g,
         }
     }
 
@@ -115,6 +152,11 @@ impl NativeBlock {
             NativeBlock::Gain(g) => g,
             NativeBlock::Eq(e) => e,
             NativeBlock::FirstOrder(f) => f,
+            NativeBlock::Volume(g) => g,
+            NativeBlock::Mute(g) => g,
+            NativeBlock::Polarity(g) => g,
+            NativeBlock::Clipper(g) => g,
+            NativeBlock::Dc(g) => g,
         }
     }
 

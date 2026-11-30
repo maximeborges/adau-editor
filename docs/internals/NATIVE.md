@@ -198,6 +198,55 @@ are; `DCBlockAlg`, the single-precision DC blocker, is obsolete).
   ⇄ DC blocker is structural; −3 dB corners, shelf plateaus, flat all-pass and DC removal
   measured in the simulator; cost ratchet; `spi_map` names `FirstOrder1_b0`, `FirstOrder2_pole`.
 
+## Gain family (N3)
+
+`native/volume.rs`, `mute.rs`, `polarity.rs`, `clipper.rs`, `dc.rs`; shared helpers (channel
+checks, pin labels and layouts, SigmaStudio's control formulas) in `native/channels.rs`. All class
+A. Channel counts are 1..=8; coefficient values come from the reference cell's own control formula
+(`params::apply`, at the default sample rate), so native and reference words match.
+
+| Block | Settings (S = structural, T = tunable) | Coefficients | Replaces |
+|---|---|---|---|
+| `Native.Volume` | `channels` S, `linked` S, `gain_db` T, `channel_gains_db` T, `slew_step` T (1..23), `muted` T | `target` or `target_ch1..N`, then `step` | `SWGain1940DBAlg` (grown) |
+| `Native.Mute` | `channels` S, `clickless` S, `muted` T | `mute` (+ `step` when clickless) | `MuteSWSlewAlg`, `MuteNoSlewAlg` (grown) |
+| `Native.Polarity` | `channels` S, `inverted` T (per channel) | `sign_ch1..N` (±1) | `EQ1940Invert` |
+| `Native.Clipper` | `channels` S, `threshold_db` T | `threshold` | `HardClipNewAlg` (grown); same code as `HardClipAlg`, `ClipAlg` |
+| `Native.DC` | `value` T (no channels) | `value` | `DCInpAlg` |
+
+- **Volume**: SigmaStudio's grown `SWGain1940DBAlg` already shares one ramp (one `target`, one
+  `step`, one ramp state, then `coeff[yreg]*data[in]` per channel), so a linked volume is its code
+  verbatim. Unlinked, each channel has its own ramp (as N single cells) but one shared `step`:
+  N + 1 parameter words instead of 2N. **Mute folds into the targets**: muted, every target word is
+  0, so the volume ramps down and back up along the same RC curve with no extra cell and the same
+  program (SigmaStudio's slider stops at -100 dB but the word holds 0, so the reference is still
+  `SWGain1940DBAlg` alone). `slew_step` is SigmaStudio's Step: the gain moves `2^-step` of the
+  remaining distance per sample (time constant ≈ `2^step` samples). Controls: Volume (1 or N),
+  Slew, Mute.
+- **Mute**: the grown `MuteSWSlewAlg` / `MuteNoSlewAlg` code verbatim (they already share their
+  coefficients), NOPs included. The clickless `step` is SigmaStudio's sample-rate-derived
+  `2^-(floor(log2 fs) - 5)` (2^-10 at 48 kHz), not a control.
+- **Polarity**: `EQ1940Invert`'s code per channel, one ±1 word each; word-for-word the reference.
+  Unset channels pass, like a freshly placed `EQ1940Invert`.
+- **Clipper**: the grown `HardClipNewAlg` code verbatim (one shared `up` word, here `threshold`,
+  the linear level of `threshold_db`). How the core compares the latched accumulators is not
+  confirmed on hardware (the simulator models a signed compare, an upper clip); the code is
+  SigmaStudio's, so the block clips as `HardClipNewAlg` does.
+- **DC**: `DCInpAlg`'s code; default 1.0 as SigmaStudio sets a dropped `DCInpAlg`. Serialized as
+  `{"DC": {...}}`.
+- **NOPs**: SigmaStudio's placement is kept (Mute clickless and Clipper have them, the others none)
+  until the hazard checker (H1) says which can go.
+- **Cost**: equal to the reference everywhere except unlinked Volume (N − 1 fewer parameter
+  words). Except for unlinked Volume, the Optimised program and parameter RAM are word-for-word
+  the reference's.
+- **Tests** (`engine/tests/native_gain_family.rs`): class A at 1, 2 and 8 channels for every
+  structural variant, over noise and steps (clipping), across three Live edits each written as a
+  `param_diff` (Volume: mute, unmute, new gains and slew); a functional ramp check (a DC level
+  through a volume rises, ramps to silence on mute and back on unmute, monotonically, reference
+  identical); coefficient words; tunables and every control keep `same_layout` and only touch the
+  block's words, equal structure keys ⇔ same layout; the `spi_map` snapshot; JSON / MessagePack
+  round trips and missing / unknown fields; Compatible lowering = the hand-built SigmaStudio design;
+  cost ratchet; `support` lookups and channel limits; control metadata.
+
 ## Adding a block: checklist
 
 1. `engine/src/native/<name>.rs`: a settings struct (`#[derive(Debug, Clone, PartialEq,

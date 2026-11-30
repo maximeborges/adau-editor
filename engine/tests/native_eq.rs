@@ -607,8 +607,10 @@ fn support_lookups_and_presets() {
     }
     assert_eq!(sigma100::support::coeff_names("Native.FirstOrder", 2), ["b0", "b1", "a1"]);
     let labels: Vec<&str> = native::PRESETS.iter().map(|p| p.label).collect();
-    assert_eq!(labels, ["Gain", "Parametric EQ", "Filter", "Tone", "First-order filter", "DC blocker"]);
-    let tone = (native::PRESETS[3].build)(2);
+    for l in ["Parametric EQ", "Filter", "Tone", "First-order filter", "DC blocker"] {
+        assert!(labels.contains(&l), "{l}");
+    }
+    let tone = native::PRESETS.iter().find(|p| p.label == "Tone").map(|p| (p.build)(2)).unwrap();
     let NativeBlock::Eq(t) = &tone else { panic!() };
     assert_eq!((t.channels, t.bands.len()), (2, 2));
     assert_eq!((t.bands[0].kind, t.bands[1].kind), (BandType::LowShelf, BandType::HighShelf));

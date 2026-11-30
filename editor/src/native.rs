@@ -556,6 +556,10 @@ impl App {
             let mut v = cur;
             ui.horizontal(|ui| {
                 ui.label(&c.label);
+                // Shrink the slider so the row (label, slider, value box) fits the panel's width
+                // instead of widening the panel.
+                let fit = (ui.available_width() - SLIDER_VALUE_W).max(40.0);
+                ui.spacing_mut().slider_width = ui.spacing().slider_width.min(fit);
                 let unit = c.unit.map(|u| format!(" {u}")).unwrap_or_default();
                 ui.add(
                     egui::Slider::new(&mut v, c.min..=c.max)
@@ -583,6 +587,9 @@ impl App {
         );
     }
 }
+
+/// Room a slider row keeps for the value box beside the slider.
+const SLIDER_VALUE_W: f32 = 80.0;
 
 /// The band type menu of the native EQ: response shapes, each with the designs it offers (picked
 /// with a second "Algorithm" menu when there are several). Every `BandType` appears exactly once.

@@ -127,11 +127,18 @@ const WHEEL_AND_BAR: egui::scroll_area::ScrollSource = egui::scroll_area::Scroll
     ..egui::scroll_area::ScrollSource::NONE
 };
 
+/// A properties view's vertical scroll area. Its bar is solid, with room reserved beside the
+/// content: egui's default floating bar is drawn over the content's right edge, where the plots,
+/// the "Show phase" toggle and the band columns sit.
+fn props_scroll(ui: &mut egui::Ui, add: impl FnOnce(&mut egui::Ui)) {
+    ui.scope(|ui| {
+        ui.spacing_mut().scroll = egui::style::ScrollStyle::solid();
+        egui::ScrollArea::vertical().auto_shrink([false, false]).scroll_source(WHEEL_AND_BAR).show(ui, add);
+    });
+}
+
 impl App {
-    // ---- param panel ----
-    // The crossover editor needs a wider panel (per-band control columns); widen when one is
-    // selected. Resizable so the user can adjust either way.
-    // The crossover AND parametric-EQ editors need a wider panel (per-band control columns).
+    /// The Properties side panel: the selected node's (or wire's) properties under a fixed header.
     pub(crate) fn properties_panel(&mut self, root: &mut egui::Ui) {
         // One panel id, so its width only changes when the user drags it: selecting another cell or
         // switching a family variant (e.g. to the fixed-curve limiter) must not resize the panel.
@@ -169,7 +176,7 @@ impl App {
             });
             // Everything under the header scrolls when it's taller than the window. No drag-to-scroll:
             // dragging faders / plot handles must never scroll the panel instead.
-            egui::ScrollArea::vertical().auto_shrink([false, false]).scroll_source(WHEEL_AND_BAR).show(ui, |ui| {
+            props_scroll(ui, |ui| {
                 // single selected wire → routing controls
                 let one_wire = if self.sel_nodes.is_empty() && self.sel_wires.len() == 1 {
                     Some(self.sel_wires[0]).filter(|&wi| wi < self.wires.len())
@@ -262,9 +269,7 @@ impl App {
                 egui::ViewportBuilder::default().with_title(&title).with_inner_size([380.0, 560.0]),
                 |vctx, _class| {
                     egui::CentralPanel::default().show(vctx, |ui| {
-                        egui::ScrollArea::vertical().scroll_source(WHEEL_AND_BAR).show(ui, |ui| {
-                            self.node_props_body(ui, idx);
-                        });
+                        props_scroll(ui, |ui| self.node_props_body(ui, idx));
                     });
                     self.note_viewport_interaction(vctx);
                     // the user closed the OS window (title-bar X / Alt-F4)

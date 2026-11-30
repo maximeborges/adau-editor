@@ -59,7 +59,7 @@ and milestones are in [NATIVE-PLAN.md](NATIVE-PLAN.md).
 | `Native.Mixer` | Mixer, Source select, Crossfade, Router | Channels, Inputs, Outputs; per output Mode (Mix, Mix clickless, Select, Select clickless, Crossfade, Route), control pin, Crossfade A / B; Route input, Route pin | Selected (per Select output), Routed to | the mixers and `AdderAlg`, `XFadeAlg`, the index muxes and Mux Switches, the index demuxes (see [Mixer / router](#mixer--router-nativemixer-nativemixerrs)) |
 | `Native.Delay` | Delay | Channels, Max delay (count, fits data RAM), Linked | – | `MultCtrlDelGrowAlg` |
 | `Native.Compressor` | Compressor, Limiter, Noise gate | Channels, Detector (RMS / Peak), Linked, Post gain | Soft knee | the RMS "Lower Range" and double-precision peak compressors (see below) |
-| `Native.Crossover` | Crossover | Channels, Ways (2..6), Precision, Fold polarity, 2/3-way MID and 2-way HIGH Invert | every other band's Invert | `CrossoverFilter{2,3}WayAlg{SP,DP}` |
+| `Native.Crossover` | Crossover | Channels, Ways (2..6), Precision, Fold polarity, Phase-aligned (designer), 2/3-way MID and 2-way HIGH Invert | every other band's Invert | `CrossoverFilter{2,3}WayAlg{SP,DP}` |
 | `Native.Sine` | Sine, Quadrature sine | Outputs | On | `sin_lookupAlg1940`, `sin_lookupPhase` |
 | `Native.Oscillator` | Square, Triangle, Saw, Pulse | Shape | On, Round (pulse) | `SquareAlg`, `TriAlg`, `SawAlg`, `PulseAlg` |
 | `Native.Noise` | White noise, Pink noise | Color, Channels | On | `WhiteNAlgNew`, `WhiteNAlgNew2`, `PinkFAlg` |
@@ -160,8 +160,11 @@ it, plus an `EQ1940Invert`. Decisions behind the `replaces` lists:
   EQ's band sliders are the columns, so only Output Gain stays a slider. **Native.Crossover** has
   its own designer (`editor/src/native_crossover.rs`, `App::native_crossover_editor`) for any way
   count: the crossover plot shared with the SigmaStudio crossover cells' designer
-  (`properties::crossover_plot`) with a draggable handle per split (two when the split is unlinked),
-  a Link checkbox per split, and a column per band with its low corner (high-pass edge: frequency,
+  (`properties::crossover_plot`: each band's magnitude, the **Sum** of the bands' complex
+  responses in white, so gains, polarity and phase show, and the sum's wrapped phase in a small
+  plot below) with a draggable handle per split (two when the split is unlinked),
+  a Link checkbox per split, the Phase-aligned checkbox (3+ ways; greyed out with a reason unless
+  every split is Linkwitz-Riley of one order), and a column per band with its low corner (high-pass edge: frequency,
   type), high corner (low-pass edge), gain and Invert; Channels, Ways and Precision stay generic
   settings, every Invert is in the designer, and there are no sliders. A way or channel change goes
   through `App::set_native_crossover`, which moves each output wire to the pin of the same (channel,
@@ -435,7 +438,9 @@ default (`Crossover::default()`, also what a project with a missing field loads)
 since a speaker is usually split in pairs. Double precision, folded. One preset rather than one
 per way count: the way count is the first thing the panel offers, and old "Crossover 2-way" /
 "Crossover 3-way" favourites map to it (`toolbox::toolbox_key`). It is filed under Filters & EQ,
-with the SigmaStudio crossover cells (the "Crossovers" category is gone).
+with the SigmaStudio crossover cells (the "Crossovers" category is gone). Raising the Ways setting
+from 2 turns **phase alignment** on (below); the constructors (`two_way`, `three_way`, `with_ways`,
+`from_design`) and files without the field are parallel.
 
 **Model.** `ways` bands, LOW first, and `ways − 1` splits. Split `k` is the boundary between band
 `k` and band `k + 1` and has two edges, as SigmaStudio's cells do: the low-pass ending band `k`
@@ -457,6 +462,7 @@ as SigmaStudio's 3-way MID). Band names: Low, High; Low, Mid, High; past 3 ways 
 | `splits[k].linked` | tunable | one corner for both edges: the low-pass edge's |
 | `bands[b].gain_db` | tunable | band gain on the band's first section, −60..+12 dB (SigmaStudio's editor: ±10) |
 | `bands[b].invert` | tunable (see below) | band polarity |
+| `phase_aligned` | structural where it applies (`Crossover::aligned`: 3+ ways, every split Linkwitz-Riley of one order on both edges) | chained splits plus all-passes, so the bands sum flat (below); a checkbox in the designer, greyed out where it can't apply |
 
 - **Max ways: 6.** A stereo 6-way uses all 12 outputs of the ADAU1701 (4 DACs, 8 serial outputs),
   and the steepest type everywhere (Linkwitz-Riley 48) in double precision still fits the program
@@ -532,9 +538,9 @@ as SigmaStudio's 3-way MID). Band names: Low, High; Low, Mid, High; past 3 ways 
   High Frequency; 3-way: Low, Mid Low, Mid High, High Frequency; past 3 ways "Mid A Low Frequency",
   …; a linked split moves both), then band gains. Types, links, precision and folding are settings;
   the Invert switches are settings, tunable where the polarity is.
-- **Reference**: 2 and 3 ways: one mono `CrossoverFilter{2,3}WayAlg{SP,DP}` per channel with the
-  same design, plus an `EQ1940Invert` per channel after an inverted MID / 2-way HIGH band. Past 3
-  ways SigmaStudio has no cell: the block is its own reference (`native::own_reference`), so
+- **Reference**: 2 and 3 ways (parallel): one mono `CrossoverFilter{2,3}WayAlg{SP,DP}` per channel
+  with the same design, plus an `EQ1940Invert` per channel after an inverted MID / 2-way HIGH band.
+  Past 3 ways, or phase aligned, SigmaStudio has no cell: the block is its own reference (`native::own_reference`), so
   Compatible mode compiles the native code, as for `Native.GpioOut` (class C).
 - **Validation, 2 and 3 ways**: class A, folded and unfolded, against the reference at 1, 2 and 8
   channels, 2/3-way, SP/DP and mixed edge types across a mid-run Live edit (corners, gains,
@@ -560,14 +566,87 @@ as SigmaStudio's 3-way MID). Band names: Low, High; Low, Mid, High; past 3 ways 
   and Optimised compile the same program (`fold: false` too); tunables (corners, gains, every
   polarity, links, same-shape types) keep the layout, equal structure keys ⇔ same layout across way
   counts; every Invert is a tunable setting.
-- **The sum is not flat past 2 ways.** Each band is only its own two edges (SigmaStudio's 3-way
-  structure, kept for N ways), so near a corner the bands further away still
+- **The parallel sum is not flat past 2 ways.** Each band is only its own two edges
+  (SigmaStudio's 3-way structure, kept for N ways), so near a corner the bands further away still
   add a little, in another phase: the plain sum deviates from 0 dB by 0.08 dB for SigmaStudio's
   default 3-way (250 Hz / 3 kHz), 1.30 / 2.79 / 3.79 dB for the 4 / 5 / 6-way default corners
-  (about two octaves apart); delaying each band by the all-pass of the splits above it (a
-  phase-aligned design) leaves 0.36 / 0.69 / 0.90 dB. A flat Linkwitz-Riley sum needs a tree: band
-  `k` also through the high-passes of the splits below it and the all-passes of those above
-  (about 1.5× the sections for 6 ways); not implemented. A 2-way sums flat (within 0.05 dB, tested).
+  (about two octaves apart) and dips −4.7 dB at 153 Hz for a 4-way Linkwitz-Riley 24 at 80 / 200 /
+  1200 Hz. Delaying each parallel band by the all-pass of the splits above it is not enough
+  (0.36 / 0.69 / 0.90 dB left at the default corners): band `k` also has to go through the
+  high-passes of every split below it. A 2-way sums flat (within 0.05 dB, tested).
+- **Phase aligned** (`phase_aligned`, `Crossover::aligned`): the splits are **chained**. Split `k`
+  runs on split `k − 1`'s high-pass output: band `k` is split `k`'s low-pass reading that output,
+  and split `k`'s high-pass feeds split `k + 1` (the last one is the HIGH band). The shared
+  high-pass is computed once (a chain reads the previous chain's output history directly, as a
+  band's next section does: `filter::XoChain`, `filter::crossover_chains_ir_body`), so the edge
+  sections are the parallel layout's, no more. Every band below a split then goes through that
+  split's **all-pass**: for a Linkwitz-Riley split, `LP + HP` (`LP − HP` for Linkwitz-Riley 12 / 36,
+  built on odd-order Butterworths) is `B(−s)/B(s)` with `B` the Butterworth denominator both edges
+  share, which the bilinear transform keeps: one all-pass section per distinct Butterworth section
+  (`filter::linkwitz_riley_allpass`, `Biquad::allpass_of`; one biquad for LR24, two for LR48, a
+  biquad and a first-order section for LR36, one first-order section for LR12). From the top split
+  down, the bands above split `k` add up to the product of the all-passes of splits `k..`, so the
+  whole sum is the product of every split's all-pass: flat. Program order per channel: band 0
+  (LP0, then the all-passes of splits 1..), HP0, band 1, HP1, …, band N − 2, HP N − 2 (= HIGH), so
+  every chain follows the one it reads. Band gain and polarity go on the band's first own section
+  (its low-pass; the HIGH band's high-pass), folded as for the parallel block.
+  - **Non-Linkwitz-Riley types** (Butterworth, Bessel) have no all-pass sum (Butterworth 12 / 24
+    peak +3 dB or notch, Bessel neither), and a split with different orders on its two edges
+    neither; there's no clean equivalent, so phase alignment applies only when every split is
+    Linkwitz-Riley of one order on both edges (`Crossover::can_phase_align`). Otherwise the flag
+    stays stored but the block compiles parallel, and the designer greys the checkbox out with a
+    short reason. So a same-shape type change (Linkwitz-Riley 24 ⇄ Butterworth 24) that turns
+    alignment on or off rebuilds the program (it is in the structure key). Unlinked corners keep
+    alignment (the all-pass follows the low-pass edge); the sum is then only as flat as the
+    corners agree.
+  - **Linkwitz-Riley 12 / 36** sum flat with every other band inverted, as their 2-ways do; the
+    hover help says so, the Sum curve shows it.
+  - **Band magnitudes**: LOW and the first middle band are the parallel ones exactly (the
+    all-passes change no magnitude, checked to 10⁻⁴ dB); bands above also carry the high-passes of
+    the splits below their own low corner, a little below their pass band: −0.09 dB at most above
+    −3 dB (0.24 dB down to their −6 dB point) for LR24 at 80 / 200 / 1200 Hz, 0.6 dB down to −6 dB
+    with corners an octave apart, 0.04 dB or less for LR48; LR12 most (up to 2.7 dB at −6 dB an
+    octave apart).
+  - **Cost**: one all-pass per (band, split above it), `(N − 1)(N − 2) / 2` per channel
+    (`phase_aligned_cost` asserts it and prints the table). Instructions, data, parameters per
+    channel, Linkwitz-Riley 24:
+
+    | Ways | SP parallel | SP aligned | DP parallel | DP aligned |
+    |---|---|---|---|---|
+    | 3 | 59, 30, 40 | 66, 33, 45 | 83, 54, 40 | 93, 60, 45 |
+    | 4 | 88, 43, 60 | 109, 52, 75 | 124, 79, 60 | 154, 97, 75 |
+    | 5 | 117, 56, 80 | 159, 74, 110 | 165, 104, 80 | 225, 140, 110 |
+    | 6 | 146, 69, 100 | 216, 99, 150 | 206, 129, 100 | 306, 189, 150 |
+
+    Linkwitz-Riley 48 in stereo: a phase-aligned 6-way fits in single precision (426 per
+    channel) and a 5-way in double (445), a 6-way in double doesn't (606).
+  - **Reference**: none in SigmaStudio, at any way count: the block is its own reference
+    (`native::own_reference`), so Compatible mode compiles it too (class C), and `fold` doesn't
+    apply (there is no unfolded code). The parameters are shared across channels as for the
+    parallel block, the all-passes' included. Analyze (`reconstruct.rs`) doesn't recognise the
+    chained layout yet.
+  - **Validation** (class C, `phase_aligned_*` in `engine/tests/native_crossover.rs`): 3 to 6 ways,
+    Linkwitz-Riley 12 / 24 / 48, SP and DP, three corner spacings (the defaults, an octave apart,
+    80 / 200 / 1200 Hz …), stereo for one spacing: the computed sum
+    (`Crossover::sum_response`, the 5.23 coefficients in the compiled topology) is flat within
+    0.05 dB (worst 0.032 dB, LR48 at a 60 Hz corner at 20 Hz: the 5.23 rounding of that section);
+    measured in the simulator with a multitone (every sixth octave from 20 Hz to 20 kHz plus the
+    corners, whole hertz, one second after settling, so the tones and any DC offset are orthogonal)
+    the sum is flat within 0.05 dB in both precisions (worst 0.032 dB both) and every band is its
+    computed complex response within −60 dB (SP, worst −74.6 dB) / −120 dB (DP, worst −148.7 dB)
+    of the input; a sine fit at 7 frequencies agrees for the 80 / 200 / 1200 Hz 4-way, whose
+    parallel sum dips; hazard-clean programs; channels identical. Corners, gains, every polarity
+    and unlinked corners are parameter writes (`same_layout`, non-empty `param_diff`); equal
+    structure keys ⇔ same layout across on / off, ways, precision, LR24 ⇄ LR48 and
+    LR24 ⇄ Butterworth 24; every control lists the coefficients it writes (unit test); files
+    without the field load off with the same program (`phase_alignment_is_off_in_older_files`, and
+    the editor's older-project test). Impulse responses are not used: a single-precision
+    low-frequency section holds a DC offset after an impulse (its rounding dead band), which a
+    step-free multitone measurement ignores.
+- **Responses** (`Crossover::band_responses`, `sum_response`; `filter::crossover_chain_responses`;
+  `filter::Crossover::band_responses` for the SigmaStudio cells): every band's complex response as
+  compiled (5.23 coefficients, gain, polarity, the topology), which the designer plots with the
+  sum and its phase.
 - **Replaces**: `CrossoverFilter2WayAlgSP`, `CrossoverFilter2WayAlgDP`, `CrossoverFilter3WayAlgSP`,
   `CrossoverFilter3WayAlgDP` (`crossover::REPLACES`), plus the `EQ1940Invert` after a band.
 - **Cost** (instructions, data, parameters; folded vs reference): 1-ch 2-way LR24 DP 42, 29, 20 vs

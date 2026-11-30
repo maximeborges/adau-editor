@@ -877,7 +877,8 @@ fn n_way_configs() -> Vec<Crossover> {
 /// The sum is not flat: like SigmaStudio's 3-way, a middle band is only its own two edges and the
 /// HIGH band only its high-pass, so near a corner the bands further away still add a little, in
 /// another phase. The deviation from 0 dB is printed (plain, and with each band delayed by the
-/// all-pass of the splits above it, which leaves the corners' own mismatch).
+/// all-pass of the splits above it, which leaves the corners' own mismatch). The phase-aligned
+/// layout sums flat: [`phase_aligned_bands_sum_flat`].
 #[test]
 fn n_way_crossovers_split_and_sum_as_designed() {
     for x in n_way_configs() {
@@ -1117,4 +1118,352 @@ fn two_and_three_way_settings_from_older_files_load_unchanged() {
         let mp = rmp_serde::to_vec_named(&got).unwrap();
         assert_eq!(rmp_serde::from_slice::<NativeBlock>(&mp).unwrap(), got);
     }
+}
+
+// ---- Phase aligned (class C: no SigmaStudio equivalent) ----
+
+/// Every output's complex response (by channel, then band; the first `outputs`) at each of
+/// `freqs` (whole hertz), measured in the simulator with one multitone: a sine per frequency
+/// (Schroeder phases, 0.08 each, so the sum stays below 1.0) on every channel, settled for half a
+/// second, then one second of output. Over a whole second the tones are orthogonal to each other
+/// and to a constant, so each output's DFT at a tone divided by the input's is the response there,
+/// untouched by the other tones and by any DC offset the core's rounding leaves (single-precision
+/// low-frequency sections hold one: a step or impulse can't be measured through them that way).
+fn multitone(
+    p: &CompiledProgram,
+    channels: usize,
+    outputs: usize,
+    freqs: &[f64],
+) -> Vec<Vec<filter::Complex>> {
+    let k = freqs.len() as f64;
+    let amp = 0.08 * (1 << 23) as f64;
+    let phase: Vec<f64> =
+        (0..freqs.len()).map(|i| -std::f64::consts::PI * (i * i.saturating_sub(1)) as f64 / k).collect();
+    let (settle, len) = (24_000, FS_DEFAULT as usize);
+    let x: Vec<i64> = (0..settle + len)
+        .map(|n| {
+            let t = n as f64 / FS_DEFAULT;
+            let v: f64 = freqs
+                .iter()
+                .zip(&phase)
+                .map(|(&f, &ph)| (2.0 * std::f64::consts::PI * f * t + ph).sin())
+                .sum();
+            (amp * v).round() as i64
+        })
+        .collect();
+    let mut sim = Sim::new(p);
+    let res = sim.run(settle + len, |n| vec![x[n]; channels]);
+    freqs
+        .iter()
+        .map(|&f| {
+            assert_eq!(f.fract(), 0.0, "{f} Hz: whole hertz only");
+            let (mut xin, mut ys) = (filter::Complex::ZERO, vec![filter::Complex::ZERO; outputs]);
+            for (n, o) in res.iter().enumerate().skip(settle) {
+                let (s, c) = (2.0 * std::f64::consts::PI * f * n as f64 / FS_DEFAULT).sin_cos();
+                let e = filter::Complex { re: c, im: -s };
+                xin = xin + e * x[n] as f64;
+                for (y, &d) in ys.iter_mut().zip(&DIGOUTS) {
+                    *y = *y + e * o[d as usize] as f64;
+                }
+            }
+            let d = xin.re * xin.re + xin.im * xin.im;
+            ys.iter()
+                .map(|y| filter::Complex {
+                    re: (y.re * xin.re + y.im * xin.im) / d,
+                    im: (y.im * xin.re - y.re * xin.im) / d,
+                })
+                .collect()
+        })
+        .collect::<Vec<Vec<_>>>()
+        .into_iter()
+        .fold(vec![Vec::new(); outputs], |mut acc, row| {
+            for (o, v) in row.into_iter().enumerate() {
+                acc[o].push(v);
+            }
+            acc
+        })
+}
+
+/// `ways` corners for a corner set: the defaults, an octave apart, or 80 / 200 / 1200 Hz (then
+/// 4 kHz, 12 kHz).
+fn aligned_corners(ways: usize, set: usize) -> Vec<f64> {
+    match set {
+        0 => Crossover::with_ways(1, ways).splits.iter().map(|s| s.low_pass.freq).collect(),
+        1 => (0..ways - 1).map(|k| 125.0 * 2f64.powi(k as i32)).collect(),
+        _ => [80.0, 200.0, 1200.0, 4000.0, 12_000.0][..ways - 1].to_vec(),
+    }
+}
+
+/// A phase-aligned crossover of `ways` ways, every split `ty` at `corners`, with the polarity a
+/// flat sum needs (Linkwitz-Riley 12 / 36: every other band inverted, as for a 2-way).
+fn aligned(
+    channels: u16,
+    ways: usize,
+    ty: CrossoverType,
+    corners: &[f64],
+    precision: Precision,
+) -> Crossover {
+    let mut x = Crossover { precision, phase_aligned: true, ..Crossover::with_ways(channels, ways) };
+    for (s, &f) in x.splits.iter_mut().zip(corners) {
+        *s = Split::new(ty, f);
+    }
+    if ty.allpass_is_difference() {
+        for (b, band) in x.bands.iter_mut().enumerate() {
+            band.invert = b % 2 == 1;
+        }
+    }
+    assert!(x.aligned());
+    x
+}
+
+/// Frequencies checked (whole hertz): 20 Hz to 20 kHz in sixth-octave steps, plus the corners.
+fn sweep(corners: &[f64]) -> Vec<f64> {
+    let mut f: Vec<f64> =
+        (0..=60).map(|k| (20.0 * 2f64.powf(k as f64 / 6.0)).round()).filter(|&f| f <= 20_000.0).collect();
+    f.extend(corners);
+    f.sort_by(f64::total_cmp);
+    f.dedup();
+    f
+}
+
+/// Phase aligned, 3 to 6 ways, Linkwitz-Riley 12 / 24 / 48, single and double precision, three
+/// corner spacings (the defaults, an octave apart, 80 / 200 / 1200 Hz …): the bands add up flat.
+/// Computed ([`Crossover::sum_response`]: within 0.05 dB) and measured in the simulator (impulse
+/// response, DFT at each frequency): every band is its computed response (within 0.05 dB
+/// wherever it is above −40 dB, −30 dB in single precision), the measured sum is flat within
+/// 0.05 dB in double precision and [`SP_SUM_DB`] in single, the stereo channels are identical.
+#[test]
+fn phase_aligned_bands_sum_flat() {
+    let mut configs = Vec::new();
+    for ways in 3..=sigma100::native::crossover::MAX_WAYS {
+        for ty in [LinkwitzRiley12, LinkwitzRiley24, LinkwitzRiley48] {
+            for set in 0..3 {
+                let corners = aligned_corners(ways, set);
+                for precision in [Precision::Single, Precision::Double] {
+                    // Stereo for one spacing, to check the channels are identical.
+                    let ch = if ty == LinkwitzRiley24 && set == 0 { 2 } else { 1 };
+                    configs.push((aligned(ch, ways, ty, &corners, precision), corners.clone()));
+                }
+            }
+        }
+    }
+    // Worst (computed sum, measured sum, band error), in dB, by precision; checked on 4 threads.
+    let check = |x: &Crossover, corners: &[f64]| -> (f64, f64, f64) {
+        let (ways, ch) = (x.ways(), x.channels as usize);
+        let what = x.structure_key() + &format!(" {corners:?}");
+        let dp = x.precision == Precision::Double;
+        let p = compile(&xo_ic(x, 0).0, &what);
+        let freqs = sweep(corners);
+        let h = multitone(&p, ch, ch * ways, &freqs);
+        for c in 1..ch {
+            assert_eq!(h[c * ways..(c + 1) * ways], h[..ways], "{what}: channel {c}");
+        }
+        let mut w = (0.0f64, 0.0f64, f64::NEG_INFINITY);
+        for (i, &f) in freqs.iter().enumerate() {
+            let computed = x.sum_response(f).db();
+            assert!(computed.abs() < 0.05, "{what}: computed sum at {f} Hz: {computed:.3} dB");
+            let got = h[..ways].iter().map(|b| b[i]).sum::<filter::Complex>().db();
+            assert!(
+                got.abs() < if dp { 0.05 } else { SP_SUM_DB },
+                "{what}: measured sum at {f} Hz: {got:.3} dB"
+            );
+            w = (w.0.max(computed.abs()), w.1.max(got.abs()), w.2);
+            for (b, want) in x.band_responses(f).into_iter().enumerate() {
+                // The core's rounding noise, in dB below the input.
+                let err = (h[b][i] - want).db();
+                w.2 = w.2.max(err);
+                assert!(
+                    err < if dp { BAND_ERR_DB.1 } else { BAND_ERR_DB.0 },
+                    "{what}: band {b} at {f} Hz: error {err:.1} dB (band at {:.1} dB)",
+                    want.db()
+                );
+            }
+        }
+        w
+    };
+    let results: Vec<(bool, (f64, f64, f64))> = std::thread::scope(|sc| {
+        let threads: Vec<_> = configs
+            .chunks(configs.len().div_ceil(4))
+            .map(|chunk| {
+                sc.spawn(move || {
+                    chunk
+                        .iter()
+                        .map(|(x, c)| (x.precision == Precision::Double, check(x, c)))
+                        .collect::<Vec<_>>()
+                })
+            })
+            .collect();
+        threads.into_iter().flat_map(|t| t.join().unwrap()).collect()
+    });
+    for dp in [false, true] {
+        let w =
+            results.iter().filter(|r| r.0 == dp).fold((0.0f64, 0.0f64, f64::NEG_INFINITY), |a, (_, r)| {
+                (a.0.max(r.0), a.1.max(r.1), a.2.max(r.2))
+            });
+        println!(
+            "phase aligned, {}: worst computed sum {:.4} dB, measured sum {:.4} dB, band error {:.1} dB",
+            if dp { "double" } else { "single" },
+            w.0,
+            w.1,
+            w.2
+        );
+    }
+}
+
+/// The largest difference allowed between a measured band and its computed response, in dB below
+/// the input (single, double precision): the core's rounding noise. Measured: −74.6 dB in single
+/// precision, −148.7 dB in double.
+const BAND_ERR_DB: (f64, f64) = (-60.0, -120.0);
+
+/// Tolerance of the measured phase-aligned sum in single precision (dB). Measured: 0.032 dB, the
+/// same as double precision and the computed sum (the deviation is the 5.23 coefficients', at
+/// the lowest corners), so the single-precision noise doesn't show in the sum.
+const SP_SUM_DB: f64 = 0.05;
+
+/// A sine through the compiled block (a least-squares fit after settling, as for the N-way checks)
+/// gives the computed complex responses, and the phase-aligned 4-way at 80 / 200 / 1200 Hz sums
+/// flat where the parallel one dips.
+#[test]
+fn phase_aligned_sine_matches_the_computed_response() {
+    let corners = [80.0, 200.0, 1200.0];
+    for precision in [Precision::Single, Precision::Double] {
+        let x = aligned(1, 4, LinkwitzRiley24, &corners, precision);
+        let parallel = Crossover { phase_aligned: false, ..x.clone() };
+        let (pa, pp) = (compile(&xo_ic(&x, 0).0, "aligned"), compile(&xo_ic(&parallel, 0).0, "parallel"));
+        for f in [40.0, 80.0, 153.0, 200.0, 500.0, 1200.0, 5000.0] {
+            let h = measured(&pa, 1, 4, f);
+            let sum = h.iter().fold(C(0.0, 0.0), |a, &c| a.add(c));
+            assert!(sum.db().abs() < 0.05, "{precision:?} aligned sum at {f} Hz: {:.3} dB", sum.db());
+            for (b, want) in x.band_responses(f).into_iter().enumerate() {
+                let err = C(h[b].0 - want.re, h[b].1 - want.im);
+                assert!(err.db() < -50.0, "{precision:?} band {b} at {f} Hz: error {:.1} dB", err.db());
+            }
+            let hp = measured(&pp, 1, 4, f);
+            let psum = hp.iter().fold(C(0.0, 0.0), |a, &c| a.add(c));
+            assert!(
+                (psum.db() - parallel.sum_response(f).db()).abs() < 0.05,
+                "{precision:?} parallel at {f}"
+            );
+        }
+        let dip = parallel.sum_response(153.0).db();
+        assert!(dip < -4.5, "parallel 4-way dips {dip:.2} dB at 153 Hz");
+    }
+}
+
+/// Phase aligned: corners (linked or not), gains and every polarity stay parameter writes and touch
+/// only the block's words; turning it on or off, or a type without an all-pass sum, changes the
+/// structure. Equal structure keys ⇔ same layout. Compatible mode compiles the block itself.
+#[test]
+fn phase_aligned_tunables_keep_the_layout() {
+    let base = Crossover { phase_aligned: true, ..Crossover::with_ways(2, 5) };
+    let with = |f: &dyn Fn(&mut Crossover)| {
+        let mut x = base.clone();
+        f(&mut x);
+        x
+    };
+    let variants = [
+        base.clone(),
+        with(&|x| x.phase_aligned = false),
+        with(&|x| x.set_ways(4)),
+        with(&|x| x.precision = Precision::Single),
+        with(&|x| x.splits[2] = Split::new(LinkwitzRiley48, 1200.0)),
+        // Same shape as Linkwitz-Riley 24, but no all-pass: parallel again.
+        with(&|x| x.splits[1] = Split::new(Butterworth24, 300.0)),
+    ];
+    let progs: Vec<CompiledProgram> =
+        variants.iter().map(|x| compile(&xo_ic(x, 0).0, &x.structure_key())).collect();
+    for (x, p) in variants.iter().zip(&progs) {
+        for (y, q) in variants.iter().zip(&progs) {
+            assert_eq!(x.structure_key() == y.structure_key(), p.same_layout(q), "{x:?} vs {y:?}");
+        }
+    }
+    let mut edits = Vec::new();
+    let mut t = base.clone();
+    for (s, f) in t.splits.iter_mut().zip([1.2, 0.8, 1.1, 0.9]) {
+        s.low_pass.freq *= f;
+    }
+    t.bands[0].gain_db = -4.0;
+    t.bands[4].gain_db = 3.0;
+    edits.push(t);
+    let mut t = base.clone();
+    for b in &mut t.bands {
+        b.invert = !b.invert;
+    }
+    edits.push(t);
+    let mut t = base.clone();
+    for s in &mut t.splits {
+        s.linked = false;
+        s.high_pass.freq *= 1.1;
+    }
+    edits.push(t);
+    for t in edits {
+        assert_eq!(t.structure_key(), base.structure_key());
+        let q = compile_ic(&xo_ic(&t, 0).0).unwrap();
+        assert!(q.same_layout(&progs[0]));
+        assert!(!q.param_diff(&progs[0]).is_empty());
+    }
+    assert!(base.settings().iter().filter(|s| s.label.ends_with("Invert")).all(|s| !s.structural));
+    // No SigmaStudio equivalent, even for 3 ways: Compatible compiles the block.
+    for x in [base.clone(), Crossover { phase_aligned: true, ..Crossover::three_way(1) }] {
+        let ic = xo_ic(&x, 0).0;
+        let (compat, _) = optimise::compile(&ic, CompilerMode::Compatible).unwrap();
+        let (opt, _) = optimise::compile(&ic, CompilerMode::Optimised).unwrap();
+        assert_eq!((&compat.program, &compat.params), (&opt.program, &opt.params), "{}", x.structure_key());
+        let unfolded = compile_ic(&xo_ic(&Crossover { fold: false, ..x.clone() }, 0).0).unwrap();
+        assert_eq!(unfolded.program, opt.program, "{}", x.structure_key());
+    }
+}
+
+/// Settings saved before phase alignment load with it off (the same program); saved on, it reads
+/// back on.
+#[test]
+fn phase_alignment_is_off_in_older_files() {
+    let json = r#"{"Crossover":{"channels":1,"ways":4,"precision":"Double","fold":true,
+        "splits":[{"low_pass":{"ty":"LinkwitzRiley24","freq":120.0},"high_pass":{"ty":"LinkwitzRiley24","freq":120.0},"linked":true},
+                  {"low_pass":{"ty":"LinkwitzRiley24","freq":600.0},"high_pass":{"ty":"LinkwitzRiley24","freq":600.0},"linked":true},
+                  {"low_pass":{"ty":"LinkwitzRiley24","freq":3500.0},"high_pass":{"ty":"LinkwitzRiley24","freq":3500.0},"linked":true}],
+        "bands":[{"gain_db":0.0,"invert":false},{"gain_db":0.0,"invert":false},{"gain_db":0.0,"invert":false},{"gain_db":0.0,"invert":false}]}}"#;
+    let got: NativeBlock = serde_json::from_str(json).unwrap();
+    assert_eq!(got, NativeBlock::Crossover(Crossover::with_ways(1, 4)));
+    let on = NativeBlock::Crossover(Crossover { phase_aligned: true, ..Crossover::with_ways(1, 4) });
+    let mp = rmp_serde::to_vec_named(&on).unwrap();
+    assert_eq!(rmp_serde::from_slice::<NativeBlock>(&mp).unwrap(), on);
+}
+
+/// Instructions per channel, parallel vs phase aligned, 3 to 6 ways, Linkwitz-Riley 24 (the table
+/// in NATIVE.md): aligned adds one all-pass section per (band, split above it), (N − 1)(N − 2) / 2,
+/// and nothing else (the chained high-passes replace the bands' own).
+#[test]
+fn phase_aligned_cost() {
+    for precision in [Precision::Single, Precision::Double] {
+        let per_section = if precision == Precision::Double { 10 } else { 7 };
+        for ways in 3..=sigma100::native::crossover::MAX_WAYS {
+            let x = Crossover { precision, ..Crossover::with_ways(1, ways) };
+            let y = Crossover { phase_aligned: true, ..x.clone() };
+            let cost = |x: &Crossover| {
+                let (ic, cell) = xo_ic(x, 0);
+                let p = compile(&ic, &x.structure_key());
+                let c = p.cell_cost.iter().find(|c| c.cell == cell).unwrap();
+                (c.instructions, c.data, c.coeffs)
+            };
+            let (a, b) = (cost(&x), cost(&y));
+            let allpasses = ((ways - 1) * (ways - 2) / 2) as u16;
+            assert_eq!(b.0, a.0 + allpasses * per_section, "{precision:?} {ways}-way");
+            println!(
+                "LR24 {precision:?} {ways}-way per channel: parallel {a:?}, phase aligned {b:?} \
+                 (instructions, data, parameters)"
+            );
+        }
+    }
+    // Linkwitz-Riley 48 everywhere in stereo: 6 ways fit in single precision, 5 in double, not 6.
+    let lr48 = |ways, precision| {
+        let mut x = Crossover { precision, phase_aligned: true, ..Crossover::with_ways(2, ways) };
+        for e in edges(&mut x) {
+            e.ty = LinkwitzRiley48;
+        }
+        compile_ic(&xo_ic(&x, 0).0)
+    };
+    assert!(lr48(6, Precision::Single).is_ok());
+    assert!(lr48(5, Precision::Double).is_ok());
+    assert!(lr48(6, Precision::Double).is_err());
 }

@@ -37,11 +37,26 @@
 //! verification path), the block emits the same `EQ1940Invert` code, so there such an inversion is
 //! structural (it adds code), as it is in Compatible mode.
 //!
-//! **Structural**: `channels`, the way count, `precision`, `fold` (2 and 3 ways), and each edge
+//! **Phase aligned** (`phase_aligned`, 3 ways and more, Linkwitz-Riley splits): the bands add up
+//! flat. In parallel (SigmaStudio's 3-way structure, kept for N ways) band `k` is split `k − 1`'s
+//! high-pass then split `k`'s low-pass, so near a corner the farther bands add in another phase
+//! and the sum dips (−4.7 dB for a 4-way Linkwitz-Riley 24 at 80 / 200 / 1200 Hz). Aligned, the
+//! splits are chained: split `k` runs on split `k − 1`'s high-pass output (computed once and
+//! shared, so no extra edge sections), and every band below a split is delayed by that split's
+//! all-pass (`LP ± HP` of a Linkwitz-Riley split, [`filter::linkwitz_riley_allpass`]). From the
+//! top split down, the bands above split `k` add up to the product of the all-passes above it, so
+//! the whole sum is the product of every split's all-pass: flat in magnitude. Costs one all-pass
+//! per (band, split above it): `(N − 1)(N − 2) / 2` per channel, each half a Linkwitz-Riley edge's
+//! sections. Other edge types have no all-pass sum, so there the option has no effect
+//! ([`Crossover::can_phase_align`]). No SigmaStudio equivalent: the block is its own reference.
+//!
+//! **Structural**: `channels`, the way count, `precision`, `fold` (2 and 3 ways), phase alignment
+//! (where it applies, [`Crossover::aligned`]), and each edge
 //! type's *section shape* ([`section_shape`]: how many sections and which are first order, which
 //! sets the code and the coefficient names). Changing an edge between types of the same shape
 //! (Linkwitz-Riley 24 ⇄ Butterworth 24 ⇄ Bessel 24, Butterworth 12 ⇄ Bessel 12, Butterworth 18 ⇄
-//! Bessel 18) is a parameter write; any other type change rebuilds the program. **Tunable**:
+//! Bessel 18) is a parameter write, unless it turns phase alignment on or off; any other type
+//! change rebuilds the program. **Tunable**:
 //! corners, band gains, polarity (except as above when unfolded or in Compatible mode), and the
 //! links.
 
@@ -49,7 +64,7 @@ use super::{
     eq::Precision, own_reference, Body, NativeBlock, NativeControl, NativeGen, NativeSetting, Reference,
     SettingKind,
 };
-use crate::filter::{self, Biquad, CrossoverEdge, CrossoverType, Pass, Ways, FS_DEFAULT};
+use crate::filter::{self, Biquad, Complex, CrossoverEdge, CrossoverType, Pass, Ways, XoChain, FS_DEFAULT};
 use crate::schematic::{Ic, PinRef};
 use serde::{Deserialize, Serialize};
 
@@ -128,6 +143,10 @@ pub struct Crossover {
     pub splits: Vec<Split>,
     /// The bands, LOW first: the way count (2..=[`MAX_WAYS`]). Structural.
     pub bands: Vec<Band>,
+    /// Phase-aligned bands (see the module docs): chained splits plus all-passes, so Linkwitz-Riley
+    /// bands add up flat. Used from 3 ways when every split can be aligned
+    /// ([`Crossover::can_phase_align`]); off in files from before it. Structural.
+    pub phase_aligned: bool,
 }
 
 impl Default for Crossover {
@@ -147,6 +166,7 @@ impl Crossover {
             fold: true,
             splits: vec![Split::new(DEFAULT_TYPE, 800.0)],
             bands: vec![Band::default(); 2],
+            phase_aligned: false,
         }
     }
 
@@ -197,7 +217,7 @@ impl Crossover {
                 ],
             ),
         };
-        Crossover { channels, precision, fold: true, splits, bands }
+        Crossover { channels, precision, fold: true, splits, bands, phase_aligned: false }
     }
 
     /// Number of output bands per channel (the way count).
@@ -242,9 +262,24 @@ impl Crossover {
         matches!(self.ways(), 2 | 3)
     }
 
-    /// Whether the body is the folded one (always beyond 3 ways: unfolded code is SigmaStudio's).
+    /// Whether the body is the folded one (always beyond 3 ways and when phase aligned: unfolded
+    /// code is SigmaStudio's).
     pub fn folded(&self) -> bool {
-        self.fold || !self.has_sigma_cell()
+        self.fold || !self.has_sigma_cell() || self.aligned()
+    }
+
+    /// Whether every split can be phase aligned: both of its edges Linkwitz-Riley of the same
+    /// order, whose low-pass and high-pass add up to an all-pass
+    /// ([`filter::linkwitz_riley_allpass`]). Other types don't: their bands don't add up to an
+    /// all-pass at the split, so there is nothing to align the other bands to.
+    pub fn can_phase_align(&self) -> bool {
+        self.splits.iter().all(|s| s.low_pass.ty.is_linkwitz_riley() && s.low_pass.ty == s.high_pass.ty)
+    }
+
+    /// Whether the program is phase aligned: [`Crossover::phase_aligned`] on, 3 ways or more (a
+    /// 2-way is aligned as it is) and [`Crossover::can_phase_align`].
+    pub fn aligned(&self) -> bool {
+        self.phase_aligned && self.ways() >= 3 && self.can_phase_align()
     }
 
     /// The split edges every channel runs, with the links applied and the values made safe
@@ -333,10 +368,112 @@ impl Crossover {
             .collect()
     }
 
-    /// Magnitude response (dB) of band `band` at `freq` Hz: the sections that compile (gain
-    /// included; polarity does not change magnitude).
+    /// Magnitude response (dB) of band `band` at `freq` Hz, as compiled ([`Crossover::band_responses`]).
     pub fn band_response_db(&self, band: usize, freq: f64) -> f64 {
-        self.band_sections().get(band).map_or(f64::NEG_INFINITY, |s| filter::response_db(s, freq, FS_DEFAULT))
+        self.band_responses(freq).get(band).map_or(f64::NEG_INFINITY, |h| h.db())
+    }
+
+    /// Every band's complex response at `freq` Hz, LOW first, as the block runs it: the chains it
+    /// compiles ([`Crossover::chains`]: parallel or phase aligned), 5.23 coefficients, band gain
+    /// and polarity. The same for every channel.
+    pub fn band_responses(&self, freq: f64) -> Vec<Complex> {
+        filter::crossover_chain_responses(&self.chains(), freq, FS_DEFAULT)
+    }
+
+    /// The bands' sum at `freq` Hz (what the outputs add up to when mixed back together).
+    pub fn sum_response(&self, freq: f64) -> Complex {
+        self.band_responses(freq).into_iter().sum()
+    }
+
+    /// The section chains every channel runs, in program order (see [`XoChain`]): one chain per
+    /// band reading the input ([`Crossover::band_sections`]), or, phase aligned
+    /// ([`Crossover::aligned`]), chained splits with all-passes.
+    pub fn chains(&self) -> Vec<XoChain> {
+        self.chain_plan().into_iter().map(|(c, _)| c).collect()
+    }
+
+    /// [`Crossover::chains`] with, per section, the split it belongs to (its edge or all-pass).
+    ///
+    /// Phase aligned, split `k` runs on the high side of split `k − 1`: band `k` is split `k`'s
+    /// low-pass (with the band's gain and polarity) reading split `k − 1`'s high-pass, followed by
+    /// the all-pass of every split above it; split `k`'s high-pass feeds split `k + 1` and is the
+    /// HIGH band for the last split (the HIGH band's gain and polarity on it). The program order
+    /// is band 0, high-pass 0, band 1, high-pass 1, …, so every chain follows the one it reads.
+    fn chain_plan(&self) -> Vec<(XoChain, Vec<usize>)> {
+        let signs = self.band_signs();
+        if !self.aligned() {
+            let e = self.edges_used();
+            return self
+                .band_sections()
+                .into_iter()
+                .enumerate()
+                .map(|(b, sections)| {
+                    // A band is split b − 1's high-pass then split b's low-pass.
+                    let hp = if b == 0 { 0 } else { section_shape(e[b - 1].1.ty).len() };
+                    let split = (0..sections.len()).map(|j| if j < hp { b - 1 } else { b }).collect();
+                    let chain = XoChain { sections, from: None, band: Some(b), sign: signs[b] };
+                    (chain, split)
+                })
+                .collect();
+        }
+        let e = self.edges_used();
+        let last = e.len() - 1;
+        let edge =
+            |x: CrossoverEdge, pass, gain| filter::crossover_sections(x.ty, pass, x.freq, gain, FS_DEFAULT);
+        let mut plan = Vec::new();
+        let mut high_side = None;
+        for (k, &(lp, hp)) in e.iter().enumerate() {
+            let mut sections = edge(lp, Pass::Low, self.gain_used(k));
+            let mut split = vec![k; sections.len()];
+            for (j, &(above, _)) in e.iter().enumerate().skip(k + 1) {
+                let ap = filter::linkwitz_riley_allpass(above.ty, above.freq, FS_DEFAULT).unwrap_or_default();
+                split.extend(std::iter::repeat_n(j, ap.len()));
+                sections.extend(ap);
+            }
+            plan.push((XoChain { sections, from: high_side, band: Some(k), sign: signs[k] }, split));
+            let top = k == last;
+            let sections = edge(hp, Pass::High, if top { self.gain_used(k + 1) } else { 0.0 });
+            let split = vec![k; sections.len()];
+            let (band, sign) = if top { (Some(k + 1), signs[k + 1]) } else { (None, 1.0) };
+            plan.push((XoChain { sections, from: high_side, band, sign }, split));
+            high_side = Some(plan.len() - 1);
+        }
+        plan
+    }
+
+    /// Coefficient indices (declaration order) of every section, by chain, with its split.
+    fn section_coeffs(&self) -> Vec<ChainCoeffs> {
+        // Unfolded, SigmaStudio's `LowInvert` [`HighInvert`] come first.
+        let mut next = if self.folded() { 0 } else { self.ways() - 1 };
+        self.chain_plan()
+            .into_iter()
+            .map(|(chain, split)| {
+                let secs = chain
+                    .sections
+                    .iter()
+                    .zip(split)
+                    .map(|(s, k)| {
+                        let n = if s.b2 == 0.0 && s.a2 == 0.0 { 3 } else { 5 };
+                        next += n;
+                        (k, (next - n..next).collect())
+                    })
+                    .collect();
+                (chain.band, secs)
+            })
+            .collect()
+    }
+
+    /// Coefficient indices of every section of split `k` (its edges and its all-passes).
+    fn split_coeffs(&self, k: usize) -> Vec<usize> {
+        let mut v: Vec<usize> = self
+            .section_coeffs()
+            .into_iter()
+            .flat_map(|(_, secs)| secs)
+            .filter(|(s, _)| *s == k)
+            .flat_map(|(_, c)| c)
+            .collect();
+        v.sort_unstable();
+        v
     }
 
     /// Every band's polarity (±1), LOW first.
@@ -375,16 +512,13 @@ impl Crossover {
         format!("CrossoverFilter{w}WayAlg{p}")
     }
 
-    /// Coefficient indices (declaration order) of each band's sections, LOW first.
+    /// Coefficient indices (declaration order) of the chain driving each band, LOW first.
     fn band_coeffs(&self) -> Vec<Vec<usize>> {
-        // Unfolded, SigmaStudio's `LowInvert` [`HighInvert`] come first.
-        let base = if self.folded() { 0 } else { self.ways() - 1 };
-        let mut next = base;
-        let mut out = Vec::new();
-        for band in self.band_sections() {
-            let n: usize = band.iter().map(|s| if s.b2 == 0.0 && s.a2 == 0.0 { 3 } else { 5 }).sum();
-            out.push((next..next + n).collect());
-            next += n;
+        let mut out = vec![Vec::new(); self.ways()];
+        for (band, secs) in self.section_coeffs() {
+            if let Some(b) = band.filter(|&b| b < out.len()) {
+                out[b] = secs.into_iter().flat_map(|(_, c)| c).collect();
+            }
         }
         out
     }
@@ -435,6 +569,9 @@ impl Crossover {
         Ok(())
     }
 }
+
+/// A chain's output band and, per section, its split and coefficient indices.
+type ChainCoeffs = (Option<usize>, Vec<(usize, Vec<usize>)>);
 
 /// The names of `ways` bands, LOW first (see [`Crossover::band_names`]).
 pub fn band_names(ways: usize) -> Vec<String> {
@@ -491,7 +628,7 @@ impl NativeGen for Crossover {
         self.check()?;
         let n = self.channels;
         let (lines, layout) = if self.folded() {
-            filter::crossover_bands_ir_body_folded(&self.band_sections(), self.dp(), n)
+            filter::crossover_chains_ir_body(&self.chains(), self.dp(), n)
         } else {
             let x = self.design().ok_or_else(|| format!("{CLASS}: no unfolded code past 3 ways"))?;
             filter::crossover_ir_body_channels(&x, self.dp(), n)
@@ -527,7 +664,7 @@ impl NativeGen for Crossover {
 
     fn coeff_values(&self) -> Vec<f64> {
         if self.folded() {
-            return filter::crossover_coeff_layout_folded(&self.band_sections(), &self.band_signs())
+            return filter::crossover_chains_coeff_layout(&self.chains())
                 .into_iter()
                 .map(|(_, v)| v)
                 .collect();
@@ -555,6 +692,9 @@ impl NativeGen for Crossover {
         if !self.folded() {
             key += &format!(" extra_inverts={:?}", self.extra_inverts());
         }
+        if self.aligned() {
+            key += " aligned";
+        }
         key
     }
 
@@ -566,6 +706,12 @@ impl NativeGen for Crossover {
         let mut out = Vec::new();
         for k in 0..self.splits.len() {
             let default = defaults.splits.get(k).map_or(1000.0, |s| s.low_pass.freq);
+            // Parallel: both bands of the split (as before); aligned: the split's own sections.
+            let corner_coeffs: Vec<usize> = if self.aligned() {
+                self.split_coeffs(k)
+            } else {
+                [k, k + 1].iter().flat_map(|&b| coeffs.get(b).cloned().unwrap_or_default()).collect()
+            };
             for label in self.corner_labels(k) {
                 out.push(NativeControl {
                     label,
@@ -575,10 +721,7 @@ impl NativeGen for Crossover {
                     hard_min: 1.0,
                     hard_max: FS_DEFAULT / 2.0 - 1.0,
                     default,
-                    coeffs: [k, k + 1]
-                        .iter()
-                        .flat_map(|&b| coeffs.get(b).cloned().unwrap_or_default())
-                        .collect(),
+                    coeffs: corner_coeffs.clone(),
                 });
             }
         }
@@ -647,7 +790,8 @@ impl NativeGen for Crossover {
             let label = format!("{name} Invert");
             let help = "Invert this band's polarity.";
             let band = coeffs.get(b).cloned().unwrap_or_default();
-            s.push(if !self.has_sigma_cell() {
+            s.push(if !self.has_sigma_cell() || self.aligned() {
+                // No SigmaStudio cell to match (past 3 ways, or phase aligned): folded polarity.
                 NativeSetting::tunable(label, SettingKind::Flag, help, band)
             } else {
                 // Compatible mode builds SigmaStudio's cell, which has a polarity word for LOW and
@@ -681,7 +825,14 @@ impl NativeGen for Crossover {
     fn set_setting(&mut self, k: usize, value: u32) -> bool {
         match k {
             0 => self.channels = value.clamp(1, MAX_CHANNELS as u32) as u16,
-            1 => self.set_ways(value as usize),
+            1 => {
+                // A 2-way turned into more ways starts phase aligned, so its bands add up flat.
+                let was = self.ways();
+                self.set_ways(value as usize);
+                if was == 2 && self.ways() > 2 {
+                    self.phase_aligned = true;
+                }
+            }
             2 => self.precision = if value == 0 { Precision::Single } else { Precision::Double },
             k => match self.bands.get_mut(k - 3) {
                 Some(b) => b.invert = value != 0,
@@ -717,12 +868,14 @@ impl NativeGen for Crossover {
     }
 
     /// 2 and 3 ways: one mono SigmaStudio crossover per channel with the same design, plus an
-    /// `EQ1940Invert` per channel after a band it can't invert. Past 3 ways: the block itself.
+    /// `EQ1940Invert` per channel after a band it can't invert. Past 3 ways, or phase aligned
+    /// (SigmaStudio has no such crossover): the block itself.
     fn reference(&self) -> Reference {
         if self.body().is_err() {
             return Reference::default();
         }
-        let Some(design) = self.design() else {
+        let design = if self.aligned() { None } else { self.design() };
+        let Some(design) = design else {
             return own_reference(NativeBlock::Crossover(self.clone()));
         };
         let (n, nb) = (self.channels as usize, self.band_count());
@@ -773,6 +926,8 @@ struct Saved {
     splits: Option<Vec<Split>>,
     #[serde(skip_serializing_if = "Option::is_none")]
     bands: Option<Vec<Band>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    phase_aligned: Option<bool>,
     // The 2/3-way fields.
     #[serde(skip_serializing)]
     low: Option<CrossoverEdge>,
@@ -817,6 +972,7 @@ impl From<Crossover> for Saved {
             fold: Some(x.fold),
             splits: Some(x.splits),
             bands: Some(x.bands),
+            phase_aligned: Some(x.phase_aligned),
             ..Saved::default()
         }
     }
@@ -837,6 +993,8 @@ impl From<Saved> for Crossover {
             fold: s.fold.unwrap_or(d.fold),
             splits: d.splits,
             bands: d.bands,
+            // Files from before phase alignment keep their (parallel) program.
+            phase_aligned: s.phase_aligned.unwrap_or(false),
         };
         if let (Some(splits), Some(bands)) = (s.splits, s.bands) {
             (x.splits, x.bands) = (splits, bands);
@@ -1019,5 +1177,132 @@ mod tests {
             assert_eq!(x.band_sections(), x.design().unwrap().bands());
         }
         assert!(Crossover::with_ways(1, 4).design().is_none());
+    }
+
+    /// Phase alignment applies from 3 ways, to splits whose edges are both Linkwitz-Riley of one
+    /// order; it is in the structure key only where it applies.
+    #[test]
+    fn phase_alignment_needs_linkwitz_riley_splits() {
+        use CrossoverType::*;
+        let mut x = Crossover { phase_aligned: true, ..Crossover::with_ways(1, 4) };
+        assert!(x.aligned());
+        let key = x.structure_key();
+        assert!(key.ends_with(" aligned"), "{key}");
+        assert_eq!(key.replace(" aligned", ""), Crossover::with_ways(1, 4).structure_key());
+        // Same section shape, but no all-pass sum: the program goes back to parallel.
+        x.splits[1].high_pass.ty = Butterworth24;
+        x.splits[1].low_pass.ty = Butterworth24;
+        assert!(!x.can_phase_align() && !x.aligned());
+        assert_ne!(x.structure_key(), key);
+        x.splits[1].low_pass.ty = LinkwitzRiley48;
+        x.splits[1].high_pass.ty = LinkwitzRiley24;
+        assert!(!x.aligned(), "edges of different orders");
+        for ty in [LinkwitzRiley12, LinkwitzRiley36, LinkwitzRiley48] {
+            x.splits[1] = Split::new(ty, 600.0);
+            assert!(x.aligned(), "{ty:?}");
+        }
+        let two = Crossover { phase_aligned: true, ..Crossover::two_way(1) };
+        assert!(!two.aligned());
+        assert_eq!(two.structure_key(), Crossover::two_way(1).structure_key());
+        assert_eq!(two.coeff_values(), Crossover::two_way(1).coeff_values());
+    }
+
+    /// Raising a 2-way to more ways turns phase alignment on; other way changes leave it as it is.
+    /// The SigmaStudio-shaped constructors are parallel.
+    #[test]
+    fn raising_a_two_way_turns_phase_alignment_on() {
+        let mut x = Crossover::two_way(2);
+        assert!(!x.phase_aligned);
+        assert!(x.set_setting(1, 4));
+        assert!(x.phase_aligned && x.aligned());
+        x.phase_aligned = false;
+        x.set_setting(1, 5);
+        assert!(!x.phase_aligned);
+        x.set_setting(1, 2);
+        x.set_setting(1, 3);
+        assert!(x.phase_aligned);
+        for x in [Crossover::default(), Crossover::three_way(1), Crossover::with_ways(1, MAX_WAYS)] {
+            assert!(!x.phase_aligned);
+        }
+    }
+
+    /// Aligned, band `k` is the high-passes of every split below it, its own low-pass and the
+    /// all-passes of the splits above: its magnitude is the chained bands' (the all-passes change
+    /// none), and the bands add up flat. Parallel, the sum dips.
+    #[test]
+    fn aligned_bands_are_chained_splits_and_add_up_flat() {
+        let mut x = Crossover::with_ways(1, 4);
+        for (s, f) in x.splits.iter_mut().zip([80.0, 200.0, 1200.0]) {
+            *s = Split::new(DEFAULT_TYPE, f);
+        }
+        x.bands[2].gain_db = -3.0;
+        x.bands[3].gain_db = 2.0;
+        let parallel = x.clone();
+        x.phase_aligned = true;
+        let sec = |k: usize, pass, gain| {
+            filter::crossover_sections(DEFAULT_TYPE, pass, x.splits[k].low_pass.freq, gain, FS_DEFAULT)
+        };
+        let (mut dip, mut worst): (f64, f64) = (0.0, 0.0);
+        let mut f = 10.0;
+        while f < 20_000.0 {
+            let h = x.band_responses(f);
+            for (b, hb) in h.iter().enumerate() {
+                let mut chained: Vec<Biquad> = (0..b).flat_map(|k| sec(k, Pass::High, 0.0)).collect();
+                if b < 3 {
+                    chained.extend(sec(b, Pass::Low, x.bands[b].gain_db));
+                } else {
+                    let g = chained.len() - 2;
+                    chained.splice(g.., sec(2, Pass::High, x.bands[3].gain_db));
+                }
+                // As the core holds them (5.23): deep in the stop bands that moves the response.
+                let chained: Vec<Biquad> = chained.iter().map(Biquad::quantised).collect();
+                let want = filter::response_db(&chained, f, FS_DEFAULT);
+                if want > -80.0 {
+                    assert!((hb.db() - want).abs() < 1e-3, "band {b} at {f} Hz: {} vs {want}", hb.db());
+                }
+            }
+            // LOW and the first middle band are the parallel ones, exactly (the bands above also
+            // carry the lower splits' high-passes, a little below their pass band).
+            let par = parallel.band_responses(f);
+            for b in 0..2 {
+                if par[b].db() > -80.0 {
+                    assert!((h[b].db() - par[b].db()).abs() < 1e-4, "band {b} at {f} Hz");
+                }
+            }
+            // Gains off, the sum is flat; parallel it isn't.
+            let flat = Crossover { bands: vec![Band::default(); 4], ..x.clone() };
+            worst = worst.max(flat.sum_response(f).db().abs());
+            let par = Crossover { bands: vec![Band::default(); 4], ..parallel.clone() };
+            dip = dip.min(par.sum_response(f).db());
+            f *= 1.01;
+        }
+        assert!(worst < 0.01, "aligned sum within {worst} dB");
+        assert!(dip < -4.5, "parallel sum dips {dip} dB");
+    }
+
+    /// Every control and tunable setting writes only the coefficients it lists, aligned or not.
+    #[test]
+    fn controls_list_the_coefficients_they_write() {
+        for x in [
+            Crossover::three_way(2),
+            Crossover::with_ways(1, 5),
+            Crossover { phase_aligned: true, ..Crossover::three_way(1) },
+            Crossover { phase_aligned: true, ..Crossover::with_ways(1, 6) },
+        ] {
+            let old = x.coeff_values();
+            for (k, c) in x.controls().iter().enumerate() {
+                let mut t = x.clone();
+                for s in &mut t.splits {
+                    s.linked = false;
+                }
+                let v = x.control_value(k).unwrap();
+                t.set_control(k, v * 1.1 + 0.5);
+                assert_eq!(t.structure_key(), x.structure_key());
+                let new = t.coeff_values();
+                let changed: Vec<usize> = (0..old.len()).filter(|&i| old[i] != new[i]).collect();
+                assert!(!changed.is_empty(), "{}: {}", x.structure_key(), c.label);
+                assert!(changed.iter().all(|i| c.coeffs.contains(i)), "{}: {}", x.structure_key(), c.label);
+            }
+        }
     }
 }

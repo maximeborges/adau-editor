@@ -325,8 +325,40 @@ bands`) and the program is the one validated above; past 3 ways nothing changes 
 
 Each extra way adds one low-pass and one high-pass edge per channel and one output store (+41
 instructions per channel with Linkwitz-Riley 24 in double precision; the table is in NATIVE.md).
-Linkwitz-Riley bands meet at −6 dB at every corner, but past 2 ways the bands don't sum flat: a
-middle band is only its own two edges and the HIGH band only its high-pass, so near a corner the
-farther bands add a little in another phase (0.08 dB for SigmaStudio's default 3-way, about 1.3 dB
-for corners two octaves apart; NATIVE.md has the numbers). Validation is functional (class C):
-NATIVE.md, "Validation, 4 to 6 ways".
+Validation is functional (class C): NATIVE.md, "Validation, 4 to 6 ways".
+
+### Why a parallel N-way doesn't sum flat, and the phase-aligned layout
+
+A Linkwitz-Riley split sums to an all-pass: with `B` the Butterworth denominator both of its edges
+share, `LP = 1/B²` and `HP = s²ⁿ/B²` (as `sⁿ·sⁿ`), so `LP + HP = B(−s)/B(s)` for an even
+Butterworth order `n` (LR24, LR48), and `LP − HP = B(−s)/B(s)` for an odd one (LR12, LR36, whose
+2-ways sum flat with one band inverted). A 2-way is therefore flat in magnitude.
+
+Past 2 ways, SigmaStudio's 3-way structure (kept for N ways: band `k` = split `k − 1`'s high-pass
+then split `k`'s low-pass, every band reading the input) is not: the LOW band never sees the upper
+splits and the HIGH band never sees the lower ones, so near a corner the farther bands add in a
+phase the neighbouring pair doesn't account for. Computed from the compiled coefficients
+(`native::crossover::Crossover::sum_response`): 0.08 dB off for SigmaStudio's default 3-way
+(250 Hz / 3 kHz), 3.9 dB for a 3-way at 80 / 200 Hz, −4.7 dB at 153 Hz for a 4-way Linkwitz-Riley
+24 at 80 / 200 / 1200 Hz, 1.3 / 2.8 / 3.8 dB at the 4 / 5 / 6-way default corners. All-passes on
+the parallel bands alone leave 0.4–0.9 dB.
+
+**Phase aligned** (`Native.Crossover`'s `phase_aligned`, no SigmaStudio equivalent): the splits
+are chained, split `k` running on split `k − 1`'s high-pass output (computed once, so no more edge
+sections than in parallel), and every band below a split also goes through that split's all-pass
+(`filter::linkwitz_riley_allpass`: one all-pass section, `(a2 + a1 z⁻¹ + z⁻²)/(1 + a1 z⁻¹ + a2 z⁻²)`
+or its first-order form, per distinct Butterworth section of the split's low-pass edge; the
+bilinear transform keeps `B(−s)/B(s)` exact). So
+
+```
+band k = HP₀ · … · HPₖ₋₁ · LPₖ · APₖ₊₁ · … · AP_{N−2}      (the HIGH band: HP₀ · … · HP_{N−2})
+```
+
+and from the top split down, `LPₖ·A + HPₖ·(sum above) = (LPₖ ± HPₖ)·A`: the bands sum to
+`AP₀ · … · AP_{N−2}`, flat. The cost is `(N − 1)(N − 2)/2` all-passes per channel (+10, +30, +60,
++100 instructions per channel for 3 to 6 ways, LR24 double precision). Butterworth and Bessel
+splits have no all-pass sum, so alignment applies only when every split is Linkwitz-Riley of one
+order. Computed and measured in the simulator, the aligned sums are flat within 0.032 dB (3 to 6
+ways, LR12 / 24 / 48, SP and DP, three corner spacings); the residue is the 5.23 rounding of the
+lowest-corner sections. The full numbers, cost table and the band-magnitude side effect (bands
+above the second also carry the lower splits' high-passes) are in NATIVE.md.

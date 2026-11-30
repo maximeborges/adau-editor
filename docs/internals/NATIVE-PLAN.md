@@ -69,8 +69,8 @@ native versions exist).
 
 | # | Milestone | Depends on | Status |
 |---|---|---|---|
-| M0 | Multi-corner wires; multi-channel crossover; export removal | – | ✅ / ✅ / 🚧 |
-| H1 | Pipeline-hazard checker (`engine/src/hazard.rs`), corpus ratchet, NOP-mutation snapshot, `dis` annotations | – | 🚧 |
+| M0 | Multi-corner wires; multi-channel crossover; export removal | – | ✅ |
+| H1 | Pipeline-hazard checker (`engine/src/hazard.rs`), corpus ratchet, NOP-mutation snapshot, `dis` annotations | – | ✅ |
 | N1 | Engine framework (`native/`, `NativeGen`, hooks, `reference()` lowering) + first block: Gain ([NATIVE.md](NATIVE.md)) | M0 | ✅ |
 | N2 | Editor framework (node / project fields, generic panel, native toolbox + checkbox, `build_ic`) | N1 | ⏳ |
 | N3 | Gain family: Volume, Mute, Polarity, DC, Clipper, Output trim | N2 | ⏳ |

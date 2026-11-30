@@ -68,9 +68,57 @@ fn instance_local_names(tmpl: &Template) -> Vec<&str> {
     coeffs.chain(data).filter(|n| !n.contains("@inst")).collect()
 }
 
-/// Rewrite a process line's references to instance-local names (see [`sym_key`]).
-fn localize_line(line: &str, names: &[&str], inst: u32) -> String {
-    names.iter().fold(line.to_string(), |l, n| replace_word(&l, n, &sym_key(n, inst)))
+/// Rewrites process lines' references to a cell's instance-local names (see [`sym_key`]).
+///
+/// A whole-word replace of each name in turn costs lines × names; native blocks and grown cells
+/// declare hundreds of names over hundreds of lines, so identifier names are instead looked up per
+/// identifier token in one pass. Names that aren't plain identifiers keep the per-name replace.
+struct Localizer<'a> {
+    words: HashMap<&'a str, String>,
+    other: Vec<(&'a str, String)>,
+}
+
+impl<'a> Localizer<'a> {
+    fn new(names: &[&'a str], inst: u32) -> Self {
+        let mut words = HashMap::new();
+        let mut other = Vec::new();
+        for &n in names {
+            if !n.is_empty() && n.bytes().all(is_word_byte) {
+                words.entry(n).or_insert_with(|| sym_key(n, inst));
+            } else {
+                other.push((n, sym_key(n, inst)));
+            }
+        }
+        Localizer { words, other }
+    }
+
+    fn line(&self, line: &str) -> String {
+        let b = line.as_bytes();
+        let mut out = String::with_capacity(line.len() + 8);
+        let (mut i, mut last) = (0, 0);
+        while i < b.len() {
+            if !is_word_byte(b[i]) {
+                i += 1;
+                continue;
+            }
+            let start = i;
+            while i < b.len() && is_word_byte(b[i]) {
+                i += 1;
+            }
+            if let Some(to) = self.words.get(&line[start..i]) {
+                out.push_str(&line[last..start]);
+                out.push_str(to);
+                last = i;
+            }
+        }
+        out.push_str(&line[last..]);
+        self.other.iter().fold(out, |l, (n, to)| replace_word(&l, n, to))
+    }
+}
+
+/// An identifier byte, the word boundary of [`replace_word`].
+fn is_word_byte(c: u8) -> bool {
+    c.is_ascii_alphanumeric() || c == b'_'
 }
 
 /// Cells whose `get_Code` puts the alg's instance name (`Text`, e.g. `BeepAlg1`) right before the
@@ -932,14 +980,13 @@ fn replace_word(line: &str, from: &str, to: &str) -> String {
         return line.to_string();
     }
     let bytes = line.as_bytes();
-    let is_word = |c: u8| c.is_ascii_alphanumeric() || c == b'_';
     let mut out = String::with_capacity(line.len());
     let mut i = 0;
     while i < line.len() {
         if line[i..].starts_with(from) {
-            let before_ok = i == 0 || !is_word(bytes[i - 1]);
+            let before_ok = i == 0 || !is_word_byte(bytes[i - 1]);
             let after = i + from.len();
-            let after_ok = after >= bytes.len() || !is_word(bytes[after]);
+            let after_ok = after >= bytes.len() || !is_word_byte(bytes[after]);
             if before_ok && after_ok {
                 out.push_str(to);
                 i = after;
@@ -1697,7 +1744,9 @@ fn compile_ic_with(ic: &Ic, elide_nops: bool) -> Result<(CompiledProgram, usize)
             Some(Boundary::Out { .. }) => { /* no allocation */ }
             None => {
                 let tmpl = &tmpls[&cell.id];
-                let mut sym = SymTab::with_constants();
+                // Only this cell's names: the shared constants go in once, in the merged table
+                // the assembler reads (building them per cell was most of a large compile).
+                let mut sym = SymTab::default();
                 // Schematic instance label ordinal (1-based per cell type), e.g. "EQ1940Single1".
                 let ord = {
                     let e = type_ord.entry(cell.cell_type.clone()).or_insert(0);
@@ -2010,9 +2059,9 @@ fn compile_ic_with(ic: &Ic, elide_nops: bool) -> Result<(CompiledProgram, usize)
                     }
                 }
                 let tmpl = &tmpls[&cell.id];
-                let local = instance_local_names(tmpl);
+                let local = Localizer::new(&instance_local_names(tmpl), inst_n);
                 for pl in &tmpl.process {
-                    let pl = localize_line(pl, &local, inst_n);
+                    let pl = local.line(pl);
                     lines.push(subst_pins(&expand_inst(&pl, inst_n), &pin_addrs)?);
                 }
             }
@@ -2150,6 +2199,23 @@ mod tests {
     }
     fn biq_words() -> Vec<u64> {
         real("biq")
+    }
+
+    /// The one-pass localizer rewrites exactly what a whole-word replace of each name in turn does.
+    #[test]
+    fn localizer_matches_per_name_replace() {
+        let names = ["currentvalue", "output1", "x.y", "a"];
+        let loc = Localizer::new(&names, 7);
+        for line in [
+            "acc0 = currentvalue * currentvalue_zm1",
+            "data[output1] = accum0; x.y = a+a_b+ba(a)",
+            "currentvalue_@inst = output1@pin_O0o",
+            "",
+            "é a ü",
+        ] {
+            let slow = names.iter().fold(line.to_string(), |l, n| replace_word(&l, n, &sym_key(n, 7)));
+            assert_eq!(loc.line(line), slow, "{line}");
+        }
     }
 
     /// Compare a compiled program against a real sample, reporting the first differing word.

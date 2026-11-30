@@ -210,7 +210,7 @@ const STATIC_FAMILIES: &[StaticFamily] = &[
     (
         "xover",
         "Crossover",
-        CAT_CROSSOVERS,
+        CAT_FILTERS,
         &[("Ways", &["2", "3"]), ("Precision", &["Single", "Double"])],
         &[
             ("CrossoverFilter2WayAlgSP", &["2", "Single"]),
@@ -554,7 +554,6 @@ fn build_families() -> Vec<Family> {
 
 pub(crate) const CAT_IO: &str = "Inputs & Outputs";
 pub(crate) const CAT_FILTERS: &str = "Filters & EQ";
-pub(crate) const CAT_CROSSOVERS: &str = "Crossovers";
 pub(crate) const CAT_DYNAMICS: &str = "Dynamics";
 pub(crate) const CAT_GAIN: &str = "Gain & Mute";
 pub(crate) const CAT_MIXING: &str = "Mixing & Routing";
@@ -570,7 +569,6 @@ pub(crate) const CAT_MISC: &str = "Miscellaneous";
 pub(crate) const CATEGORIES: &[&str] = &[
     CAT_IO,
     CAT_FILTERS,
-    CAT_CROSSOVERS,
     CAT_DYNAMICS,
     CAT_GAIN,
     CAT_MIXING,
@@ -595,11 +593,12 @@ pub(crate) fn category(class: &str) -> &'static str {
     match c {
         // Native blocks (sigma100::native), by what they do.
         sigma100::native::gain::CLASS => return CAT_GAIN,
-        sigma100::native::eq::CLASS | sigma100::native::first_order::CLASS => return CAT_FILTERS,
+        sigma100::native::eq::CLASS
+        | sigma100::native::first_order::CLASS
+        | sigma100::native::crossover::CLASS => return CAT_FILTERS,
         sigma100::native::clipper::CLASS | sigma100::native::compressor::CLASS => return CAT_DYNAMICS,
         sigma100::native::mixer::CLASS => return CAT_MIXING,
         sigma100::native::delay::CLASS => return CAT_DELAY,
-        sigma100::native::crossover::CLASS => return CAT_CROSSOVERS,
         sigma100::native::signal_detect::CLASS | sigma100::native::envelope::CLASS => return CAT_METERS,
         sigma100::native::compare::CLASS | sigma100::native::minmax::CLASS => return CAT_MATH,
         sigma100::native::aux_adc::CLASS
@@ -630,8 +629,7 @@ pub(crate) fn category(class: &str) -> &'static str {
         _ => {}
     }
     match top {
-        "Second Order" | "First Order" => CAT_FILTERS,
-        "Crossover" => CAT_CROSSOVERS,
+        "Second Order" | "First Order" | "Crossover" => CAT_FILTERS,
         "RMS" | "Peak" | "Combo: RMS + Peak" | "External Gain Output" | "Dynamic Processing" | "Clippers" => {
             CAT_DYNAMICS
         }

@@ -434,7 +434,8 @@ linked), on the toolbox's channel count; the Ways setting makes it 3 to 6 ways. 
 default (`Crossover::default()`, also what a project with a missing field loads) is **stereo**,
 since a speaker is usually split in pairs. Double precision, folded. One preset rather than one
 per way count: the way count is the first thing the panel offers, and old "Crossover 2-way" /
-"Crossover 3-way" favourites map to it (`toolbox::toolbox_key`).
+"Crossover 3-way" favourites map to it (`toolbox::toolbox_key`). It is filed under Filters & EQ,
+with the SigmaStudio crossover cells (the "Crossovers" category is gone).
 
 **Model.** `ways` bands, LOW first, and `ways − 1` splits. Split `k` is the boundary between band
 `k` and band `k + 1` and has two edges, as SigmaStudio's cells do: the low-pass ending band `k`

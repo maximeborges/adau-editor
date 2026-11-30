@@ -9,7 +9,7 @@ guide walks through a typical session; the [README](../README.md) covers install
 The window has four areas:
 
 - **Toolbox** (left): every cell you can place, grouped by what it does (Inputs & Outputs,
-  Filters & EQ, Crossovers, Dynamics, Gain & Mute, Mixing & Routing, Delay, Effects, Meters &
+  Filters & EQ (crossovers included), Dynamics, Gain & Mute, Mixing & Routing, Delay, Effects, Meters &
   Detection, Generators, Math & Logic), with a search box and a Favorites group at the top.
 - **Canvas** (centre): your schematic.
 - **Properties** (right): the settings of the selected cell.
@@ -59,8 +59,7 @@ The Toolbox mixes two kinds of blocks:
 
   | Category | Entries |
   |---|---|
-  | Filters | **Parametric EQ** (5 bands), **Filter** (one band), **Tone** (bass and treble shelves), **First-order filter**, **DC blocker** |
-  | Crossovers | **Crossover** (2 to 6 ways, 1 to 8 channels sharing one design) |
+  | Filters & EQ | **Parametric EQ** (5 bands), **Filter** (one band), **Tone** (bass and treble shelves), **First-order filter**, **DC blocker**, **Crossover** (2 to 6 ways, 1 to 8 channels sharing one design) |
   | Dynamics | **Compressor**, **Limiter**, **Noise gate**, **Clipper** |
   | Gain & Mute | **Gain**, **Volume (clickless)**: one block that is also the mute (**Muted**) and the polarity inverter (**Invert**), at no extra cost |
   | Mixing & Routing | **Mixer**, **Source select**, **Crossfade**, **Router** (one Mixer block; see [Mixing and routing](#mixing-and-routing)) |
@@ -325,7 +324,7 @@ buttons to change their number of inputs, outputs or channels.
 
 ![Crossover settings](img/crossover.png)
 
-- **Crossover** (the native block): **Ways** sets 2 to 6 bands per channel: Low,
+- **Crossover** (the native block, in Filters & EQ): **Ways** sets 2 to 6 bands per channel: Low,
   High; Low, Mid, High; past 3 ways the middle bands are Mid A, Mid B, … Band k sits between two
   corners: its low corner is a high-pass, its high corner a low-pass (the Low band has only the
   low-pass, the High band only the high-pass). Each corner has its own filter type

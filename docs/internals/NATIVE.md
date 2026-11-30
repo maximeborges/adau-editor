@@ -383,6 +383,80 @@ sharing one coefficient set; tunables keeping `same_layout` and touching only th
 equal structure keys ⇔ same layout; the `spi_map` snapshot; serde round trips and tolerance;
 Compatible lowering; the cost ratchet (savings printed with `--nocapture`); presets; controls.
 
+## Delay (`Native.Delay`, `native/delay.rs`)
+
+Preset: **Delay**. A whole-sample delay, write-first, so a delay of 0 is a wire.
+
+| Setting | Kind | Meaning |
+|---|---|---|
+| `channels` (1..=8) | structural | inputs = outputs = channels |
+| `max_delay` (samples, ≥ 1) | structural | line length per channel: `max_delay + 1` data words each, `channels · (max_delay + 1)` ≤ 2048 |
+| `linked` | structural | one delay (`offset`) for every channel, or `offset_ch1..N` |
+| `delay` | tunable | samples, when linked; the default for channels without their own entry |
+| `channel_delays` | tunable | per-channel samples when not linked; above `max_delay` plays as `max_delay` |
+
+- **Body**: the line is turned round. Each channel stores its input at the line's **head**
+  (`line + max_delay`, a fixed address) and then reads `line + xreg`, with `xreg` = the read
+  offset `max_delay − delay`. Data RAM is circular (a word written at `a` is at `a − d` d samples
+  later), so the read sees the input from `delay` samples ago, and this sample's input at 0.
+  SigmaStudio's `MultCtrlDelGrowAlg` reads `buff` and then stores at `buff + Delay`, so its
+  indexed access is the store; turned round, it is the read, which comes after the store anyway,
+  and the `xreg` load's spacing is filled with stores instead of NOPs.
+- **`xreg` spacing**: three words between each `xreg` load and its first indexed access
+  (`delay::XREG_GAP`), as SigmaStudio's `MultCtrlDelGrowAlg` leaves, although the pipeline rule
+  asks for one (HARDWARE-TEST-PLAN §9.1). Linked: one load, then the stores of channels 1 and 2
+  fill it, so ≥ 2 channels need no NOP. Per channel: one load per channel, filled by the previous
+  channel's output store and this channel's input store; the first channel has no previous one and
+  takes one NOP. NOP elision (opt-in) removes it.
+- **Coefficients** (28.0 integers): `offset` or `offset_ch{n}` = `max_delay − delay`, so the word
+  is not the delay itself (an MCU writes `max_delay − delay`): `Delay1_offset`,
+  `Delay2_offset_ch3`. Any delay 0..=max is a parameter write (safeload), at any line length.
+- **Live changes**: the whole line always holds the last `max_delay + 1` inputs, so a new delay
+  plays at once. SigmaStudio's cell plays out what it had queued (shorter delay) or stale words
+  (longer delay) for up to the new delay first.
+- **Self-feedback**: every channel stores its input before it writes its output (and a linked
+  block stores its first two inputs before any output), so an input wired straight to this block's
+  own output can see it one sample late. The optimiser's rewrite 4 keeps SigmaStudio's order for
+  such a delay; here, route the feedback through another block or use the SigmaStudio cell.
+- **Units**: `delay::samples_for_ms` (SigmaStudio's `ceil(ms · fs / 1000)`) and
+  `samples_for_metres` (343 m/s) for the UI; settings stay in samples.
+- **Reference**: linked, one `MultCtrlDelGrowAlg` grown to N channels; per channel, one
+  single-channel `MultCtrlDelGrowAlg` each; `max_delay` on every cell, delay words from its own
+  `delay_samples` formula. **Compatible mode lowers to these SigmaStudio cells as they are**
+  (read-first): exactly SigmaStudio's program and behaviour, so a delay of 0 there is SigmaStudio's
+  stale word (the nearest written word above the line, or the input ~2048 samples late; see
+  `delay::delay_body`), not a wire. Optimised compiles the generator (a wire at 0). The editor
+  should note a 0 in Compatible mode, as it does for `MultCtrlDelGrowAlg`.
+- **Replaces**: `MultCtrlDelGrowAlg` (grown and single). Not the fractional delays (below).
+- **Cost**: data the reference's (line `max_delay + 1` words per channel, plus the output words);
+  parameter words 1 (linked) or N, the reference's. Instructions: linked with ≥ 2 channels
+  `1 + 4N`, the same as SigmaStudio's read-first cell; one channel or per channel, one NOP more
+  than SigmaStudio's cells (`5N + 1`). Always ≤ the reference's Optimised (write-first `OptDelay`)
+  program, the only reference that also plays 0, which takes one NOP per cell.
+- **Validation**: class A at every fixed delay against the reference's Optimised program, delays
+  0 and max included, and against its Compatible program at delays ≥ 1; every output is also the
+  input shifted by exactly the delay. Across a Live change, class A again once the reference's
+  transition is over (≤ `max_delay` samples), and the native output is the exactly shifted input
+  throughout.
+- **Tests** (`engine/tests/native_delay.rs`): the above at 1, 2 and 8 channels, linked and per
+  channel, lines of 1, 64, 200 and 300 samples, with a mid-run `param_diff` that lengthens and
+  shortens every channel; hazard-clean and the `xreg` spacing; tunables (0 ⇄ max) keep
+  `same_layout` and touch only the block's words, equal structure keys ⇔ same layout; data RAM =
+  the reference's; the `spi_map` snapshot and its words; serde round trips and tolerance;
+  Compatible lowering = the hand-built SigmaStudio design; cost ratchet; `support` lookups, the
+  preset, data-RAM overflow.
+
+### Fractional delay (not yet)
+
+`MultCtrlFracDelGrow{,AllPass,Fixed}Alg` are left for later. Their code is ported
+(`delay::delay_body`) and Delay 0 is a wire, but what the control means isn't settled: the word is
+`Delay / 100` (`frac_delay`), and in the simulator a Delay of `x` on a line of `N` samples gives a
+delay of about `x · N / 100` samples (an interpolated `0.84 / 0.16` split for `x = 2`, `N = 8`),
+not `x` samples; the obsolete `MultCtrlFracDelGrowAlg` adds a few samples on top (4 with
+`N = 8`). A native block
+needs that semantics confirmed (SigmaStudio's own output or a board) before it can say what its
+`delay` setting means.
+
 ## Adding a block: checklist
 
 1. `engine/src/native/<name>.rs`: a settings struct (`#[derive(Debug, Clone, PartialEq,

@@ -15,6 +15,7 @@ mod channels;
 pub mod clipper;
 pub mod crossfade;
 pub mod dc;
+pub mod delay;
 pub mod eq;
 pub mod first_order;
 pub mod gain;
@@ -27,6 +28,7 @@ pub mod volume;
 pub use clipper::Clipper;
 pub use crossfade::Crossfade;
 pub use dc::Dc;
+pub use delay::Delay;
 pub use eq::Equalizer;
 pub use first_order::FirstOrder;
 pub use gain::Gain;
@@ -80,6 +82,8 @@ pub enum NativeBlock {
     Mux(Mux),
     /// [`Demux`]: one input per channel routed to one of N destinations, by one index.
     Demux(Demux),
+    /// [`Delay`]: N-channel write-first whole-sample delay, one shared or N per-channel delays.
+    Delay(Delay),
 }
 
 /// Default settings of a block with the given channel count.
@@ -101,6 +105,7 @@ const REGISTRY: &[(&str, DefaultFn)] = &[
     (crossfade::CLASS, |channels| NativeBlock::Crossfade(Crossfade { channels, ..Crossfade::default() })),
     (mux::MUX_CLASS, |channels| NativeBlock::Mux(Mux { channels, ..Mux::default() })),
     (mux::DEMUX_CLASS, |channels| NativeBlock::Demux(Demux { channels, ..Demux::default() })),
+    (delay::CLASS, |channels| NativeBlock::Delay(Delay { channels, ..Delay::default() })),
 ];
 
 /// A toolbox entry that places a registered class with preset settings. Several entries can share
@@ -150,6 +155,7 @@ pub const PRESETS: &[Preset] = &[
         build: |channels| NativeBlock::Mux(Mux { channels, clickless: true, ..Mux::default() }),
     },
     Preset { label: "Demux", class: mux::DEMUX_CLASS, build: REGISTRY[11].1 },
+    Preset { label: "Delay", class: delay::CLASS, build: REGISTRY[12].1 },
 ];
 
 /// Every registered native class, in toolbox order.
@@ -179,6 +185,7 @@ impl NativeBlock {
             NativeBlock::Crossfade(x) => x,
             NativeBlock::Mux(m) => m,
             NativeBlock::Demux(d) => d,
+            NativeBlock::Delay(g) => g,
         }
     }
 
@@ -197,6 +204,7 @@ impl NativeBlock {
             NativeBlock::Crossfade(x) => x,
             NativeBlock::Mux(m) => m,
             NativeBlock::Demux(d) => d,
+            NativeBlock::Delay(g) => g,
         }
     }
 

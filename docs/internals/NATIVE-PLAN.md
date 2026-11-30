@@ -77,7 +77,7 @@ native versions exist).
 | N4 | EQ family: Parametric EQ, Filter, First-order, DC blocker, Tone (`Native.EQ` + presets, `Native.FirstOrder`) | N2 | engine ✅ / editor ⏳ |
 | N5 | Crossover as a native block (explicit `channels`, band-gain folding) | N2 | ⏳ |
 | N6 | Mixer, Crossfade, Mux, Demux (`Native.Mixer`, `Native.Crossfade`, `Native.Mux`, `Native.Demux`) | N2 | engine ✅ / editor ⏳ |
-| N7 | Delay, Fractional delay | N2 | ⏳ |
+| N7 | Delay ([NATIVE.md](NATIVE.md#delay-nativedelay-nativedelayrs)), Fractional delay | N2 | Delay: engine ✅ / editor ⏳ · Fractional delay ⏳ (control semantics unconfirmed) |
 | N8 | Sources | N2 | ⏳ |
 | N9 | Dynamics (port SigmaStudio bodies first, then linked N-ch) | N2 | ⏳ |
 | N10 | GPIO in/out, Aux ADC, Meter tap, Signal detect, Compare, Min/Max | N2 | ⏳ |

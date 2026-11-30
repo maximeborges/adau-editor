@@ -25,17 +25,74 @@ and milestones are in [NATIVE-PLAN.md](NATIVE-PLAN.md).
   | `structure_key` | names everything the program depends on |
   | `controls`, `control_value`, `set_control` | user-facing controls (`NativeControl`, the sibling of `params::Control`), each naming the coefficients it writes |
   | `reference` | the equivalent SigmaStudio cell graph (`native::Reference`) |
-  | `settings`, `setting_value`, `set_setting` | structural settings (`NativeSetting`: count, flag or choice), for the editor's generic panel |
-  | `sanitize` | clamp settings from a corrupt or hand-edited file |
+  | `settings`, `setting_value`, `set_setting` | settings shown as counts, flags or choices (`NativeSetting`), for the editor's generic panel: structural ones, and tunable on / off or pick-one switches, each naming the coefficients it writes |
+  | `sanitize` | clamp settings from a corrupt or hand-edited file (a valid block is unchanged) |
 
 - **Registry**: `native::REGISTRY` lists every block (`NativeInfo`): class, display name,
-  description, the SigmaStudio classes it fully replaces in the toolbox (`replaces`,
-  `native::replaced_by`) and its default settings (`NativeBlock::default_for(class, channels)`,
-  `native::classes()`, `native::info`). Blocks without a channel
-  count (the mixer) ignore it.
-- **Presets**: `native::PRESETS` lists toolbox entries (label, class, settings for a channel count).
-  Several entries share a class, so variants that only differ in settings (Filter and Tone are
-  parametric EQs, the DC blocker is a first-order block) don't need classes of their own.
+  description and the SigmaStudio classes it fully replaces in the toolbox (`replaces`,
+  `native::replaced_by`; `native::classes()`, `native::info`). Default settings come from the
+  class's first preset (`NativeBlock::default_for(class, channels)`); blocks without a channel
+  count (the mixer, the sources) ignore it.
+- **Presets**: `native::PRESETS` lists toolbox entries (label, class, optional description, settings
+  for a channel count; `native::preset_by_label`), each naming its class and building its settings
+  directly (no registry indices). A class's first preset is its default
+  (`NativeBlock::default_for`). Several entries share a class, so variants that
+  only differ in settings (Filter and Tone are parametric EQs, the DC blocker is a first-order
+  block, the limiter and noise gate are compressors) don't need classes of their own. Each
+  registered class's default is a preset; labels are unique (the editor keys favorites on them).
+- **Settings vs controls**: a `NativeControl` is a slider (a level, a frequency, a time); a
+  `NativeSetting` is a count, flag or choice. A **structural** setting can change the program
+  (channels, linking, precision, band count, topology); a **tunable** one only changes the
+  coefficients it names (`NativeSetting::coeffs`), so on / off and pick-one choices (mute, invert,
+  soft knee, a mux's selected input) stay a safeload. `native::tests` checks that every tunable
+  setting keeps the structure key and only writes its words.
+
+### Registry, presets and settings
+
+| Class | Presets | Settings: structural | Settings: tunable | Replaces |
+|---|---|---|---|---|
+| `Native.Gain` | Gain | Channels, Linked | – | `Gain1940AlgNS` |
+| `Native.EQ` | Parametric EQ, Filter, Tone | Channels, Precision, Bands (1..32), Output gain | – (bands: the band editor) | `EQ1940Single…Hexa`, `EQ1940Single…HexaS` |
+| `Native.FirstOrder` | First-order filter, DC blocker | Channels, Type (to / from DC blocker rebuilds) | – | `FistOrderSingle`, `DCBlockAlgDoublePrec` |
+| `Native.Volume` | Volume | Channels, Linked | Muted | `SWGain1940DBAlg` |
+| `Native.Mute` | Mute | Channels, Clickless | Muted | `MuteSWSlewAlg`, `MuteNoSlewAlg` |
+| `Native.Polarity` | Polarity | Channels | Invert (per channel) | `EQ1940Invert` |
+| `Native.Clipper` | Clipper | Channels | – | `HardClipNewAlg`, `HardClipAlg`, `ClipAlg` |
+| `Native.DC` | DC | – | – | `DCInpAlg` |
+| `Native.Mixer` | Mixer 2→1, Stereo mixer 4→2 | Inputs, Outputs, Clickless | – | `NxNMixer1940Alg`, `MultCtrlMixer1940Alg`, `MultCtrlMixerSlewAlg`, `SingleCtrlMixer1940`, `SingleCtrlMixerNEW1940`, `SingleCtrlMixerSLEW`, `AdderAlg` |
+| `Native.Crossfade` | Crossfade | Channels, Position pin | – | `XFadeAlg` |
+| `Native.Mux` | Mux, Mux (clickless) | Channels, Inputs, Clickless, Select pin | Selected (Input 1..N) | `DCinputmuxAlg`, `DCinputmux_stereo_Alg`, `DCinputmuxAlgSlew`, `monoMuxSwSlew`, `StMuxSwSlew` |
+| `Native.Demux` | Demux | Channels, Outputs, Select pin | Selected (Output 1..N) | `IndexDemuxAlg`, `StereoIndexDemuxAlg` |
+| `Native.Delay` | Delay | Channels, Max delay (count, fits data RAM), Linked | – | `MultCtrlDelGrowAlg` |
+| `Native.Compressor` | Compressor, Limiter, Noise gate | Channels, Detector (RMS / Peak), Linked, Post gain | Soft knee | the RMS "Lower Range" and double-precision peak compressors (see below) |
+| `Native.Crossover` | Crossover 2-way, Crossover 3-way | Channels, Ways, Precision, Fold polarity, MID / 2-way HIGH Invert | LOW / 3-way HIGH Invert | `CrossoverFilter{2,3}WayAlg{SP,DP}` |
+| `Native.Sine` | Sine, Quadrature sine | Outputs | On | `sin_lookupAlg1940`, `sin_lookupPhase` |
+| `Native.Oscillator` | Square, Triangle, Saw, Pulse | Shape | On, Round (pulse) | `SquareAlg`, `TriAlg`, `SawAlg`, `PulseAlg` |
+| `Native.Noise` | White noise, Pink noise | Color, Channels | On | `WhiteNAlgNew`, `WhiteNAlgNew2`, `PinkFAlg` |
+| `Native.Sweep` | Sweep | Scale, Burst, Trigger pin | On | the sweep cells (`sweep::REPLACES`) |
+| `Native.SignalDetect` | Signal detect | Channels, Combine, GPIO | – | `SignalDetectAlg` |
+| `Native.Envelope` | Envelope (RMS), Envelope (peak) | Channels, Detector | – | the mono envelope cells (`envelope::REPLACES`) |
+| `Native.Compare` | Compare, Compare (hysteresis), Crossing detect | Channels, Mode, Hysteresis | – | `ZeroCompareAlg`, its non-zero sibling, `ValueCrossAlg` |
+| `Native.MinMax` | Max, Min, Abs max, Abs | Operation, Inputs (range per operation) | – | `MaxAlg`, `MinAlg`, `AbsMaxAlg`, `AbsAlg` |
+| `Native.AuxAdc` | Aux ADC, Volume pot | Channel, Taper, Smoothing | – | the editor's `AuxADCInput` |
+| `Native.GpioIn` | GPIO input, GPIO code | Pins (count), Pin k (MP0..11, a repeat swaps), Output | – | the editor's `GPIOInput` |
+| `Native.GpioOut` | GPIO output | Pin, Compare | – | – |
+
+Everything else tunable is a control (slider); the EQ's bands and the crossover's edges, gains
+and links are edited in their graphical editors. A crossover's MID (3-way) or HIGH (2-way) Invert
+is structural even when folded: Compatible mode builds SigmaStudio's cell, which has no word for
+it, plus an `EQ1940Invert`. Decisions behind the `replaces` lists:
+
+- `ExtSWGainDB` (a clickless gain controlled by a pin) has no native block yet, so the SigmaStudio
+  gain family keeps offering it.
+- The obsolete `HardClipAlg` and `ClipAlg` run `HardClipNewAlg`'s code with a linear level; a dB
+  threshold reaches every positive level they take, so the Clipper covers them.
+- Signal detect's Duration is SigmaStudio's own unit (about 2.2 s each), labelled so; its output
+  is 1.0 when the input is **silent**. GPIO blocks (and a signal detect driving a pin) show in
+  their panel whether the hardware configuration sets the pin to what they need.
+- The mux, demux and DC cells the editor generates itself (Switch / Case outputs, selector
+  sources, the zero source for open inputs) are unaffected: hidden from the toolbox is not
+  unsupported, and imported projects keep compiling them.
 
 ## How it compiles
 
@@ -95,27 +152,53 @@ and milestones are in [NATIVE-PLAN.md](NATIVE-PLAN.md).
   order; `App::compiled_cell_owners` appends them (Compatible only), so `node_of_cell` (compile
   errors, the switch budget, meters) maps every lowered cell back to its native node. The switch
   budget now reads costs by cell id, not position.
-- **Panel** (`App::native_props`): generic, from the generator's metadata: structural settings
-  (`NativeGen::settings`: counts and choices as combos, flags as checkboxes; a change goes through
-  `App::set_native_setting`, which re-derives the pins and drops wires on removed pins) and
-  tunable controls (`NativeControl`: sliders with unit and range, through
-  `App::set_native_control`, so Live tuning sees a parameter-only diff). A note says how the
-  current compiler mode builds the block (Compatible: the SigmaStudio cells, with SigmaStudio's
-  names and addresses), and "Advanced" lists the coefficients.
-- **Toolbox**: native blocks are listed first in their category (`families::category`), with no
-  SigmaStudio folder. `NativeInfo::replaces` names the SigmaStudio classes a block fully covers;
-  those are hidden by default like legacy and duplicate cells, with a note naming the block. The
-  **Show SigmaStudio cells** checkbox (formerly "Show legacy & unsupported", same settings key)
-  lists all of them. Native Gain replaces only `Gain1940AlgNS`: the slewed and external-control
-  gains do something it doesn't, so the SigmaStudio gain family stays, retitled **Clickless Gain**
-  and placing its RC-slew variant. Imported SigmaStudio projects keep their SigmaStudio cells.
-- **Tests** (`editor/src/native.rs`): project round trips (1/2/8 channels, linked and unlinked,
-  identical bytes on re-save); the unknown-block placeholder (wires kept, compile error naming the
-  node, whole file and undo snapshot byte-identical); settings repair on load; channel removal
-  prunes only the removed channels' wires; both compiler modes simulate sample-identical to the
-  same document built from `Gain1940AlgNS` cells; lowered cells map back to their node; a gain
-  change is a one-word parameter diff. The fuzz `rich_doc` carries an unlinked 3-channel Gain (its
-  panel is rendered headlessly), and the toolbox tests cover the replaced cell and native entries.
+- **Panel** (`App::native_props`): generic, from the generator's metadata. Settings
+  (`NativeGen::settings`): counts as combos (as a number field past 32 values), choices as combos,
+  flags as checkboxes, the hover saying whether a change rebuilds the program; a change goes
+  through `App::set_native_setting`, which re-derives the pins and drops wires on removed pins
+  (tunable ones change no pin). Controls (`NativeControl`): sliders with unit and range, through
+  `App::set_native_control`. Live tuning sees a parameter-only diff for both. Response editors on
+  top: **Native.EQ** reuses the SigmaStudio EQ cells' editor, its response plot with draggable
+  band points (`properties::response_plot`) and its band columns (`properties::band_grid`, generic
+  over the band type) with the native band controls (type menu grouping the 19 band types by shape
+  with a design / order sub-menu, frequency, boost, width with its unit toggle, gain, bypass); the
+  EQ's band sliders are the columns, so only Output Gain stays a slider. **Native.Crossover** runs
+  the SigmaStudio crossover cells' designer (`App::crossover_editor`) on its design, lent through
+  the node's `xover` for the frame (`App::native_crossover_editor`): plot and draggable corners,
+  edge types, band gains, LOW / 3-way HIGH invert, Link Enable; the other inverts are settings, and
+  the crossover has no sliders. **Native.FirstOrder** shows
+  its curve with a draggable corner (not for the DC blocker, whose cutoff is below the plot). A
+  note says how the current compiler mode builds the block (Compatible: the SigmaStudio cells,
+  with SigmaStudio's names and addresses), and "Advanced" lists the coefficients. The canvas title
+  is the block's name (`native_title`: "DC blocker" for a first-order block set to it).
+- **Toolbox**: one entry per **preset** (`CatEntry.preset`, key `native:<label>`), placed by
+  `Spawn::Native(preset)` with the preset's settings (`App::spawn` / `spawn_at` →
+  `App::apply_preset`), listed first in its class's category (`families::category`). A favorite
+  saved as a class name (`Native.Gain`, before presets) maps to the class's first preset
+  (`toolbox_key`); `entry_for(class)` is that first preset's entry; a node reveals the preset its
+  title names (`App::node_toolbox_key`). `NativeInfo::replaces` names the SigmaStudio classes a
+  block fully covers; those are hidden by default like legacy and duplicate cells, with a note
+  naming the block (shown before the legacy note). A SigmaStudio family with nothing left offered
+  is hidden with its members (mute, 2nd-order filter, mux…), else its entry places the first
+  variant still offered (the gain family, now **Gain (SigmaStudio)**, places `ExtSWGainDB`). A
+  SigmaStudio cell or family titled like a preset gets " (SigmaStudio)" (Delay, Demux, Clipper),
+  so titles stay unique. The **Show SigmaStudio cells** checkbox (formerly "Show legacy &
+  unsupported", same settings key) lists all of them. Imported SigmaStudio projects keep their
+  SigmaStudio cells. A native Delay at 0 samples gets the Compatible-mode note SigmaStudio's delay
+  cell gets.
+- **Tests** (`editor/src/native.rs`, `toolbox.rs`): every preset at 1 and 2 channels plus one
+  variant per setting (each flag flipped, each choice moved on, counts at 3) with every control
+  moved, built through `build_ic`, simulates sample-identical in both compiler modes to the
+  document built in the editor from its SigmaStudio reference cells (a grown EQ cell as chained
+  single-section cells, the editor's EQ cells holding one section; select / position pins fed
+  valid indices; a folded crossover's inverted MID / 2-way HIGH band, class B, within a few
+  LSB); every variant round-trips through the project file byte for byte; broken
+  settings of every class are repaired on load; tunable settings are parameter-only in both modes
+  and keep the wires, a structural one rebuilds; Gain's channel / link edits, the unknown-block
+  placeholder, lowered cells mapping back to their node; each preset places its class with its
+  settings (drag and click); every replaced cell is hidden with a note and still compiles; the
+  band menu reaches every type once. The fuzz `rich_doc` carries one of every preset (2 channels
+  where it has channels), so every panel renders headlessly.
 
 ## Coefficient names (`spi_map`)
 
@@ -210,7 +293,9 @@ treble shelves). Settings type `native::Equalizer` (serde tag `EQ`).
   `0Bk 1Bk 2Bk 1Ak 2Ak` order; `a1` / `a2` are the stored, negated transfer-function values), then
   `gain`. One set for every channel: `EQ1_band2_a1`, `EQ1_gain`.
 - **Controls**: per band Frequency, Boost, Width, Gain (each writes the band's 5 words), then Output
-  Gain. Type, width unit and bypass are settings (tunable, not sliders).
+  Gain. A band's type, width unit and bypass are tunable too, but per band, so they are edited with
+  the band (the editor's band editor) rather than listed as settings; `Band::set_kind` /
+  `toggle_width` (SigmaStudio's parameter ⇄ Q, response unchanged) follow the editor's EQ cells.
 - **Reference**: channels in groups of ≤ 6, each one `EQ1940{Single…Hexa}{,S}` grown to the band
   count; more than 15 bands chain cells of ≤ 15 sections (the next cell's input shift register
   aliases the previous output shift register, so the cascade is unchanged); then one
@@ -371,7 +456,7 @@ A. Channel counts are 1..=8; coefficient values come from the reference cell's o
   program (SigmaStudio's slider stops at -100 dB but the word holds 0, so the reference is still
   `SWGain1940DBAlg` alone). `slew_step` is SigmaStudio's Step: the gain moves `2^-step` of the
   remaining distance per sample (time constant ≈ `2^step` samples). Controls: Volume (1 or N),
-  Slew, Mute.
+  Slew; Muted is a tunable flag setting.
 - **Mute**: the grown `MuteSWSlewAlg` / `MuteNoSlewAlg` code verbatim (they already share their
   coefficients), NOPs included. The clickless `step` is SigmaStudio's sample-rate-derived
   `2^-(floor(log2 fs) - 5)` (2^-10 at 48 kHz), not a control.
@@ -650,8 +735,11 @@ step 1; all class A.
   SigmaStudio cells carry N copies (34 + 3 words instead of 37·N for N per-channel RMS detectors).
 - **Coefficients**: `curve_0..curve_33` (RMS) / `curve_0..curve_32` (peak), then `rms_tc` (RMS),
   `post_gain`, `hold`, `decay`, `link`: `Compressor1_curve_0`, `Compressor2_decay`.
-- **Controls**: Threshold, Ratio, Soft knee, Gate, Gate ratio (each rewrites the table; setting
-  one drops free-form breakpoints), RMS TC (RMS), Hold, Decay, Post Gain (with a post gain).
+- **Controls**: Threshold, Ratio, Gate, Gate ratio (each rewrites the table; setting one drops
+  free-form breakpoints), RMS TC (RMS), Hold, Decay, Post Gain (with a post gain). Soft knee is a
+  tunable flag setting (it also drops free-form breakpoints). `sanitize` drops non-finite
+  breakpoints, clamps them to the curve's input range, sorts them and drops the set if the curve
+  still can't be built.
 - **Reference**: one channel or per channel: `MonoNoPostGain` / `MonoAlg` /
   `MonoChannelSingleDetectNoPost2prec` per channel; linked stereo: the stereo cell; linked beyond
   two channels (no SigmaStudio cell): RMS `SingleCtrlMixer1940` (1/N) →

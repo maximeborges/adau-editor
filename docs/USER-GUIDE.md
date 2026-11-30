@@ -55,15 +55,43 @@ The Toolbox mixes two kinds of blocks:
 
 - **Native blocks** are adau-editor's own, with their own code generators: one block takes any
   channel count and shares its settings across channels where that makes sense. They are listed
-  first in their category. So far there is one, **Gain** (Gain & Mute): 1 to 8 channels, one
-  shared gain (**Linked**, one parameter word) or one gain per channel. Its Properties show its
-  settings (Channels, Linked) and one slider per gain; changing the channel count keeps the wires
-  of the channels that remain. More native blocks will follow (see
+  first in their category:
+
+  | Category | Entries |
+  |---|---|
+  | Filters | **Parametric EQ** (5 bands), **Filter** (one band), **Tone** (bass and treble shelves), **First-order filter**, **DC blocker** |
+  | Crossovers | **Crossover 2-way**, **Crossover 3-way** (1 to 8 channels sharing one design) |
+  | Dynamics | **Compressor**, **Limiter**, **Noise gate**, **Clipper** |
+  | Gain & Mute | **Gain**, **Volume** (clickless), **Mute**, **Polarity** |
+  | Mixing & Routing | **Mixer 2→1**, **Stereo mixer 4→2**, **Crossfade**, **Mux**, **Mux (clickless)**, **Demux** |
+  | Delay | **Delay** |
+  | Generators | **DC**, **Sine**, **Quadrature sine**, **Square**, **Triangle**, **Saw**, **Pulse**, **White noise**, **Pink noise**, **Sweep** |
+  | Meters & Detection | **Signal detect** (1.0 when the input is silent), **Envelope (RMS)**, **Envelope (peak)** |
+  | Math & Logic | **Compare**, **Compare (hysteresis)**, **Crossing detect**, **Max**, **Min**, **Abs max**, **Abs** |
+  | Inputs & Outputs | **Aux ADC**, **Volume pot**, **GPIO input**, **GPIO code**, **GPIO output** (its pin must be a GPIO output in the hardware settings; the panel says if it isn't) |
+
+  Several entries are the same block with different starting settings (Parametric EQ, Filter and
+  Tone are all parametric EQs; Limiter and Noise gate are compressors), so a Filter can grow more
+  bands later. Properties show the block's settings, then its sliders: counts and choices
+  (Channels, Bands, Precision, Detector, a mux's selected input) as menus, on / off settings
+  (Linked, Clickless, Muted, Invert, Soft knee, On) as checkboxes. Sources start at -20 dB, and
+  noise and sweeps start off: tick **On**. Settings that change the program
+  (channel count, linking, precision, band count…) say so on hover; with Live on, they mean a
+  re-download, while sliders and the Muted / Invert / Soft knee / On / Selected settings only write
+  parameters. Changing the channel count keeps the wires of the channels that remain. A parametric
+  EQ edits its bands like SigmaStudio's EQ cells: a response plot with one draggable point per
+  band, then per band its type (and design: General, Butterworth, Bessel or 1st order), frequency,
+  boost, width (double-click the unit to switch between Q and slope / octaves), gain and bypass. A
+  first-order filter shows its curve with a draggable corner, and a crossover uses the same designer
+  as SigmaStudio's crossover cells (plus Invert boxes for every band). More native blocks will follow (see
   [internals/NATIVE-PLAN.md](internals/NATIVE-PLAN.md)).
 - **SigmaStudio cells**: SigmaStudio's own cells, compiled byte for byte as SigmaStudio does.
 
 By default the Toolbox only lists blocks that compile on the ADAU1701, and hides the SigmaStudio
-cells a native block fully replaces (Gain (no slew) → native Gain), cells SigmaStudio keeps only
+cells a native block fully replaces (Gain (no slew) → Gain, the 2nd-order filters → Parametric EQ,
+the index muxes → Mux, the mixers and the adder → Mixer, the crossover cells → Crossover, …;
+hover one to see which), cells
+SigmaStudio keeps only
 for old projects, duplicates of another cell, and cells this version cannot build yet. Tick
 **Show SigmaStudio cells** to list them, greyed; hovering one explains why it is hidden. Projects
 using them (yours, or imported from SigmaStudio, which always keep their SigmaStudio cells) load
@@ -79,8 +107,10 @@ Star (☆) an entry to add it to Favorites.
 ### One entry, many variants
 
 Cells that SigmaStudio ships in many near-identical versions appear once. **Limiter / Compressor**
-covers every RMS, peak and peak+RMS limiter/compressor, and **Clickless Gain**, **Mute**, **Filter - 2nd
-order**, **Crossover**, **Mixer**, **Splitter**, the oscillators and others work the same way. The
+covers every RMS, peak and peak+RMS limiter/compressor, and **Gain (SigmaStudio)** (the
+pin-controlled gain; its other variants are native Gain and Volume), **Splitter**,
+the oscillators and others work the same way (with **Show SigmaStudio cells**, also **Mute
+(SigmaStudio)**, **Filter - 2nd order**, **Crossover** and the SigmaStudio mixers and muxes). The
 entry places a sensible default (for Limiter / Compressor: stereo RMS, 3:1 above -10 dB). Pick
 the exact variant in Properties: Detector, Channels, Curve, Range and so on for a limiter,
 Channels and Precision for a filter. Only combinations that exist can be chosen. When a choice

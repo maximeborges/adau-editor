@@ -78,14 +78,14 @@ native versions exist).
 | H1 | Pipeline-hazard checker (`engine/src/hazard.rs`), corpus ratchet, NOP-mutation snapshot, `dis` annotations | – | ✅ |
 | N1 | Engine framework (`native/`, `NativeGen`, hooks, `reference()` lowering) + first block: Gain ([NATIVE.md](NATIVE.md)) | M0 | ✅ |
 | N2 | Editor framework (node / project fields, generic panel, native toolbox + checkbox, `build_ic`) ([NATIVE.md](NATIVE.md#editor-side-editorsrcnativers)) | N1 | ✅ |
-| N3 | Gain family: Volume, Mute, Polarity, DC, Clipper ([NATIVE.md](NATIVE.md#gain-family-n3)), Output trim | N2 | engine ✅ (Output trim ⏳) · editor ⏳ |
-| N4 | EQ family: Parametric EQ, Filter, First-order, DC blocker, Tone (`Native.EQ` + presets, `Native.FirstOrder`) | N2 | engine ✅ / editor ⏳ |
-| N5 | Crossover as a native block (`Native.Crossover`: explicit `channels`, polarity folding, no input taps; [NATIVE.md](NATIVE.md#crossover-nativecrossover-nativecrossoverrs)) | N2 | engine ✅ / editor ⏳ |
-| N6 | Mixer, Crossfade, Mux, Demux (`Native.Mixer`, `Native.Crossfade`, `Native.Mux`, `Native.Demux`) | N2 | engine ✅ / editor ⏳ |
-| N7 | Delay ([NATIVE.md](NATIVE.md#delay-nativedelay-nativedelayrs)), Fractional delay | N2 | Delay: engine ✅ / editor ⏳ · Fractional delay ⏳ (control semantics unconfirmed) |
-| N8 | Sources: Sine (+ phase outputs), Oscillator (square / triangle / saw / pulse), Noise (white / pink, N ch), Sweep ([NATIVE.md](NATIVE.md#sources-n8)) | N2 | engine ✅ / editor ⏳ |
-| N9 | Dynamics: `Native.Compressor` (RMS / peak, linked N-ch, gate via the curve; [NATIVE.md](NATIVE.md#compressor-limiter-noise-gate-nativecompressor-nativecompressorrs)); next: side-chain, attack, other N-ch detection | N2 | engine step 1 ✅ / editor ⏳ |
-| N10 | GPIO in/out, Aux ADC, Meter tap, Signal detect, Envelope, Compare, Min/Max ([NATIVE.md](NATIVE.md#control-and-io-blocks-n10)) | N2 | engine ✅ (Meter tap ⏳, waits for [LIVE-READBACK-PLAN.md](LIVE-READBACK-PLAN.md); GPIO out hardware-unverified) / editor ⏳ |
+| N3 | Gain family: Volume, Mute, Polarity, DC, Clipper ([NATIVE.md](NATIVE.md#gain-family-n3)), Output trim | N2 | engine ✅ · editor ✅ (Output trim ⏳) |
+| N4 | EQ family: Parametric EQ, Filter, First-order, DC blocker, Tone (`Native.EQ` + presets, `Native.FirstOrder`) | N2 | engine ✅ / editor ✅ (band editor, first-order plot) |
+| N5 | Crossover as a native block (`Native.Crossover`: explicit `channels`, polarity folding, no input taps; [NATIVE.md](NATIVE.md#crossover-nativecrossover-nativecrossoverrs)) | N2 | engine ✅ / editor ✅ (the crossover designer) |
+| N6 | Mixer, Crossfade, Mux, Demux (`Native.Mixer`, `Native.Crossfade`, `Native.Mux`, `Native.Demux`) | N2 | engine ✅ / editor ✅ (generic panel; a matrix view ⏳) |
+| N7 | Delay ([NATIVE.md](NATIVE.md#delay-nativedelay-nativedelayrs)), Fractional delay | N2 | Delay: engine ✅ / editor ✅ (samples; ms / m view ⏳) · Fractional delay ⏳ (control semantics unconfirmed) |
+| N8 | Sources: Sine (+ phase outputs), Oscillator (square / triangle / saw / pulse), Noise (white / pink, N ch), Sweep ([NATIVE.md](NATIVE.md#sources-n8)) | N2 | engine ✅ / editor ✅ (generic panel) |
+| N9 | Dynamics: `Native.Compressor` (RMS / peak, linked N-ch, gate via the curve; [NATIVE.md](NATIVE.md#compressor-limiter-noise-gate-nativecompressor-nativecompressorrs)); next: side-chain, attack, other N-ch detection | N2 | engine step 1 ✅ / editor ✅ (generic panel; curve editor ⏳) |
+| N10 | GPIO in/out, Aux ADC, Meter tap, Signal detect, Envelope, Compare, Min/Max ([NATIVE.md](NATIVE.md#control-and-io-blocks-n10)) | N2 | engine ✅ (Meter tap ⏳, waits for [LIVE-READBACK-PLAN.md](LIVE-READBACK-PLAN.md); GPIO out hardware-unverified) / editor ✅ (generic panel) |
 | N11 | Switch / Case and selectors emit native Mux / GPIO code | N6, N10 | ⏳ |
 | S1 | Hazard-aware NOP elision in Optimised mode, opt-in until hardware tests pass ([OPTIMISER.md](OPTIMISER.md#nop-elision-opt-in)) | H1 | ✅ (default on after HARDWARE-TEST-PLAN §9.8) |
 | S2 | Cross-block folding (gain / polarity / DC / trim into neighbours) | N3, N4, N6 | ⏳ |

@@ -565,7 +565,8 @@ pub(crate) const CAT_GENERATORS: &str = "Generators";
 pub(crate) const CAT_MATH: &str = "Math & Logic";
 pub(crate) const CAT_MISC: &str = "Miscellaneous";
 
-/// Toolbox categories, in display order.
+/// Every toolbox category (the toolbox lists them by name).
+#[cfg(test)]
 pub(crate) const CATEGORIES: &[&str] = &[
     CAT_IO,
     CAT_FILTERS,

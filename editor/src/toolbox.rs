@@ -882,14 +882,8 @@ fn compute_catalog() -> Vec<CatEntry> {
             }
         }
     }
-    // group by tree path, native blocks first, then label — so the toolbox tree reads in order
-    let rank = |e: &CatEntry| CATEGORIES.iter().position(|c| e.path[0] == *c).unwrap_or(CATEGORIES.len());
-    out.sort_by(|a, b| {
-        rank(a)
-            .cmp(&rank(b))
-            .then(b.native.cmp(&a.native))
-            .then(a.friendly.to_lowercase().cmp(&b.friendly.to_lowercase()))
-    });
+    // By folder, then by name: the tree and the search results read alphabetically.
+    out.sort_by_cached_key(|e| (e.path[0].to_lowercase(), e.friendly.to_lowercase()));
     out
 }
 
@@ -999,10 +993,9 @@ pub(crate) fn render_tree(
     reveal: Option<&RevealView>,
     depth: usize,
 ) {
-    // Folders in our category order (CATEGORIES), anything else after them alphabetically.
-    let rank = |n: &str| CATEGORIES.iter().position(|c| *c == n).unwrap_or(CATEGORIES.len());
+    // Folders by name.
     let mut children: Vec<(&String, &TreeNode)> = node.children.iter().collect();
-    children.sort_by_key(|(n, _)| rank(n));
+    children.sort_by_key(|(n, _)| n.to_lowercase());
     for (name, child) in children {
         let mut header = egui::CollapsingHeader::new(name);
         if reveal.is_some_and(|r| r.settling && r.path.get(depth) == Some(name)) {
@@ -1395,10 +1388,9 @@ mod tests {
         assert!(native.search.contains("gain (no slew)"), "found by the name of the cell it replaces");
         let tree = build_tree(cat, |e| e.available());
         for (cat_name, leaves) in tree.children.iter().map(|(n, t)| (n, &t.leaves)) {
-            let first_sigma = leaves.iter().position(|&i| !cat[i].native).unwrap_or(leaves.len());
-            assert!(leaves[first_sigma..].iter().all(|&i| !cat[i].native), "{cat_name}: native blocks first");
+            let names: Vec<String> = leaves.iter().map(|&i| cat[i].friendly.to_lowercase()).collect();
+            assert!(names.windows(2).all(|w| w[0] <= w[1]), "{cat_name}: sorted by name: {names:?}");
         }
-        assert_eq!(cat[tree.children[CAT_GAIN].leaves[0]].class, native.class);
 
         for info in sigma100::native::infos() {
             for &class in info.replaces {

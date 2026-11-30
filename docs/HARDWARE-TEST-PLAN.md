@@ -201,6 +201,26 @@ Use distinct DC levels so it's clear which value was read (e.g. 0.1, 0.2, 0.4).
    Record the result per design in **Results** (with the NOP counts); a difference points to a rule
    that needs a larger gap or a NOP that isn't covered by any rule.
 
+## 10. Native blocks: simulator assumptions
+
+Native blocks reuse SigmaStudio's instruction sequences, but a few behaviours are only modelled in
+the simulator. Confirm each on a board (Optimised mode, the native block alone between an input
+and a DAC):
+
+1. **`db` register scale** (Compressor / Limiter / Noise gate). The simulator models the register
+   as `1 + log2(v) / 32` (3 dB per curve word, +6 dB peak / +3 dB RMS at word 32). Play a 1 kHz
+   sine at −30, −20, −10 and 0 dBFS into a Compressor preset (4:1 at −20 dB) and a Limiter preset;
+   the output levels should follow the curve shown in the block's panel within 0.5 dB.
+2. **Clipper comparison** (`Native.Clipper`, `HardClipNewAlg`'s code). The simulator treats the
+   accumulator compare as signed, so it clips the positive half only. Feed a full-scale sine with
+   the threshold at −6 dB and look at both halves on a scope: record whether the negative half is
+   clipped too.
+3. **Fractional delay control** (`MultCtrlFracDelGrow*`, not yet a native block). In the
+   simulator a setting of `x` on an `N`-sample line delays by about `x·N/100` samples. Set 2.0 on a
+   short line and measure the delay of a click; record the actual delay in samples.
+4. **Write-first Delay at 0**. A `Native.Delay` at 0 samples in Optimised mode should be a wire:
+   compare its output with a direct connection (null test).
+
 ## Results
 
 | Step | Board | Programmer | OS | Result | Notes |

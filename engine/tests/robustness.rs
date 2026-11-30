@@ -9,27 +9,11 @@ use sigma100::schematic::{Boundary, Ic, PinRef};
 use sigma100::{catalog, compile, download, params, reconstruct, recover, support};
 use std::panic::{catch_unwind, AssertUnwindSafe};
 
-struct Rng(u64);
+#[path = "common/rng.rs"]
+mod rng;
+use rng::{iters, Rng};
 
 impl Rng {
-    fn new(seed: u64) -> Rng {
-        Rng(seed.wrapping_mul(0x9E37_79B9_7F4A_7C15) | 1)
-    }
-    fn next(&mut self) -> u64 {
-        let mut x = self.0;
-        x ^= x << 13;
-        x ^= x >> 7;
-        x ^= x << 17;
-        self.0 = x;
-        x
-    }
-    fn below(&mut self, n: u64) -> u64 {
-        if n == 0 {
-            0
-        } else {
-            self.next() % n
-        }
-    }
     fn chance(&mut self, pct: u64) -> bool {
         self.below(100) < pct
     }
@@ -57,10 +41,6 @@ impl Rng {
             _ => 20.0 + self.below(20_000) as f64,
         }
     }
-}
-
-fn iters(default: usize) -> usize {
-    std::env::var("ROBUSTNESS_ITERS").ok().and_then(|v| v.parse().ok()).unwrap_or(default)
 }
 
 const TYPES: [CrossoverType; 10] = [

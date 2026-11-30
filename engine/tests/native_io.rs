@@ -15,16 +15,16 @@
 
 use sigma100::compile::{compile_ic, CompiledProgram};
 use sigma100::native::{
-    self, AuxAdc, Combine, Compare, CompareMode, Envelope, EnvelopeDetector, Gain, GpioIn, GpioOut, MinMax,
+    AuxAdc, Combine, Compare, CompareMode, Envelope, EnvelopeDetector, Gain, GpioIn, GpioOut, MinMax,
     MinMaxOp, NativeBlock, SignalDetect, Taper,
 };
 use sigma100::optimise::{self, CompilerMode};
 use sigma100::schematic::{Boundary, Ic, PinRef};
 use sigma100::sim::Sim;
-use sigma100::Q5_23;
 
-/// `digout` channels in SigmaStudio's listing order (DAC0..3, then DIG0..7).
-const DIGOUTS: [u16; 12] = [8, 9, 10, 11, 0, 1, 2, 3, 4, 5, 6, 7];
+#[path = "common/native.rs"]
+mod common;
+use common::{apply_diff, compile, lowered, DIGOUTS};
 
 /// 1.0 in 5.23.
 const ONE: i64 = 1 << 23;
@@ -115,26 +115,6 @@ fn native_ic(b: &NativeBlock) -> (Ic, u32) {
         ic.connect(PinRef { cell, pin: (ins + k) as u16 + 1 }, PinRef { cell: o, pin: 1 });
     }
     (ic, cell)
-}
-
-fn lowered(ic: &Ic) -> Ic {
-    native::lower(ic).unwrap().into_owned()
-}
-
-/// Write a `param_diff` into a running core, as Live tuning does through safeload.
-fn apply_diff(sim: &mut Sim, diff: &[(u16, [u8; 4])]) {
-    for &(a, w) in diff {
-        sim.params[a as usize] = Q5_23::from_be_bytes(w).0 as i64;
-    }
-}
-
-/// Compile, and check the program against the pipeline rules.
-fn compile(ic: &Ic, what: &str) -> CompiledProgram {
-    let p = compile_ic(ic).unwrap_or_else(|e| panic!("{what}: {e}"));
-    let n: usize = p.cell_cost.iter().map(|c| c.instructions as usize).sum();
-    let h = sigma100::hazard::check(&p.program[..n]);
-    assert!(h.is_empty(), "{what}: {}", sigma100::hazard::describe(&h));
-    p
 }
 
 /// A block, the Live edits (tunables only) applied one after the other mid-run, and whether

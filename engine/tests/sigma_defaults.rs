@@ -82,7 +82,8 @@ fn run(class: &str) -> (usize, Vec<[i64; 4]>) {
     (seeded, out.iter().map(|o| [o[8], o[9], o[10], o[11]]).collect())
 }
 
-/// Cells whose coefficients no formula computes used to start at 0 and stay silent.
+/// Cells whose coefficients no formula computes are seeded from SigmaStudio's defaults, so they
+/// make sound (left at 0 they would stay silent).
 #[test]
 fn cells_with_uncomputed_coefficients_are_not_silent() {
     for class in ["HilbertAlg", "PinkFAlg", "Chorus1940", "SuperPhatAlg", "TrackFiltAlg", "BassBAlg"] {
@@ -93,7 +94,7 @@ fn cells_with_uncomputed_coefficients_are_not_silent() {
 }
 
 /// The Hilbert transform's outputs are 90° apart once its all-pass sections hold SigmaStudio's
-/// coefficients (they used to be zero: both outputs were the same delayed input).
+/// coefficients (left at zero, both outputs would be the same delayed input).
 #[test]
 fn hilbert_outputs_are_in_quadrature() {
     let (_, out) = run("HilbertAlg");

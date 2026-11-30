@@ -14,36 +14,16 @@ use sigma100::schematic::Boundary;
 use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::time::{Duration, Instant};
 
+#[path = "common/rng.rs"]
+mod rng;
+use rng::{iters, Rng};
+
 #[cfg(oracles)]
 #[path = "common/re_testdata.rs"]
 mod re_testdata;
 
 /// Wall-clock budget of one import + two compiles (generous: debug builds, loaded CI machines).
 const CASE_BUDGET: Duration = Duration::from_secs(3);
-
-struct Rng(u64);
-
-impl Rng {
-    fn next(&mut self) -> u64 {
-        let mut x = self.0;
-        x ^= x << 13;
-        x ^= x >> 7;
-        x ^= x << 17;
-        self.0 = x;
-        x
-    }
-    fn below(&mut self, n: u64) -> u64 {
-        if n == 0 {
-            0
-        } else {
-            self.next() % n
-        }
-    }
-}
-
-fn iters(default: usize) -> usize {
-    std::env::var("ROBUSTNESS_ITERS").ok().and_then(|v| v.parse().ok()).unwrap_or(default)
-}
 
 /// A hostile replacement for a primitive of type `t` (same width, so the stream stays well-formed).
 fn mutate_prim(r: &mut Rng, t: u8, raw: &mut Vec<u8>) {

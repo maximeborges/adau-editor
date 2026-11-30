@@ -13,22 +13,14 @@ use sigma100::native::{self, Equalizer, FirstOrder, NativeBlock, NativeGen};
 use sigma100::optimise::{self, CompilerMode};
 use sigma100::schematic::{Boundary, Ic, PinRef};
 use sigma100::sim::Sim;
-use sigma100::Q5_23;
 
-/// `digout` channels in SigmaStudio's listing order (DAC0..3, then DIG0..7).
-const DIGOUTS: [u16; 12] = [8, 9, 10, 11, 0, 1, 2, 3, 4, 5, 6, 7];
+#[path = "common/native.rs"]
+mod common;
+use common::{apply_diff, costs, lowered, stepped_noise, DIGOUTS};
 
 /// Pseudo-random 5.23 words in ±0.125 plus a ±0.5 step every 97 samples.
 fn signal(seed: u64) -> impl FnMut(usize) -> i64 {
-    let mut x = seed.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
-    move |n| {
-        x ^= x << 13;
-        x ^= x >> 7;
-        x ^= x << 17;
-        let noise = ((x >> 11) as i64 % (1 << 20)) - (1 << 19);
-        let step = if (n / 97) % 2 == 0 { 1 << 22 } else { -(1 << 22) };
-        noise + if (n / 97) % 3 == 0 { step } else { 0 }
-    }
+    stepped_noise(seed, 20, 1 << 22)
 }
 
 /// In (one serial channel per block channel) → `block` → one output per channel.
@@ -48,17 +40,6 @@ fn native_ic(block: NativeBlock, channels: u16) -> (Ic, u32) {
 
 fn eq_ic(e: &Equalizer) -> (Ic, u32) {
     native_ic(NativeBlock::Eq(e.clone()), e.channels)
-}
-
-fn lowered(ic: &Ic) -> Ic {
-    native::lower(ic).unwrap().into_owned()
-}
-
-/// Write a `param_diff` into a running core, as Live tuning does through safeload.
-fn apply_diff(sim: &mut Sim, diff: &[(u16, [u8; 4])]) {
-    for &(a, w) in diff {
-        sim.params[a as usize] = Q5_23::from_be_bytes(w).0 as i64;
-    }
 }
 
 /// A band of every kind, in turn, at spread frequencies (and one bypassed).
@@ -459,22 +440,6 @@ fn compatible_mode_lowers_to_sigmastudio_cells() {
         .map(|c| (c.cell_type.clone(), c.repeat))
         .collect();
     assert_eq!(classes, [("EQ1940Single".to_string(), 15), ("EQ1940Single".to_string(), 2)]);
-}
-
-/// Instructions, data and parameter words of the native cell vs the reference cells it replaces.
-fn costs(ic: &Ic, cell: u32) -> ((u16, u16, u16), (u16, u16, u16)) {
-    let p = compile_ic(ic).unwrap();
-    let c = p.cell_cost.iter().find(|c| c.cell == cell).unwrap();
-    let low = lowered(ic);
-    let r = compile_ic(&low).unwrap();
-    let refs: Vec<u32> = low.cells.iter().filter(|c| c.boundary.is_none()).map(|c| c.id).collect();
-    let (mut i, mut d, mut k) = (0, 0, 0);
-    for rc in r.cell_cost.iter().filter(|c| refs.contains(&c.cell)) {
-        i += rc.instructions;
-        d += rc.data;
-        k += rc.coeffs;
-    }
-    ((c.instructions, c.data, c.coeffs), (i, d, k))
 }
 
 /// Cost ratchet: never more instructions, data or parameter words than the SigmaStudio cells.

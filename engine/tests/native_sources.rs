@@ -23,7 +23,10 @@ use sigma100::native::{self, NativeBlock, NativeGen, Noise, Oscillator, Sine, Sw
 use sigma100::optimise::{self, CompilerMode};
 use sigma100::schematic::{Boundary, Ic, PinRef};
 use sigma100::sim::Sim;
-use sigma100::Q5_23;
+
+#[path = "common/native.rs"]
+mod common;
+use common::{apply_diff, compile, lowered, DIGOUTS};
 
 /// The blocks at full level and on: the defaults start quieter (and noise / sweeps off), but the
 /// comparisons with SigmaStudio's cells are made at SigmaStudio's own 0 dB, on.
@@ -39,9 +42,6 @@ fn audible_noise() -> Noise {
 fn audible_sweep() -> Sweep {
     Sweep { level_db: 0.0, on: true, ..Sweep::default() }
 }
-
-/// `digout` channels in SigmaStudio's listing order (DAC0..3, then DIG0..7).
-const DIGOUTS: [u16; 12] = [8, 9, 10, 11, 0, 1, 2, 3, 4, 5, 6, 7];
 
 /// One LSB of a 5.23 word as an f64.
 const LSB: f64 = 1.0 / (1u32 << 23) as f64;
@@ -74,23 +74,6 @@ fn rig(block: &NativeBlock, trigger: f64) -> Rig {
     }
     let max_id = ic.cells.iter().map(|c| c.id).max().unwrap();
     Rig { ic, cell, max_id }
-}
-
-fn lowered(ic: &Ic) -> Ic {
-    native::lower(ic).unwrap().into_owned()
-}
-
-fn apply_diff(sim: &mut Sim, diff: &[(u16, [u8; 4])]) {
-    for &(a, w) in diff {
-        sim.params[a as usize] = Q5_23::from_be_bytes(w).0 as i64;
-    }
-}
-
-fn compile(ic: &Ic, what: &str) -> CompiledProgram {
-    let p = compile_ic(ic).unwrap_or_else(|e| panic!("{what}: {e}"));
-    let h = sigma100::hazard::check(&p.program[..p.cell_cost.iter().map(|c| c.instructions as usize).sum()]);
-    assert!(h.is_empty(), "{what}: {}", sigma100::hazard::describe(&h));
-    p
 }
 
 /// Run `ic` (compiled natively) for `n` samples.

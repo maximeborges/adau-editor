@@ -12,14 +12,14 @@
 //! programs, and a cost ratchet.
 
 use sigma100::compile::{compile_ic, CompiledProgram};
-use sigma100::native::{self, compressor, Compressor, Detector, NativeBlock};
+use sigma100::native::{compressor, Compressor, Detector, NativeBlock};
 use sigma100::optimise::{self, CompilerMode};
 use sigma100::schematic::{Boundary, Ic, PinRef};
 use sigma100::sim::Sim;
-use sigma100::Q5_23;
 
-/// `digout` channels in SigmaStudio's listing order (DAC0..3, then DIG0..7).
-const DIGOUTS: [u16; 12] = [8, 9, 10, 11, 0, 1, 2, 3, 4, 5, 6, 7];
+#[path = "common/native.rs"]
+mod common;
+use common::{apply_diff, lowered, DIGOUTS};
 
 /// Pseudo-random 5.23 words whose level steps every 250 samples through loud (≈ -1 dB peak),
 /// quiet, medium and near-silent bursts, so the detectors attack, hold and decay.
@@ -154,17 +154,6 @@ fn hand_reference(c: &Compressor) -> Ic {
         }
         (to, from)
     })
-}
-
-fn lowered(ic: &Ic) -> Ic {
-    native::lower(ic).unwrap().into_owned()
-}
-
-/// Write a `param_diff` into a running core, as Live tuning does through safeload.
-fn apply_diff(sim: &mut Sim, diff: &[(u16, [u8; 4])]) {
-    for &(a, w) in diff {
-        sim.params[a as usize] = Q5_23::from_be_bytes(w).0 as i64;
-    }
 }
 
 /// A block and three Live edits (tunables only), applied one after the other mid-run.

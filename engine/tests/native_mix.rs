@@ -22,10 +22,10 @@ use sigma100::native::{self, Mixer, NativeBlock, NativeGen};
 use sigma100::optimise::{self, CompilerMode};
 use sigma100::schematic::{Boundary, Ic, PinRef};
 use sigma100::sim::Sim;
-use sigma100::Q5_23;
 
-/// `digout` channels in SigmaStudio's listing order (DAC0..3, then DIG0..7).
-const DIGOUTS: [u16; 12] = [8, 9, 10, 11, 0, 1, 2, 3, 4, 5, 6, 7];
+#[path = "common/native.rs"]
+mod common;
+use common::{apply_diff, compile, lowered, stepped_noise, DIGOUTS};
 
 /// Serial input channels every rig enables.
 const SERIAL: u16 = 8;
@@ -35,15 +35,7 @@ const LSB: f64 = 1.0 / (1u32 << 23) as f64;
 
 /// Pseudo-random 5.23 words in ±0.125 plus a ±0.45 step every 97 samples.
 fn signal(seed: u64) -> impl FnMut(usize) -> i64 {
-    let mut x = seed.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
-    move |n| {
-        x ^= x << 13;
-        x ^= x >> 7;
-        x ^= x << 17;
-        let noise = ((x >> 11) as i64 % (1 << 20)) - (1 << 19);
-        let step = if (n / 97) % 2 == 0 { 3_774_873 } else { -3_774_873 };
-        noise + if (n / 97) % 3 == 0 { step } else { 0 }
-    }
+    stepped_noise(seed, 20, 3_774_873)
 }
 
 /// The serial inputs of every sample, the same for every rig and run.
@@ -113,24 +105,6 @@ fn rig(m: &Mixer, control: f64) -> Rig {
     }
     let max_id = ic.cells.iter().map(|c| c.id).max().unwrap();
     Rig { ic, cell, max_id }
-}
-
-fn lowered(ic: &Ic) -> Ic {
-    native::lower(ic).unwrap().into_owned()
-}
-
-/// Write a `param_diff` into a running core, as Live tuning does through safeload.
-fn apply_diff(sim: &mut Sim, diff: &[(u16, [u8; 4])]) {
-    for &(a, w) in diff {
-        sim.params[a as usize] = Q5_23::from_be_bytes(w).0 as i64;
-    }
-}
-
-fn compile(ic: &Ic, what: &str) -> CompiledProgram {
-    let p = compile_ic(ic).unwrap_or_else(|e| panic!("{what}: {e}"));
-    let h = sigma100::hazard::check(&p.program[..p.cell_cost.iter().map(|c| c.instructions as usize).sum()]);
-    assert!(h.is_empty(), "{what}: {}", sigma100::hazard::describe(&h));
-    p
 }
 
 /// Class A: `a` and `b` (the same design before and after a tunable change) compiled natively and

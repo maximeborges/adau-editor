@@ -967,6 +967,27 @@ fn native_families() -> Vec<Vec<NativeBlock>> {
                 .collect(),
         );
     }
+    // Case maps (a Switch / Case or multiplexer selector on GPIO pins): additive, and tables
+    // (non-additive, from two pins).
+    out.push(
+        (1..=gpio::MAX_MAP_PINS as u8)
+            .map(|n| NativeBlock::GpioIn(GpioIn::case_map((0..n).collect(), (0..1u16 << n).collect())))
+            .collect(),
+    );
+    out.push(
+        (2..=gpio::MAX_MAP_PINS as u8)
+            .map(|n| {
+                let map = (0..1u16 << n).map(|c| c.min(2)).collect();
+                NativeBlock::GpioIn(GpioIn::case_map((0..n).collect(), map))
+            })
+            .collect(),
+    );
+    // Pot zones (the same selectors on an aux ADC).
+    out.push(
+        (1..=aux_adc::MAX_ZONES as u16)
+            .map(|n| NativeBlock::AuxAdc(AuxAdc::zones(0, (0..n).collect())))
+            .collect(),
+    );
     for compare in [false, true] {
         out.push(one(NativeBlock::GpioOut(GpioOut { compare, ..GpioOut::default() })));
     }

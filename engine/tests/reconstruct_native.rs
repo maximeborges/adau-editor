@@ -234,7 +234,12 @@ fn pins_channels_and_delay_lengths_are_read_back() {
     use native::{AuxAdc, Delay, GpioIn, GpioOut, GpioOutput, SignalDetect, Taper};
     let blocks = [
         NativeBlock::GpioIn(GpioIn { pins: vec![3, 5], output: GpioOutput::Levels, ..GpioIn::default() }),
-        NativeBlock::GpioIn(GpioIn { pins: vec![9, 2, 4], output: GpioOutput::Code, bit: 0 }),
+        NativeBlock::GpioIn(GpioIn {
+            pins: vec![9, 2, 4],
+            output: GpioOutput::Code,
+            bit: 0,
+            ..GpioIn::default()
+        }),
         NativeBlock::GpioOut(GpioOut { pin: 7, compare: true, ..GpioOut::default() }),
         NativeBlock::AuxAdc(AuxAdc { channel: 2, taper: Taper::Log, smoothing: true, ..AuxAdc::default() }),
         NativeBlock::AuxAdc(AuxAdc { channel: 3, ..AuxAdc::default() }),

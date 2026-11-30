@@ -7,6 +7,13 @@
 //!   the pins' weights summed (pin k weighs 2^(bit + k)): the optimiser's fused GPIO code
 //!   (`optimise::gpio_code_lines`, 2 instructions per pin), called, not copied. The reference is
 //!   SigmaStudio's chain, `GPIOInput` → `BufferAlg` per pin (→ `AdderAlg` for a code): class A.
+//!   **Code with a case map** (`map`, what the editor generates for a Switch / Case or multiplexer
+//!   selector reading GPIO pins): the output is `map[code]`, a 28.0 index, for the binary code of
+//!   the pins. A map that is additive in the pins (`map[b] = map[0] + Σ (map[2^k] − map[0])` over
+//!   the high pins: always with one pin, the identity, any offset binary) is the code itself with a
+//!   `base` and per-pin weights; any other map is a coefficient table read through `yreg`
+//!   (`coeff[case_0 + yreg]`, 5 more instructions). Reference: the code chain into the editor's
+//!   lookup, an index mux choosing among one `DCInpAlg` per code: class A.
 //! - **GpioOut** writes its input (or, comparing, 1.0 while the input is above a threshold, else
 //!   0) to `regout[GPIO_n]`. No SigmaStudio cell in the catalog writes a GPIO output, so the
 //!   block is its own reference (Compatible mode compiles it as is) and is validated functionally
@@ -43,6 +50,12 @@ pub const MAX_BIT: u8 = 27;
 /// SigmaStudio's logic buffer: `output1` (2^bit) when its input is non-zero.
 const BUFFER_CLASS: &str = "BufferAlg";
 const ADDER_CLASS: &str = "AdderAlg";
+/// The index mux a case map's reference looks the code up in, and its DC sources.
+const LOOKUP_CLASS: &str = "DCinputmuxAlg";
+const DC_CLASS: &str = "DCInpAlg";
+
+/// Most pins a case map covers: 8 codes, within the reference lookup mux's 15 data inputs.
+pub const MAX_MAP_PINS: usize = 3;
 
 /// `pin` as a multipurpose pin number, or why `class` can't use it.
 pub(crate) fn check_pin(class: &str, pin: u8) -> Result<u8, String> {
@@ -95,24 +108,71 @@ pub struct GpioIn {
     /// The bit a high pin sets (0..=27): 23 is 1.0, 0 is the integer 1 (a 28.0 index, what a mux
     /// select pin reads). With a code, pin k sets bit `bit + k` (capped at 27). Tunable.
     pub bit: u8,
+    /// Code only: the output for each code (`2^pins` entries, a 28.0 index each), e.g. the case a
+    /// Switch / Case selector picks for each pin state. Empty = the code itself. Whether the map
+    /// is additive in the pins (see the module docs) is structural; within a form the entries are
+    /// tunable.
+    pub map: Vec<u16>,
 }
 
 impl Default for GpioIn {
     /// One pin, MP0, reading 1.0 when high.
     fn default() -> GpioIn {
-        GpioIn { pins: vec![0], output: GpioOutput::Levels, bit: 23 }
+        GpioIn { pins: vec![0], output: GpioOutput::Levels, bit: 23, map: Vec::new() }
     }
 }
 
 impl GpioIn {
     /// A code of `pins` pins (MP0, MP1, …) as an integer index, e.g. to drive a mux select pin.
     pub fn code(pins: u8) -> GpioIn {
-        GpioIn { pins: (0..pins.clamp(1, MAX_PIN + 1)).collect(), output: GpioOutput::Code, bit: 0 }
+        GpioIn {
+            pins: (0..pins.clamp(1, MAX_PIN + 1)).collect(),
+            output: GpioOutput::Code,
+            bit: 0,
+            map: Vec::new(),
+        }
     }
 
+    /// The case index for each code of `pins` (pin k = bit k of the code), as a selector reads
+    /// them: `map[code]`.
+    pub fn case_map(pins: Vec<u8>, map: Vec<u16>) -> GpioIn {
+        GpioIn { pins, output: GpioOutput::Code, bit: 0, map }
+    }
+
+    /// How a case map is built: `None` without one, `Some(true)` additive (a base word and
+    /// weights), `Some(false)` a table.
+    fn map_form(&self) -> Option<bool> {
+        if !self.is_code() || self.map.is_empty() {
+            return None;
+        }
+        let m = |b: usize| self.map.get(b).copied().unwrap_or(0) as i64;
+        let additive = (0..self.map.len()).all(|b| {
+            let sum: i64 = (0..self.pins.len()).filter(|k| b >> k & 1 == 1).map(|k| m(1 << k) - m(0)).sum();
+            m(b) == m(0) + sum
+        });
+        Some(additive)
+    }
+
+    /// Whether the case map is additive: its code starts from a base word (the first code's case,
+    /// often 0, kept as a word so that editing the map stays a parameter change).
+    fn has_base(&self) -> bool {
+        self.map_form() == Some(true)
+    }
     fn check(&self) -> Result<(), String> {
         if self.pins.is_empty() || self.pins.len() > MAX_PIN as usize + 1 {
             return Err(format!("{IN_CLASS}: {} pins (1..={})", self.pins.len(), MAX_PIN + 1));
+        }
+        if self.is_code() && !self.map.is_empty() {
+            if self.pins.len() > MAX_MAP_PINS {
+                return Err(format!("{IN_CLASS}: a case map covers at most {MAX_MAP_PINS} pins"));
+            }
+            if self.map.len() != 1 << self.pins.len() {
+                return Err(format!(
+                    "{IN_CLASS}: {} map entries for {} codes",
+                    self.map.len(),
+                    1 << self.pins.len()
+                ));
+            }
         }
         for (k, &p) in self.pins.iter().enumerate() {
             check_pin(IN_CLASS, p)?;
@@ -147,14 +207,39 @@ impl NativeGen for GpioIn {
             let class = format!("{}_{}", crate::optimise::OPT_GPIO_CODE, pins.join("_"));
             let (code, layout) = crate::optimise::gpio_code_lines(&class, self.pins.len())
                 .ok_or_else(|| format!("{IN_CLASS}: no fused code for {class}"))?;
-            let mut lines = Vec::with_capacity(code.len());
+            let form = self.map_form();
+            let mut lines = Vec::with_capacity(code.len() + 6);
+            let base = self.has_base();
+            if base {
+                lines.push("#define_spi_coeff base @auto_coeff".to_string());
+            }
             for line in code.iter().filter(|l| l.trim() != "START_CELL") {
                 let mut line = line.clone();
                 // `w{k}_@inst` → `weight_mp{p}` (highest k first, so `w1` never eats `w10`).
                 for (k, p) in self.pins.iter().enumerate().rev() {
                     line = line.replace(&format!("w{k}_@inst"), &format!("weight_mp{p}"));
                 }
+                // An additive map starts the sum at its base instead of 0.
+                if base && line.starts_with("accum1 = 0 + coeff[2_POW_P0]*data[zero]") {
+                    line = "accum1 = 0 + coeff[base]*data[one];".into();
+                }
                 lines.push(line);
+            }
+            if form == Some(false) {
+                // The code indexes a table of cases: `yreg` = the code, then (a word later, the
+                // yreg-offset rule) the table entry times 1.0.
+                let at = lines.iter().position(|l| l.starts_with("accum1 =")).unwrap_or(lines.len());
+                let table = (0..self.map.len()).map(|j| format!("#define_spi_coeff case_{j} @auto_coeff"));
+                lines.splice(at..at, table);
+                lines.extend(
+                    [
+                        "yreg = data[O0_out];",
+                        "nop;",
+                        "accum0 = 0 + coeff[case_0 + yreg]*data[one];",
+                        "data[O0_out] = accum0;",
+                    ]
+                    .map(String::from),
+                );
             }
             return Ok(Body { lines, layout });
         }
@@ -172,29 +257,53 @@ impl NativeGen for GpioIn {
     }
 
     fn coeff_values(&self) -> Vec<f64> {
-        if self.is_code() {
-            (0..self.pins.len()).map(|k| bit_word(self.bit as u32 + k as u32)).collect()
-        } else {
-            vec![bit_word(self.bit as u32)]
+        let index = |k: i64| k as f64 / (1u32 << 23) as f64;
+        let m = |b: usize| self.map.get(b).copied().unwrap_or(0) as i64;
+        match self.map_form() {
+            // `base`, then per pin its step from the base.
+            Some(true) => self
+                .has_base()
+                .then(|| index(m(0)))
+                .into_iter()
+                .chain((0..self.pins.len()).map(|k| index(m(1 << k) - m(0))))
+                .collect(),
+            // The pins' binary weights, then the table.
+            Some(false) => (0..self.pins.len())
+                .map(|k| bit_word(k as u32))
+                .chain((0..self.map.len()).map(|j| index(m(j))))
+                .collect(),
+            None if self.is_code() => {
+                (0..self.pins.len()).map(|k| bit_word(self.bit as u32 + k as u32)).collect()
+            }
+            None => vec![bit_word(self.bit as u32)],
         }
     }
 
     fn structure_key(&self) -> String {
-        format!("{IN_CLASS} pins={:?} output={:?}", self.pins, self.output)
+        let map = match self.map_form() {
+            None => String::new(),
+            Some(true) => " map=additive".into(),
+            Some(false) => format!(" map=table({})", self.map.len()),
+        };
+        format!("{IN_CLASS} pins={:?} output={:?}{map}", self.pins, self.output)
     }
 
     fn controls(&self) -> Vec<NativeControl> {
+        // A case map fixes the code's weights: no bit to choose.
+        if self.map_form().is_some() {
+            return Vec::new();
+        }
         let n = self.coeff_values().len();
         let (label, default) = if self.is_code() { ("Lowest bit", 0) } else { ("Bit", 23) };
         vec![bit_control(label, default, (0..n).collect())]
     }
 
     fn control_value(&self, k: usize) -> Option<f64> {
-        (k == 0).then_some(self.bit as f64)
+        (k == 0 && self.map_form().is_none()).then_some(self.bit as f64)
     }
 
     fn set_control(&mut self, k: usize, value: f64) -> bool {
-        if k != 0 {
+        if k != 0 || self.map_form().is_some() {
             return false;
         }
         self.bit = value.round().clamp(0.0, MAX_BIT as f64) as u8;
@@ -270,6 +379,14 @@ impl NativeGen for GpioIn {
         }
         self.pins = seen;
         self.bit = self.bit.min(MAX_BIT);
+        // A case map: one entry per code (missing codes → the last entry), only for a code of few
+        // enough pins.
+        if self.output != GpioOutput::Code || self.pins.len() > MAX_MAP_PINS {
+            self.map.clear();
+        } else if !self.map.is_empty() {
+            let last = *self.map.last().unwrap_or(&0);
+            self.map.resize(1 << self.pins.len(), last);
+        }
     }
 
     /// Per pin a `GPIOInput` → `BufferAlg`; levels share one grown `BufferAlg` (one `output1`),
@@ -280,7 +397,11 @@ impl NativeGen for GpioIn {
         let n = self.pins.len() as u16;
         let gpio: Vec<u32> = self.pins.iter().map(|&p| ic.add(GPIO_INPUT_CLASS, vec![p as f64])).collect();
         let read = |g: u32| PinRef { cell: g, pin: 1 };
-        let words = self.coeff_values();
+        // With a case map the code is binary (pin k = bit k), looked up below.
+        let words = match self.map_form() {
+            Some(_) => (0..self.pins.len()).map(|k| bit_word(k as u32)).collect(),
+            None => self.coeff_values(),
+        };
         if !self.is_code() {
             let buf = ic.add_repeated(BUFFER_CLASS, words, n);
             for (k, &g) in gpio.iter().enumerate() {
@@ -301,6 +422,25 @@ impl NativeGen for GpioIn {
                     ic.connect(out(b), channels::cell_pin(add, ADDER_CLASS, n, true, k));
                 }
                 r.outputs.push(channels::cell_pin(add, ADDER_CLASS, n, false, 0));
+            }
+            if self.map_form().is_some() {
+                // The editor's selector lookup: an index mux choosing among one DC source per code.
+                let code = r.outputs.pop().expect("the code");
+                let rep = self.map.len() as u16 + 1;
+                let dcs: Vec<u32> = self
+                    .map
+                    .iter()
+                    .map(|&c| ic.add(DC_CLASS, vec![c as f64 / (1u32 << 23) as f64]))
+                    .collect();
+                let lookup = ic.add_repeated(LOOKUP_CLASS, Vec::new(), rep);
+                ic.connect(code, channels::cell_pin(lookup, LOOKUP_CLASS, rep, true, 0));
+                for (j, &dc) in dcs.iter().enumerate() {
+                    ic.connect(
+                        PinRef { cell: dc, pin: 1 },
+                        channels::cell_pin(lookup, LOOKUP_CLASS, rep, true, j + 1),
+                    );
+                }
+                r.outputs.push(channels::cell_pin(lookup, LOOKUP_CLASS, rep, false, 0));
             }
         }
         r.ic = ic;

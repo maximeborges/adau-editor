@@ -242,6 +242,31 @@ fn cases() -> Vec<Case> {
             }));
         }
     }
+    // Case maps (a Switch / Case selector on GPIO pins): additive ones (one pin, the identity,
+    // reversed binary) and tables, each edited within its form.
+    for (pins, map, edit) in [
+        (vec![2u8], vec![1u16, 0], vec![0u16, 1]),
+        (vec![2, 3], vec![0, 1, 2, 3], vec![3, 2, 1, 0]),
+        (vec![2, 3], vec![0, 1, 2, 2], vec![2, 1, 0, 0]),
+        (vec![2, 3, 6], vec![0, 1, 2, 2, 3, 3, 3, 3], vec![3, 3, 3, 3, 2, 2, 1, 0]),
+    ] {
+        v.push(case(NativeBlock::GpioIn(GpioIn::case_map(pins, map)), 1, move |b, _| {
+            let NativeBlock::GpioIn(g) = b else { unreachable!() };
+            g.map = edit.clone();
+        }));
+    }
+    // Zones of a pot (a Switch / Case selector on an aux ADC), the cases edited.
+    for (zones, edit) in [
+        (vec![0u16, 1], vec![1u16, 0]),
+        (vec![2, 0, 1], vec![1, 1, 0]),
+        (vec![0, 1, 2, 3, 4], vec![4, 0, 3, 1, 2]),
+        ((0..15).collect(), (0..15).rev().collect()),
+    ] {
+        v.push(case(NativeBlock::AuxAdc(AuxAdc::zones(1, zones)), 1, move |b, _| {
+            let NativeBlock::AuxAdc(a) = b else { unreachable!() };
+            a.zones = edit.clone();
+        }));
+    }
     v
 }
 

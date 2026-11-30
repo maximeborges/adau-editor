@@ -90,7 +90,7 @@ native versions exist).
 | S1 | Hazard-aware NOP elision in Optimised mode, opt-in until hardware tests pass ([OPTIMISER.md](OPTIMISER.md#nop-elision-opt-in)) | H1 | ✅ (default on after HARDWARE-TEST-PLAN §9.8) |
 | S2 | Cross-block folding (gain / polarity / DC / trim into neighbours) | N3, N4, N6 | ⏳ |
 | S3 | Optional simulator hazard model (stale reads) | H1 | ⏳ |
-| R1 | Analyze / Monitor support for native blocks | N3–N10 | ⏳ |
+| R1 | Analyze / Monitor support for native blocks ([RECOVERY.md](../RECOVERY.md#native-blocks)) | N3–N10 | engine ✅ (Monitor needs nothing; editor display of native readings ⏳) |
 | C1 | Convert to native | N3–N7 | ⏳ |
 
 ## Risks

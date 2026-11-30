@@ -619,6 +619,13 @@ pub fn coeff_names(cell: &crate::schematic::CellInstance) -> Result<Vec<String>,
         .collect())
 }
 
+/// `cell`'s instruction lines as the compiler emits them, one per program word, before its
+/// symbols are resolved (pin markers and instance-local names still symbolic). Analyze predicts
+/// a body's instruction fields from them without compiling it (`reconstruct`).
+pub(crate) fn process_lines(cell: &crate::schematic::CellInstance) -> Result<Vec<String>, String> {
+    Ok(cell_template(cell)?.process)
+}
+
 pub fn repeat_bounds(cell_type: &str) -> Option<(u16, u16)> {
     let rep = catalog::repeat(cell_type)?;
     let lo = rep.min.max(1);

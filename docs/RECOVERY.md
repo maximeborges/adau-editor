@@ -30,6 +30,36 @@ Programs SigmaStudio compiled are explained completely in our tests (every singl
 program, plus full reference projects round-tripping to their schematic). Some cells compile to
 identical code (structural twins), so Analyze may name a sibling class with the same behaviour.
 
+### Native blocks
+
+Programs built from native blocks (Optimised mode) are recognised too. Every native class is
+probed at representative settings: 1 to 8 channels, EQs of 1 to 10 bands in both precisions,
+crossovers of every band structure (2- and 3-way, folded or not), mixers, muxes and demuxes up to
+8 × 8, every compressor, envelope, comparator and source variant. A multi-channel block comes back
+as **one node** (`Native.EQ [channels=2 precision=Double bands=5 …]`) with its structural settings;
+the tunables (gains, frequencies) are in parameter RAM, at the addresses listed. The GPIO pins and
+aux-ADC channel a block uses and a delay's maximum length are read from the program as well.
+
+- **SigmaStudio first.** Many native blocks compile, at one channel, to exactly a SigmaStudio cell's
+  code (a native gain *is* `Gain1940AlgNS`, a 4-channel linked volume *is* a 4-unit
+  `SWGain1940DBAlg`). A program SigmaStudio could have compiled reads as SigmaStudio cells, and the
+  native block with the same code is shown next to the cell (`≡ Native.Gain channels=1 …`). A run
+  of cells that is one native block's code (a 5-band EQ is five chained EQ cells) is listed under
+  **Native readings**. Native shapes are tried only when SigmaStudio's cells leave words
+  unexplained or two cells share a parameter address, which no two SigmaStudio cells do but the
+  channels of a native block do.
+- **Parameter names.** Native coefficients are named as the compiler names them in the
+  `spi_map` (`Gain1_gain`, `EQ1_band2_b0`, `Crossover1_B0_3`): the number is the block's rank
+  among the blocks of its class in the program, counting a SigmaStudio cell whose code a native
+  block shares as that block.
+- **Limits.** EQs of more than 10 bands read as several native readings of up to 10 bands;
+  mixers, muxes and demuxes beyond 8 × 8 only as SigmaStudio cells where their code coincides.
+  Programs whose NOPs were removed (Optimised mode's opt-in NOP elision) aren't recognised.
+
+Monitor needs nothing special for native blocks: a multi-channel block declares each coefficient
+once for all its channels, so an EQ band or crossover section is one biquad run whatever the
+channel count, in the coefficient orders Monitor already tries.
+
 Implementation: `engine/src/reconstruct.rs`.
 
 ## Monitor: from parameter writes to likely nodes

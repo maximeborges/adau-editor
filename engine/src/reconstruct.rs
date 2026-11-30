@@ -27,12 +27,31 @@
 //!
 //! Structurally identical cells (e.g. every single-coeff gain) can't be told apart from opcodes
 //! alone, so a match reports ALL candidate cell types plus a coarse [`Category`].
+//!
+//! ## Native blocks
+//! Programs compiled from native blocks (`crate::native`, Optimised mode) hold bodies SigmaStudio
+//! never emits. Each native class is probed at representative settings (`native_families`:
+//! channels 1–8, EQ band counts 1–10 at both precisions, mixer / mux / demux sizes up to 8, every
+//! detector, mode and shape …); GPIO and aux-ADC blocks match any pin of the bank they were probed
+//! on, and a delay's line length is read from its addresses. Probing every size compiles ~1150
+//! bodies (seconds of CPU for the largest EQs), so a size is only probed when its instruction
+//! signatures, predicted from its parsed template without compiling, occur in the program. A
+//! folded `Native.Crossover` is matched band by band and regrouped, like SigmaStudio's.
+//!
+//! SigmaStudio cells are always tried first: native shapes join only when they leave words
+//! unexplained or two cells share a parameter address (no two SigmaStudio cells do; the channels
+//! of a native block do). A program SigmaStudio could have compiled therefore reads as SigmaStudio
+//! cells, with the native blocks compiling to the same code listed next to them: per cell
+//! ([`ReconCell::native_twins`]) and per run of cells ([`Reconstruction::native_groups`], e.g. a
+//! 5-band EQ that is five chained EQ cells). Native coefficients are named as the compiler's
+//! `spi_map` names them (`EQ1_band2_b0`).
 
 use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex, OnceLock};
 
 use crate::asm::{disassemble_word, COEFF_BASE, DIGOUT_START};
 use crate::filter::{Crossover, CrossoverEdge, CrossoverType, Pass, Ways};
+use crate::native::{self, NativeBlock};
 use crate::schematic::{Boundary, Ic, PinRef};
 use crate::word::{mux, reg_dest, Word};
 use crate::{catalog, compile, support};
@@ -93,6 +112,13 @@ pub struct ReconCell {
     pub pins_out: Vec<(u16, u16)>,
     /// The DAC/digital output channel of an output store.
     pub digout: Option<u16>,
+    /// A native block: its structural settings (channel count, precision, topology, pins …).
+    /// Tunables (gains, frequencies) are the block's defaults: their values live in parameter RAM,
+    /// at the addresses in `params`.
+    pub native: Option<NativeBlock>,
+    /// A SigmaStudio cell: the native blocks whose code is this cell's, word for word
+    /// (structure keys, e.g. `Native.Gain channels=1 linked=true`).
+    pub native_twins: Vec<String>,
 }
 
 impl ReconCell {
@@ -108,6 +134,8 @@ impl ReconCell {
             pins_in: vec![],
             pins_out: vec![],
             digout: None,
+            native: None,
+            native_twins: vec![],
         }
     }
 
@@ -158,6 +186,24 @@ pub struct Reconstruction {
     /// How many of the program's non-NOP words were attributed to an identified cell.
     pub matched_words: usize,
     pub total_nonnop_words: usize,
+    /// Native blocks whose code is a run of several identified cells, word for word (a 5-band
+    /// `Native.EQ` is five chained EQ cells): a program SigmaStudio could have compiled reads as
+    /// SigmaStudio cells, these are its native readings. Runs don't overlap: the earliest, longest
+    /// readings are kept (an EQ of more bands than probed reads as several).
+    pub native_groups: Vec<NativeGroup>,
+}
+
+/// A native block whose code is a run of several identified cells (see
+/// [`Reconstruction::native_groups`]).
+#[derive(Debug, Clone)]
+pub struct NativeGroup {
+    /// The cells it spans (indices into [`Reconstruction::cells`]).
+    pub cells: std::ops::Range<usize>,
+    /// Its structural settings (tunables are the block's defaults).
+    pub block: NativeBlock,
+    /// `(spi_map name, param-RAM address)` of its coefficients, named as the native block names
+    /// them (`EQ1_band3_b0`).
+    pub params: Vec<(String, u16)>,
 }
 
 impl Reconstruction {
@@ -191,6 +237,32 @@ enum Family {
         tap: Tap,
         seq: Vec<u8>,
     },
+    /// A whole native block body, probed with these settings.
+    Native(Box<NativeBlock>),
+    /// One band of one channel of a folded `Native.Crossover` (no input tap: its first section
+    /// reads the channel input and the input's delay-line words directly).
+    NativeXoverBand {
+        dp: bool,
+        seq: Vec<u8>,
+    },
+}
+
+impl Family {
+    /// Shapes of one kind can be structural twins of each other (listed together as candidates).
+    fn kind(&self) -> u8 {
+        match self {
+            Family::Cell => 0,
+            Family::XoverBand { .. } => 1,
+            Family::Native(_) => 2,
+            Family::NativeXoverBand { .. } => 3,
+        }
+    }
+
+    /// Native code: may read a GPIO / aux-ADC register or write a GPIO output other than the one
+    /// it was probed with (the probe uses pin 0; the pin is a setting).
+    fn native(&self) -> bool {
+        matches!(self, Family::Native(_) | Family::NativeXoverBand { .. })
+    }
 }
 
 /// A compiled body, ready for matching.
@@ -514,6 +586,8 @@ enum Job {
     Eq(u16),
     Aux(u8),
     Xover(Crossover, bool),
+    Native(Box<NativeBlock>),
+    NativeXover(Box<native::Crossover>),
 }
 
 fn probe_shape(p: Probe, class: &str, repeat: u16) -> Shape {
@@ -548,11 +622,18 @@ fn run_job(job: &Job) -> Vec<Shape> {
                 .collect()
         }
         Job::Xover(design, dp) => crossover_bands(*design, *dp),
+        Job::Native(block) => native_shape(block).into_iter().collect(),
+        Job::NativeXover(x) => native_crossover_bands(x),
     }
 }
 
 /// Run jobs on every core (work-stealing), keeping job order in the result.
 fn run_jobs(jobs: &[Job]) -> Vec<Shape> {
+    run_jobs_each(jobs).into_iter().flatten().collect()
+}
+
+/// [`run_jobs`], one result per job.
+fn run_jobs_each(jobs: &[Job]) -> Vec<Vec<Shape>> {
     let threads = std::thread::available_parallelism().map_or(1, |n| n.get()).min(jobs.len()).max(1);
     let next = std::sync::atomic::AtomicUsize::new(0);
     let mut done: Vec<(usize, Vec<Shape>)> = std::thread::scope(|sc| {
@@ -572,7 +653,7 @@ fn run_jobs(jobs: &[Job]) -> Vec<Shape> {
         workers.into_iter().flat_map(|w| w.join().unwrap_or_default()).collect()
     });
     done.sort_by_key(|(k, _)| *k);
-    done.into_iter().flat_map(|(_, s)| s).collect()
+    done.into_iter().map(|(_, s)| s).collect()
 }
 
 fn same_body(a: &Shape, b: &Shape) -> bool {
@@ -668,8 +749,9 @@ fn grown_shapes(classes: &[String]) -> Vec<Arc<Entry>> {
 /// The shapes to match `prog` against: the base library plus every unit count of each growable
 /// class whose smallest shape's first two instruction signatures occur in the program. (Every unit
 /// count of a growable class starts with the same two signatures as its smallest — measured over
-/// all 993 grown bodies — so this never misses a count.)
-fn index_for(prog: &[Word]) -> ShapeIndex {
+/// all 993 grown bodies — so this never misses a count.) With `with_native`, also the native
+/// bodies whose predicted signatures occur in the program and the folded crossover bands.
+fn index_for(prog: &[Word], with_native: bool) -> ShapeIndex {
     const PREFIX: usize = 2;
     static TRIGGERS: OnceLock<Vec<(String, Vec<Sig>)>> = OnceLock::new();
     let triggers = TRIGGERS.get_or_init(|| {
@@ -688,7 +770,608 @@ fn index_for(prog: &[Word]) -> ShapeIndex {
     }
     let mut shapes = base_shapes().clone();
     shapes.extend(grown_shapes(&wanted));
+    if with_native {
+        shapes.extend(native_entries(&sigs, None));
+        shapes.extend(native_crossover_shapes().iter().cloned());
+    }
     ShapeIndex::new(shapes)
+}
+
+// ---------------------------------------------------------------------------------------------
+// Native blocks
+// ---------------------------------------------------------------------------------------------
+
+/// A native block's body, probed in context like a catalog cell.
+fn native_shape(block: &NativeBlock) -> Option<Shape> {
+    let g = block.generator();
+    g.body().ok()?;
+    let (ins, outs) = g.pins();
+    let add = |ic: &mut Ic| ic.add_native(block.clone());
+    let p = probe_cell(&add, (ins.len(), outs.len()))?;
+    if p.words.is_empty() {
+        return None;
+    }
+    let mut ic = Ic::new();
+    let id = add(&mut ic);
+    let in_delay = ic.cell(id).and_then(|c| compile::input_delay_lens(c).ok()).unwrap_or_default();
+    Some(Shape {
+        class: block.class().to_string(),
+        repeat: 0,
+        family: Family::Native(Box::new(block.clone())),
+        words: p.words,
+        coeffs: p.coeffs,
+        ins: p.ins,
+        outs: p.outs,
+        in_delay,
+    })
+}
+
+/// Largest size probed along a native family (channels, inputs, outputs, sine outputs).
+const NATIVE_MAX_SIZE: u16 = native::gain::MAX_CHANNELS;
+/// Largest `Native.EQ` band count probed.
+const NATIVE_MAX_EQ_BANDS: usize = 10;
+/// `Native.Delay` probe length: the line length only moves data addresses, which matching renames.
+const NATIVE_PROBE_DELAY: u32 = 8;
+
+/// Native probe settings, by family: settings that differ only in one size (channels, bands,
+/// inputs …), smallest first. Each is probed only when its predicted signatures occur in a program
+/// ([`native_entries`]). GPIO and aux-ADC blocks are probed on MP0 / channel 0 (matching renames
+/// registers, see [`reg_bank`]); crossovers are matched band by band ([`native_crossover_designs`]).
+fn native_families() -> Vec<Vec<NativeBlock>> {
+    use native::*;
+    let sizes = |lo: u16, f: &dyn Fn(u16) -> NativeBlock| (lo..=NATIVE_MAX_SIZE).map(f).collect::<Vec<_>>();
+    let one = |b: NativeBlock| vec![b];
+    let mut out = vec![];
+    for linked in [true, false] {
+        out.push(sizes(1, &|channels| NativeBlock::Gain(Gain { channels, linked, ..Gain::default() })));
+        out.push(sizes(1, &|channels| NativeBlock::Volume(Volume { channels, linked, ..Volume::default() })));
+        out.push(sizes(1, &|channels| {
+            NativeBlock::Delay(Delay { channels, linked, max_delay: NATIVE_PROBE_DELAY, ..Delay::default() })
+        }));
+    }
+    for clickless in [true, false] {
+        out.push(sizes(1, &|channels| NativeBlock::Mute(Mute { channels, clickless, ..Mute::default() })));
+    }
+    out.push(sizes(1, &|channels| NativeBlock::Polarity(Polarity { channels, ..Polarity::default() })));
+    out.push(sizes(1, &|channels| NativeBlock::Clipper(Clipper { channels, ..Clipper::default() })));
+    out.push(sizes(1, &|channels| NativeBlock::FirstOrder(FirstOrder { channels, ..FirstOrder::default() })));
+    out.push(sizes(1, &|channels| NativeBlock::FirstOrder(FirstOrder::dc_blocker(channels))));
+    for precision in [eq::Precision::Single, eq::Precision::Double] {
+        for output_gain in [false, true] {
+            for bands in 1..=NATIVE_MAX_EQ_BANDS {
+                out.push(sizes(1, &|channels| {
+                    NativeBlock::Eq(Equalizer {
+                        precision,
+                        output_gain,
+                        ..Equalizer::parametric(channels, bands)
+                    })
+                }));
+            }
+        }
+    }
+    out.push(one(NativeBlock::Dc(Dc::default())));
+    for clickless in [false, true] {
+        for inputs in 1..=NATIVE_MAX_SIZE {
+            out.push(sizes(1, &|outputs| {
+                NativeBlock::Mixer(Mixer { inputs, outputs, clickless, gains_db: vec![] })
+            }));
+        }
+    }
+    for position_pin in [false, true] {
+        out.push(sizes(1, &|channels| {
+            NativeBlock::Crossfade(Crossfade { channels, position_pin, ..Crossfade::default() })
+        }));
+    }
+    for select_pin in [false, true] {
+        for inputs in 2..=NATIVE_MAX_SIZE {
+            for clickless in [false, true] {
+                out.push(sizes(1, &|channels| {
+                    NativeBlock::Mux(Mux { channels, inputs, clickless, select_pin, ..Mux::default() })
+                }));
+            }
+            let outputs = inputs;
+            out.push(sizes(1, &|channels| {
+                NativeBlock::Demux(Demux { channels, outputs, select_pin, ..Demux::default() })
+            }));
+        }
+    }
+    for detector in [Detector::Rms, Detector::Peak] {
+        for post_gain in [false, true] {
+            // A linked detector reads every channel first: its multi-channel bodies start unlike
+            // the 1-channel one, so they form their own family.
+            for (linked, lo) in [(false, 1), (true, 2)] {
+                out.push(sizes(lo, &|channels| {
+                    NativeBlock::Compressor(Compressor {
+                        channels,
+                        detector,
+                        linked,
+                        post_gain,
+                        ..Compressor::default()
+                    })
+                }));
+            }
+        }
+    }
+    out.push(sizes(1, &|outputs| NativeBlock::Sine(Sine { outputs, ..Sine::default() })));
+    for shape in oscillator::Shape::ALL {
+        out.push(one(NativeBlock::Oscillator(Oscillator::with_shape(shape))));
+    }
+    for color in [noise::Color::White, noise::Color::Pink] {
+        // Several channels share one generator whose code starts unlike the 1-channel one.
+        let noise = |channels| NativeBlock::Noise(Noise { channels, color, ..Noise::default() });
+        out.push(one(noise(1)));
+        out.push(sizes(2, &noise));
+    }
+    for scale in [sweep::Scale::Linear, sweep::Scale::Log] {
+        for burst in [false, true] {
+            for trigger_pin in [false, true] {
+                out.push(one(NativeBlock::Sweep(Sweep { scale, burst, trigger_pin, ..Sweep::default() })));
+            }
+        }
+    }
+    for combine in [Combine::Max, Combine::Sum] {
+        for gpio in [None, Some(0)] {
+            out.push(sizes(1, &|channels| {
+                NativeBlock::SignalDetect(SignalDetect { channels, combine, gpio, ..SignalDetect::default() })
+            }));
+        }
+    }
+    for detector in [
+        EnvelopeDetector::Rms,
+        EnvelopeDetector::Average,
+        EnvelopeDetector::Peak,
+        EnvelopeDetector::AccuratePeak,
+    ] {
+        out.push(sizes(1, &|channels| {
+            NativeBlock::Envelope(Envelope { channels, detector, ..Envelope::default() })
+        }));
+    }
+    for mode in [CompareMode::Above, CompareMode::Crossing, CompareMode::Zero, CompareMode::NonZero] {
+        for hysteresis in [false, true] {
+            out.push(sizes(1, &|channels| {
+                NativeBlock::Compare(Compare { channels, mode, hysteresis, ..Compare::default() })
+            }));
+        }
+    }
+    for op in [MinMaxOp::Max, MinMaxOp::Min, MinMaxOp::AbsMax] {
+        out.push(sizes(2, &|inputs| NativeBlock::MinMax(MinMax { op, inputs })));
+    }
+    out.push(sizes(1, &|inputs| NativeBlock::MinMax(MinMax { op: MinMaxOp::Abs, inputs })));
+    for taper in [Taper::Linear, Taper::Log] {
+        for smoothing in [false, true] {
+            out.push(one(NativeBlock::AuxAdc(AuxAdc { taper, smoothing, ..AuxAdc::default() })));
+        }
+    }
+    for output in [GpioOutput::Levels, GpioOutput::Code] {
+        let pins = gpio::MAX_PIN as u16 + 1;
+        out.push(
+            (1..=pins)
+                .map(|n| {
+                    NativeBlock::GpioIn(GpioIn { pins: (0..n as u8).collect(), output, ..GpioIn::default() })
+                })
+                .collect(),
+        );
+    }
+    for compare in [false, true] {
+        out.push(one(NativeBlock::GpioOut(GpioOut { compare, ..GpioOut::default() })));
+    }
+    // Settings whose structure keys coincide (a 1-channel block linked or not) are probed once.
+    let mut seen = HashSet::new();
+    for family in &mut out {
+        family.retain(|b| seen.insert(b.generator().structure_key()));
+    }
+    out.retain(|f| !f.is_empty());
+    out
+}
+
+/// Single-channel folded `Native.Crossover` designs covering every band structure (as
+/// [`crossover_designs`] for SigmaStudio's), both precisions. Unfolded native crossovers run
+/// SigmaStudio's band code and match its bands.
+fn native_crossover_designs() -> Vec<native::Crossover> {
+    crossover_designs()
+        .into_iter()
+        .map(|(x, dp)| {
+            let precision = if dp { native::eq::Precision::Double } else { native::eq::Precision::Single };
+            native::Crossover::from_design(&x, 1, precision)
+        })
+        .collect()
+}
+
+/// The section structure (1 = 1st-order section, 2 = biquad) a native crossover edge compiles to.
+fn native_edge_seq(ty: CrossoverType) -> Vec<u8> {
+    native::crossover::section_shape(ty).iter().map(|&first| if first { 1 } else { 2 }).collect()
+}
+
+/// Per band of native crossover `x`: its section structure.
+fn native_band_seqs(x: &native::Crossover) -> Vec<Vec<u8>> {
+    match x.ways {
+        Ways::Two => vec![native_edge_seq(x.low.ty), native_edge_seq(x.high.ty)],
+        Ways::Three => {
+            let mut mid = native_edge_seq(x.mid_low.ty);
+            mid.extend(native_edge_seq(x.mid_high.ty));
+            vec![native_edge_seq(x.low.ty), mid, native_edge_seq(x.high.ty)]
+        }
+    }
+}
+
+/// Cut a single-channel folded native crossover into its band shapes. Sections are numbered
+/// across the bands (`B0_3` is section 3), so a band starts at the first word using its first
+/// section's coefficients.
+fn native_crossover_bands(x: &native::Crossover) -> Vec<Shape> {
+    let Some(s) = native_shape(&NativeBlock::Crossover(x.clone())) else { return vec![] };
+    let section: HashMap<u16, usize> =
+        s.coeffs.iter().filter_map(|(name, a)| Some((*a, name.rsplit_once('_')?.1.parse().ok()?))).collect();
+    let seqs = native_band_seqs(x);
+    let mut starts = vec![];
+    let mut first = 0;
+    for seq in &seqs {
+        let Some(k) =
+            s.words.iter().position(|w| uses_coeff(w) && section.get(&w.coeff_addr) == Some(&first))
+        else {
+            return vec![];
+        };
+        starts.push(k);
+        first += seq.len();
+    }
+    if starts.first() != Some(&0) || starts.windows(2).any(|w| w[0] >= w[1]) || s.outs.len() != seqs.len() {
+        return vec![];
+    }
+    let dp = x.precision == native::eq::Precision::Double;
+    (0..seqs.len())
+        .map(|b| {
+            let end = starts.get(b + 1).copied().unwrap_or(s.words.len());
+            let words = s.words[starts[b]..end].to_vec();
+            let used: HashSet<u16> = words.iter().map(|w| w.coeff_addr).collect();
+            Shape {
+                class: native::crossover::CLASS.to_string(),
+                repeat: 0,
+                family: Family::NativeXoverBand { dp, seq: seqs[b].clone() },
+                words,
+                coeffs: s.coeffs.iter().filter(|(_, a)| used.contains(a)).cloned().collect(),
+                ins: s.ins.clone(),
+                outs: vec![(b as u16 + 2, s.outs[b].1)],
+                in_delay: s.in_delay.clone(),
+            }
+        })
+        .collect()
+}
+
+/// Every native probe setting, with the instruction signatures its body is predicted to have.
+struct NativeLib {
+    blocks: Vec<NativeBlock>,
+    /// Per block: its words' [`Sig`]s, predicted from its template (`None` if it doesn't build).
+    sigs: Vec<Option<Vec<Sig>>>,
+    /// First two signatures → the blocks starting with them (bodies of at least two words).
+    by_prefix: HashMap<(Sig, Sig), Vec<usize>>,
+    /// One-word bodies.
+    single: Vec<usize>,
+}
+
+fn native_lib() -> &'static NativeLib {
+    static LIB: OnceLock<NativeLib> = OnceLock::new();
+    LIB.get_or_init(|| {
+        let blocks: Vec<NativeBlock> = native_families().into_iter().flatten().collect();
+        // Parsing ~1000 templates takes a moment: spread them (strided, the large ones are
+        // grouped) over every core.
+        let threads = std::thread::available_parallelism().map_or(1, |n| n.get()).min(blocks.len()).max(1);
+        let mut sigs: Vec<Option<Vec<Sig>>> = vec![None; blocks.len()];
+        let parts: Vec<Vec<(usize, Option<Vec<Sig>>)>> = std::thread::scope(|sc| {
+            let workers: Vec<_> = (0..threads)
+                .map(|t| {
+                    let blocks = &blocks;
+                    sc.spawn(move || {
+                        (t..blocks.len()).step_by(threads).map(|k| (k, predicted_sigs(&blocks[k]))).collect()
+                    })
+                })
+                .collect();
+            workers.into_iter().map(|w| w.join().unwrap_or_default()).collect()
+        });
+        for (k, s) in parts.into_iter().flatten() {
+            sigs[k] = s;
+        }
+        let mut by_prefix: HashMap<(Sig, Sig), Vec<usize>> = HashMap::new();
+        let mut single = vec![];
+        for (k, s) in sigs.iter().enumerate() {
+            match s.as_deref() {
+                Some([a, b, ..]) => by_prefix.entry((*a, *b)).or_default().push(k),
+                Some([_]) => single.push(k),
+                _ => {}
+            }
+        }
+        NativeLib { blocks, sigs, by_prefix, single }
+    })
+}
+
+/// The [`Sig`] of each word `block` compiles to, from its template's instruction lines: the
+/// fields a signature holds don't depend on the addresses, so every operand is assembled at a
+/// placeholder address (checked against probes by `predicted_signatures_are_the_compiled_ones`).
+fn predicted_sigs(block: &NativeBlock) -> Option<Vec<Sig>> {
+    let cell = crate::schematic::CellInstance {
+        cell_type: block.class().to_string(),
+        native: Some(block.clone()),
+        ..Default::default()
+    };
+    let sym = crate::asm::SymTab::with_constants();
+    compile::process_lines(&cell)
+        .ok()?
+        .iter()
+        .map(|l| crate::asm::encode_line(&placeholder_operands(l), &sym).ok().map(|w| sig(&Word::decode(w))))
+        .collect()
+}
+
+/// `line` with each `coeff[…]` / `data[…]` operand's address part replaced by `0`, keeping the
+/// `xreg` / `yreg` offsets and the bare `coeff[yreg]` / `data[xreg]` registers.
+fn placeholder_operands(line: &str) -> String {
+    let mut out = String::with_capacity(line.len());
+    let mut rest = line;
+    while let Some(at) = ["coeff[", "data["].iter().filter_map(|k| rest.find(k).map(|i| i + k.len())).min() {
+        let Some(close) = rest[at..].find(']') else { break };
+        out.push_str(&rest[..at]);
+        let inner = &rest[at..at + close];
+        let parts: Vec<&str> = inner.split('+').map(str::trim).collect();
+        let regs: Vec<&str> = parts.iter().copied().filter(|p| *p == "xreg" || *p == "yreg").collect();
+        if regs.len() == parts.len() {
+            out.push_str(inner);
+        } else {
+            out.push('0');
+            for r in regs {
+                out.push_str(" + ");
+                out.push_str(r);
+            }
+        }
+        rest = &rest[at + close..];
+    }
+    out.push_str(rest);
+    out
+}
+
+/// The native shapes whose predicted signatures occur in `psigs` at one of `starts` (every
+/// position when `None`), probed on first need and cached (a probe compiles the block: up to
+/// ~100 ms for the largest).
+fn native_entries(psigs: &[Sig], starts: Option<&[usize]>) -> Vec<Arc<Entry>> {
+    type Cache = Mutex<HashMap<usize, Option<Arc<Entry>>>>;
+    static CACHE: OnceLock<Cache> = OnceLock::new();
+    static BUILDING: Mutex<()> = Mutex::new(());
+    let lib = native_lib();
+    let mut found = vec![false; lib.blocks.len()];
+    let all: Vec<usize>;
+    let starts = match starts {
+        Some(s) => s,
+        None => {
+            all = (0..psigs.len()).collect();
+            &all
+        }
+    };
+    for &p in starts {
+        if let Some(&[a, b]) = psigs.get(p..p + 2) {
+            for &k in lib.by_prefix.get(&(a, b)).into_iter().flatten() {
+                let sigs = lib.sigs[k].as_deref().unwrap_or_default();
+                found[k] |= psigs.get(p..p + sigs.len()) == Some(sigs);
+            }
+        }
+        for &k in &lib.single {
+            found[k] |= lib.sigs[k].as_deref().is_some_and(|s| psigs.get(p..p + 1) == Some(s));
+        }
+    }
+    let wanted: Vec<usize> = (0..lib.blocks.len()).filter(|&k| found[k]).collect();
+    let cache = CACHE.get_or_init(Default::default);
+    // One builder at a time: concurrent callers wait and reuse what it built.
+    let _building = BUILDING.lock().unwrap_or_else(|e| e.into_inner());
+    let missing: Vec<usize> = {
+        let c = cache.lock().unwrap_or_else(|e| e.into_inner());
+        wanted.iter().copied().filter(|k| !c.contains_key(k)).collect()
+    };
+    if !missing.is_empty() {
+        let jobs: Vec<Job> = missing.iter().map(|&k| Job::Native(Box::new(lib.blocks[k].clone()))).collect();
+        let built = run_jobs_each(&jobs);
+        let mut c = cache.lock().unwrap_or_else(|e| e.into_inner());
+        for (&k, shapes) in missing.iter().zip(built) {
+            c.insert(k, shapes.into_iter().next().map(|s| Arc::new(Entry::from(s))));
+        }
+    }
+    let c = cache.lock().unwrap_or_else(|e| e.into_inner());
+    wanted.iter().filter_map(|k| c.get(k).cloned().flatten()).collect()
+}
+
+/// Folded native crossover bands (single-channel probes, one shape per band kind).
+fn native_crossover_shapes() -> &'static Vec<Arc<Entry>> {
+    static BANDS: OnceLock<Vec<Arc<Entry>>> = OnceLock::new();
+    BANDS.get_or_init(|| {
+        let jobs: Vec<Job> =
+            native_crossover_designs().into_iter().map(|x| Job::NativeXover(Box::new(x))).collect();
+        let mut out: Vec<Shape> = vec![];
+        for s in run_jobs(&jobs) {
+            if !out.iter().any(|o| o.family == s.family) {
+                out.push(s);
+            }
+        }
+        out.into_iter().map(|s| Arc::new(Entry::from(s))).collect()
+    })
+}
+
+/// The settings of native shape `shape`'s block as matched by `maps`: the registers the program
+/// uses (probes read GPIO / aux-ADC 0) and a delay's line length (probes use
+/// [`NATIVE_PROBE_DELAY`]: channel 0's line is read at `line + xreg` and written at
+/// `line + max`).
+fn settle(block: &NativeBlock, shape: &Shape, maps: &Maps) -> NativeBlock {
+    match retarget(block, &maps.regs) {
+        NativeBlock::Delay(mut d) => {
+            let line = shape
+                .words
+                .iter()
+                .find(|w| w.reg_dest != reg_dest::DATA && uses_data(w) && w.coeff_off_en == 1);
+            let max = line.and_then(|w| {
+                let at = |t: u16| maps.data.get(&t).copied();
+                at(w.data_addr + NATIVE_PROBE_DELAY as u16)?.checked_sub(at(w.data_addr)?)
+            });
+            if let Some(max) = max.filter(|&m| m > 0) {
+                d.max_delay = u32::from(max);
+            }
+            NativeBlock::Delay(d)
+        }
+        b => b,
+    }
+}
+
+/// `block` with the registers the program uses (its probe read GPIO / aux-ADC 0).
+fn retarget(block: &NativeBlock, regs: &HashMap<u16, u16>) -> NativeBlock {
+    let map = |base: u16, k: u8| regs.get(&(base + u16::from(k))).map_or(k, |&a| (a - base) as u8);
+    match block.clone() {
+        NativeBlock::GpioIn(mut g) => {
+            g.pins = g.pins.iter().map(|&p| map(GPIO_IN, p)).collect();
+            NativeBlock::GpioIn(g)
+        }
+        NativeBlock::GpioOut(mut g) => {
+            g.pin = map(GPIO_OUT, g.pin);
+            NativeBlock::GpioOut(g)
+        }
+        NativeBlock::AuxAdc(mut a) => {
+            a.channel = map(AUX_ADC, a.channel);
+            NativeBlock::AuxAdc(a)
+        }
+        NativeBlock::SignalDetect(mut d) => {
+            d.gpio = d.gpio.map(|p| map(GPIO_OUT, p));
+            NativeBlock::SignalDetect(d)
+        }
+        b => b,
+    }
+}
+
+/// A native block's structural settings, for [`ReconCell::detail`] (its structure key without the
+/// class).
+fn settings_of(b: &NativeBlock) -> String {
+    let key = b.generator().structure_key();
+    key.strip_prefix(b.class()).map_or(key.clone(), |k| k.trim().to_string())
+}
+
+/// Give native cells and groups their `spi_map` coefficient names (`Gain2_gain`). The per-class
+/// ordinal is the block's rank among the class's blocks in the program, reading it as a native
+/// design: a native group counts for its class, and so does a SigmaStudio cell whose code a native
+/// block shares (each class among its twins), since a native design's small blocks often compile
+/// to SigmaStudio's code.
+fn name_native_params(cells: &mut [ReconCell], groups: &mut [NativeGroup]) {
+    let mut ord: HashMap<&'static str, u16> = HashMap::new();
+    let mut bump = |class: &'static str| {
+        let n = ord.entry(class).or_default();
+        *n += 1;
+        *n
+    };
+    let rename = |params: &mut Vec<(String, u16)>, class: &str, n: u16| {
+        for (name, _) in params.iter_mut() {
+            *name = native::spi_name(class, n, name);
+        }
+    };
+    let mut k = 0;
+    while k < cells.len() {
+        if let Some(class) = cells[k].native.as_ref().map(NativeBlock::class) {
+            let n = bump(class);
+            rename(&mut cells[k].params, class, n);
+            k += 1;
+            continue;
+        }
+        let starting: Vec<usize> = (0..groups.len()).filter(|&g| groups[g].cells.start == k).collect();
+        if !starting.is_empty() {
+            let mut numbered: HashMap<&'static str, u16> = HashMap::new();
+            for &g in &starting {
+                let class = groups[g].block.class();
+                let n = *numbered.entry(class).or_insert_with(|| bump(class));
+                rename(&mut groups[g].params, class, n);
+            }
+            k = starting.iter().map(|&g| groups[g].cells.end).max().unwrap_or(k + 1);
+            continue;
+        }
+        let classes: std::collections::BTreeSet<&'static str> = cells[k]
+            .native_twins
+            .iter()
+            .filter_map(|key| native::classes().find(|c| key.split_whitespace().next() == Some(*c)))
+            .collect();
+        for class in classes {
+            bump(class);
+        }
+        k += 1;
+    }
+}
+
+/// Native readings of the SigmaStudio cells in a cover: every native body (whose signatures occur
+/// in the program) that matches exactly a run of contiguous cells. One cell → its
+/// [`ReconCell::native_twins`]; several → a [`NativeGroup`] (the longest runs, not overlapping).
+fn native_readings(
+    prog: &[Word],
+    cells: &mut [ReconCell],
+    shapes: &[Option<Arc<Entry>>],
+) -> Vec<NativeGroup> {
+    let psigs: Vec<Sig> = prog.iter().map(sig).collect();
+    let is_cell = |k: usize| shapes[k].as_deref().is_some_and(|e| e.family == Family::Cell);
+    let starts: Vec<(usize, usize)> =
+        (0..cells.len()).filter(|&k| is_cell(k)).map(|k| (cells[k].start, k)).collect();
+    // The end of span `start..end` without its trailing NOPs.
+    let footprint = |start: usize, mut end: usize| {
+        while end > start && is_nop(&prog[end - 1]) {
+            end -= 1;
+        }
+        end
+    };
+    let mut groups: Vec<NativeGroup> = vec![];
+    let mut twins: Vec<(usize, String)> = vec![];
+    let at: Vec<usize> = starts.iter().map(|&(s, _)| s).collect();
+    for e in native_entries(&psigs, Some(&at)) {
+        let Family::Native(b) = &e.family else { continue };
+        for &(start, k) in &starts {
+            if psigs[start] != e.sigs[0] {
+                continue;
+            }
+            let Some(maps) = window_match(&e, prog, &psigs, start) else { continue };
+            let end = footprint(start, start + e.words.len());
+            let mut j = k + 1;
+            while j < cells.len()
+                && is_cell(j)
+                && cells[j].start == cells[j - 1].start + cells[j - 1].len
+                && cells[j].start < end
+            {
+                j += 1;
+            }
+            if footprint(cells[j - 1].start, cells[j - 1].start + cells[j - 1].len) != end {
+                continue;
+            }
+            let block = settle(b, &e, &maps);
+            if j - k == 1 {
+                twins.push((k, block.generator().structure_key()));
+                continue;
+            }
+            let params = e
+                .coeffs
+                .iter()
+                .filter_map(|(n, t)| maps.coeff.get(t).map(|&p| (n.clone(), p.saturating_sub(COEFF_BASE))))
+                .collect();
+            let key = block.generator().structure_key();
+            if !groups.iter().any(|g| g.cells == (k..j) && g.block.generator().structure_key() == key) {
+                groups.push(NativeGroup { cells: k..j, block, params });
+            }
+        }
+    }
+    for (k, key) in twins {
+        if !cells[k].native_twins.contains(&key) {
+            cells[k].native_twins.push(key);
+        }
+    }
+    for c in cells.iter_mut() {
+        c.native_twins.sort();
+    }
+    // Earliest, then longest runs first; a run overlapping a kept one is a sub-reading of it (a
+    // 5-band EQ also reads as a 2- and a 3-band one), unless it is that run again (another block
+    // with the same code).
+    groups.sort_by_key(|g| {
+        (g.cells.start, std::cmp::Reverse(g.cells.end), g.block.generator().structure_key())
+    });
+    let mut kept: Vec<std::ops::Range<usize>> = vec![];
+    groups.retain(|g| {
+        let ok = kept.iter().all(|r| *r == g.cells || r.end <= g.cells.start || g.cells.end <= r.start);
+        if ok && !kept.contains(&g.cells) {
+            kept.push(g.cells.clone());
+        }
+        ok
+    });
+    groups
 }
 
 /// Largest multi-band EQ recognised.
@@ -786,6 +1469,9 @@ impl<'a> Binding<'a> {
 struct Maps {
     coeff: HashMap<u16, u16>,
     data: HashMap<u16, u16>,
+    /// Hardware registers a native shape was matched to (template → program address): GPIO and
+    /// aux-ADC inputs (coeff space), GPIO outputs (`regout`, data space).
+    regs: HashMap<u16, u16>,
 }
 
 /// A named (param-RAM) coefficient: 512 + N for the 1024 param-RAM words.
@@ -793,20 +1479,42 @@ fn is_named_coeff(a: u16) -> bool {
     (COEFF_BASE..COEFF_BASE + 1024).contains(&a)
 }
 
-fn window_match(idx: &ShapeIndex, si: usize, prog: &[Word], psigs: &[Sig], start: usize) -> Option<Maps> {
-    let entry = &idx.shapes[si];
+/// Coeff address of `GPIO_0` (MP0 as an input), `GPIO_0..=GPIO_11` in a row (`asm`'s symbol table).
+const GPIO_IN: u16 = 1544;
+/// Coeff address of `AUX_ADC_0`, `AUX_ADC_0..=AUX_ADC_3` in a row.
+const AUX_ADC: u16 = 1557;
+/// Data address of `regout[GPIO_0]` (MP0 as an output), `GPIO_0..=GPIO_11` in a row.
+const GPIO_OUT: u16 = 8152;
+
+/// The register bank an address belongs to (`coeff` space or `regout` data space), if any.
+fn reg_bank(a: u16, coeff: bool) -> Option<(u16, u16)> {
+    let banks: &[(u16, u16)] = if coeff { &[(GPIO_IN, 12), (AUX_ADC, 4)] } else { &[(GPIO_OUT, 12)] };
+    banks.iter().copied().find(|&(base, n)| (base..base + n).contains(&a))
+}
+
+fn window_match(entry: &Entry, prog: &[Word], psigs: &[Sig], start: usize) -> Option<Maps> {
     let n = entry.words.len();
     if start + n > prog.len() || entry.sigs[..] != psigs[start..start + n] {
         return None;
     }
     let mut coeff = Binding::new(None);
     let mut data = Binding::new(Some(&entry.inputs));
+    let mut regs = Binding::new(None);
+    let renamable = entry.family.native();
+    // A register of a native shape may be any register of the same bank (bijectively).
+    let mut fixed = |t: u16, p: u16, coeff_space: bool| {
+        t == p
+            || (renamable
+                && reg_bank(t, coeff_space).is_some()
+                && reg_bank(t, coeff_space) == reg_bank(p, coeff_space)
+                && regs.bind(t, p))
+    };
     for (t, p) in entry.words.iter().zip(&prog[start..start + n]) {
         if uses_coeff(t) {
             if !is_named_coeff(t.coeff_addr) || !is_named_coeff(p.coeff_addr) {
                 // ROM constants and the special coeff registers (INTFACE/GPIO/AUX_ADC, the `yreg`
                 // indirect read at 2047) are fixed addresses.
-                if t.coeff_addr != p.coeff_addr {
+                if !fixed(t.coeff_addr, p.coeff_addr, true) {
                     return None;
                 }
             } else if !coeff.bind(t.coeff_addr, p.coeff_addr) {
@@ -817,11 +1525,11 @@ fn window_match(idx: &ShapeIndex, si: usize, prog: &[Word], psigs: &[Sig], start
             if !data.bind(t.data_addr, p.data_addr) {
                 return None;
             }
-        } else if t.data_addr != p.data_addr {
+        } else if !fixed(t.data_addr, p.data_addr, false) {
             return None;
         }
     }
-    Some(Maps { coeff: coeff.t2p, data: data.t2p })
+    Some(Maps { coeff: coeff.t2p, data: data.t2p, regs: regs.t2p })
 }
 
 fn is_nop(w: &Word) -> bool {
@@ -866,9 +1574,45 @@ impl Cand {
 }
 
 /// Reconstruct the cell graph from a raw program image (up to 1024 40-bit words).
+///
+/// SigmaStudio's cells are tried first. Only when they leave words unexplained, or two cells
+/// share a parameter address (no two SigmaStudio cells do; a multi-channel native block's
+/// channels do), are native block bodies tried as well, so a program SigmaStudio could have
+/// compiled always reads as SigmaStudio cells.
 pub fn reconstruct(program: &[u64]) -> Reconstruction {
     let prog: Vec<Word> = program.iter().map(|&w| Word::decode(w)).collect();
-    let idx = &index_for(&prog);
+    let found = cover(&prog, &index_for(&prog, false));
+    if found.sigma_studio_like() {
+        return finish(&prog, found);
+    }
+    finish(&prog, cover(&prog, &index_for(&prog, true)))
+}
+
+/// The chosen cover of a program: its spans and the shape behind each.
+struct Cover {
+    cells: Vec<ReconCell>,
+    shapes: Vec<Option<Arc<Entry>>>,
+}
+
+impl Cover {
+    /// Every word explained and no parameter address shared between two cells.
+    fn sigma_studio_like(&self) -> bool {
+        if self.cells.iter().any(|c| c.category == Category::Unmatched) {
+            return false;
+        }
+        let mut owner: HashMap<u16, usize> = HashMap::new();
+        for (k, c) in self.cells.iter().enumerate() {
+            for &(_, a) in &c.params {
+                if *owner.entry(a).or_insert(k) != k {
+                    return false;
+                }
+            }
+        }
+        true
+    }
+}
+
+fn cover(prog: &[Word], idx: &ShapeIndex) -> Cover {
     let n = prog.len();
 
     // Where each data address is written (stores and IC input reads), to tell fed inputs from
@@ -908,8 +1652,8 @@ pub fn reconstruct(program: &[u64]) -> Reconstruction {
             }
             if let Some(list) = idx.by_first.get(&sig(w)) {
                 for &s in list {
-                    let Some(maps) = window_match(idx, s, &prog, &psigs, i) else { continue };
                     let shape = &idx.shapes[s];
+                    let Some(maps) = window_match(shape, prog, &psigs, i) else { continue };
                     let span = i..i + shape.words.len();
                     let fed = |&(_, t): &(u16, u16)| {
                         maps.data.get(&t).is_some_and(|a| {
@@ -917,7 +1661,7 @@ pub fn reconstruct(program: &[u64]) -> Reconstruction {
                         })
                     };
                     let dangling = !shape.ins.is_empty() && !shape.ins.iter().any(fed);
-                    let inputs = &idx.shapes[s].inputs;
+                    let inputs = &shape.inputs;
                     let external =
                         |a: &u16| writers.get(a).is_some_and(|ws| ws.iter().any(|w| !span.contains(w)));
                     let unexplained: HashSet<u16> = shape
@@ -939,15 +1683,12 @@ pub fn reconstruct(program: &[u64]) -> Reconstruction {
         .collect();
 
     // Non-NOP words in a span, via prefix sums.
-    let mut nonnop = vec![0usize; n + 1];
-    for i in 0..n {
-        nonnop[i + 1] = nonnop[i] + usize::from(!is_nop(&prog[i]));
-    }
+    let nonnop = nonnop_prefix(prog);
 
     // Best cover of prog[i..]: maximise explained words, then prefer plausible readings (fewest
     // reads of other cells' data that aren't input pins, fewest cells whose inputs are all
     // dangling — e.g. one wide grown cell standing in for several independent sources), then
-    // fewest spans.
+    // fewest spans, then fewest native spans (a SigmaStudio cell over native code that coincides).
     // Last tie-break: account for more words (a cell whose body includes NOPs over the same
     // instructions without them).
     #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
@@ -956,10 +1697,11 @@ pub fn reconstruct(program: &[u64]) -> Reconstruction {
         unexplained: std::cmp::Reverse<usize>,
         dangling: std::cmp::Reverse<usize>,
         spans: std::cmp::Reverse<usize>,
+        native: std::cmp::Reverse<usize>,
         covered: usize,
     }
     use std::cmp::Reverse as R;
-    let zero = Score { matched: 0, unexplained: R(0), dangling: R(0), spans: R(0), covered: 0 };
+    let zero = Score { matched: 0, unexplained: R(0), dangling: R(0), spans: R(0), native: R(0), covered: 0 };
     let mut best = vec![zero; n + 1];
     let mut choice: Vec<Option<Cand>> = vec![None; n + 1];
     for i in (0..n).rev() {
@@ -967,15 +1709,16 @@ pub fn reconstruct(program: &[u64]) -> Reconstruction {
         for &c in &cands[i] {
             let len = c.len(idx);
             let next = best[i + len];
-            let fit = match c {
-                Cand::Shape(_, f) => f,
-                _ => Fit::default(),
+            let (fit, native) = match c {
+                Cand::Shape(s, f) => (f, idx.shapes[s].family.native()),
+                _ => (Fit::default(), false),
             };
             let score = Score {
                 matched: next.matched + nonnop[i + len] - nonnop[i],
                 unexplained: R(next.unexplained.0 + fit.unexplained_reads as usize),
                 dangling: R(next.dangling.0 + fit.dangling as usize),
                 spans: R(next.spans.0 + 1),
+                native: R(next.native.0 + native as usize),
                 covered: next.covered + len,
             };
             if score > best[i] {
@@ -987,7 +1730,7 @@ pub fn reconstruct(program: &[u64]) -> Reconstruction {
 
     // Walk the chosen cover.
     let mut cells: Vec<ReconCell> = vec![];
-    let mut shape_of: Vec<Option<usize>> = vec![]; // shape index behind each cell
+    let mut shapes: Vec<Option<Arc<Entry>>> = vec![]; // the shape behind each cell
     let mut channel = 0u16;
     let mut i = 0;
     while i < n {
@@ -995,7 +1738,7 @@ pub fn reconstruct(program: &[u64]) -> Reconstruction {
             None => {
                 if !is_nop(&prog[i]) {
                     cells.push(ReconCell::boundary(i, 1, Category::Unmatched));
-                    shape_of.push(None);
+                    shapes.push(None);
                 }
                 i += 1;
             }
@@ -1004,7 +1747,7 @@ pub fn reconstruct(program: &[u64]) -> Reconstruction {
                 let mut c = ReconCell::boundary(i, 1, Category::InputRead);
                 c.pins_out = vec![(channel, prog[i].data_addr)];
                 cells.push(c);
-                shape_of.push(None);
+                shapes.push(None);
                 i += 1;
             }
             Some(Cand::Output(len)) => {
@@ -1015,13 +1758,13 @@ pub fn reconstruct(program: &[u64]) -> Reconstruction {
                     c.pins_in = vec![(1, prog[i].data_addr)];
                 }
                 cells.push(c);
-                shape_of.push(None);
+                shapes.push(None);
                 i += len;
             }
-            Some(Cand::Shape(si, _)) => {
+            Some(Cand::Shape(si, chosen_fit)) => {
                 let s = &idx.shapes[si];
                 let len = s.words.len();
-                let maps = window_match(idx, si, &prog, &psigs, i).expect("chosen candidate matches");
+                let maps = window_match(s, prog, &psigs, i).expect("chosen candidate matches");
                 // Every class whose shape (same length, same kind) also matches here.
                 // Twins: same kind, covering the same instructions (trailing NOPs aside).
                 let footprint = |l: usize| {
@@ -1031,19 +1774,15 @@ pub fn reconstruct(program: &[u64]) -> Reconstruction {
                     }
                     end
                 };
-                let same_kind = |o: &Shape| {
-                    footprint(o.words.len()) == footprint(len)
-                        && matches!(o.family, Family::Cell) == matches!(s.family, Family::Cell)
-                };
-                let chosen_fit = match choice[i] {
-                    Some(Cand::Shape(_, f)) => f,
-                    _ => Fit::default(),
-                };
                 let mut classes = vec![s.class.clone()];
                 for &c in &cands[i] {
                     if let Cand::Shape(o, f) = c {
                         let os = &idx.shapes[o];
-                        if f <= chosen_fit && same_kind(os) && !classes.contains(&os.class) {
+                        if f <= chosen_fit
+                            && os.family.kind() == s.family.kind()
+                            && footprint(os.words.len()) == footprint(len)
+                            && !classes.contains(&os.class)
+                        {
                             classes.push(os.class.clone());
                         }
                     }
@@ -1082,14 +1821,36 @@ pub fn reconstruct(program: &[u64]) -> Reconstruction {
                 c.pins_in = s.ins.iter().filter_map(pin).collect();
                 c.pins_out = s.outs.iter().filter_map(pin).collect();
                 c.category = classify(s, &c.params);
+                if let Family::Native(b) = &s.family {
+                    let b = settle(b, s, &maps);
+                    c.detail = Some(settings_of(&b));
+                    c.native = Some(b);
+                }
                 cells.push(c);
-                shape_of.push(Some(si));
+                shapes.push(Some(idx.shapes[si].clone()));
                 i += len;
             }
         }
     }
+    Cover { cells, shapes }
+}
 
-    let cells = group_crossovers(cells, &shape_of, idx);
+/// `nonnop[k]` = non-NOP words in `prog[..k]`.
+fn nonnop_prefix(prog: &[Word]) -> Vec<usize> {
+    let mut nonnop = vec![0usize; prog.len() + 1];
+    for (i, w) in prog.iter().enumerate() {
+        nonnop[i + 1] = nonnop[i] + usize::from(!is_nop(w));
+    }
+    nonnop
+}
+
+/// Group, wire and index a cover.
+fn finish(prog: &[Word], found: Cover) -> Reconstruction {
+    let Cover { cells, shapes } = found;
+    let (cells, shapes) = group_crossovers(cells, &shapes);
+    let (mut cells, shapes) = group_native_crossovers(cells, &shapes);
+    let mut native_groups = native_readings(prog, &mut cells, &shapes);
+    name_native_params(&mut cells, &mut native_groups);
 
     let nets = wire(&cells);
 
@@ -1101,13 +1862,14 @@ pub fn reconstruct(program: &[u64]) -> Reconstruction {
     }
     controls.sort_by_key(|c| c.addr);
 
-    let total_nonnop_words = nonnop[n];
+    let nonnop = nonnop_prefix(prog);
+    let total_nonnop_words = nonnop[prog.len()];
     let matched_words = cells
         .iter()
         .filter(|c| !matches!(c.category, Category::Unmatched))
         .map(|c| nonnop[c.start + c.len] - nonnop[c.start])
         .sum();
-    Reconstruction { cells, controls, nets, matched_words, total_nonnop_words }
+    Reconstruction { cells, controls, nets, matched_words, total_nonnop_words, native_groups }
 }
 
 /// How a cell can serve as one crossover band: double precision, whether its tap reads through a
@@ -1120,16 +1882,189 @@ fn as_band(cell: &ReconCell, shape: Option<&Shape>) -> Option<(bool, bool, Vec<u
         Family::Cell if shape.class == support::MULTIBAND_EQ_CLASS => {
             Some((false, false, vec![2; cell.repeat as usize]))
         }
-        Family::Cell => None,
+        Family::Cell | Family::Native(_) | Family::NativeXoverBand { .. } => None,
     }
+}
+
+/// Merge folded native crossover bands back into `Native.Crossover` cells, and the channels of a
+/// multi-channel SigmaStudio crossover (which share its coefficients) into one cell.
+///
+/// A native crossover's channels run one after the other, each its bands in order, every channel
+/// reading its own input with the first channel's coefficients. So within a run of contiguous
+/// bands, the band count is the distance to the first band using the first band's coefficients
+/// again (else the bands sharing the first input), and channels follow while the coefficients
+/// repeat.
+fn group_native_crossovers(
+    cells: Vec<ReconCell>,
+    shapes: &[Option<Arc<Entry>>],
+) -> (Vec<ReconCell>, Vec<Option<Arc<Entry>>>) {
+    let n = cells.len();
+    let band = |k: usize| match shapes[k].as_deref().map(|e| &e.family) {
+        Some(Family::NativeXoverBand { dp, seq }) => Some((*dp, seq.clone())),
+        _ => None,
+    };
+    let input = |k: usize| cells[k].pins_in.first().map(|&(_, a)| a);
+    let addrs = |k: usize| cells[k].params.iter().map(|&(_, a)| a).collect::<Vec<u16>>();
+    let next_to = |k: usize| k + 1 < n && cells[k + 1].start == cells[k].start + cells[k].len;
+    let mut out: Vec<ReconCell> = vec![];
+    let mut out_shapes: Vec<Option<Arc<Entry>>> = vec![];
+    let mut k = 0;
+    while k < n {
+        // SigmaStudio crossovers: a later channel reads its own input with the same coefficients.
+        if cells[k].category == Category::Crossover && cells[k].native.is_none() && band(k).is_none() {
+            let mut channels = 1;
+            while k + channels < n
+                && next_to(k + channels - 1)
+                && cells[k + channels].candidates == cells[k].candidates
+                && addrs(k + channels) == addrs(k)
+            {
+                channels += 1;
+            }
+            out.push(if channels > 1 { merge_channels(&cells[k..k + channels]) } else { cells[k].clone() });
+            out_shapes.push(if channels > 1 { None } else { shapes[k].clone() });
+            k += channels;
+            continue;
+        }
+        let Some((dp, _)) = band(k) else {
+            out.push(cells[k].clone());
+            out_shapes.push(shapes[k].clone());
+            k += 1;
+            continue;
+        };
+        let mut end = k + 1;
+        while end < n && band(end).is_some_and(|b| b.0 == dp) && next_to(end - 1) {
+            end += 1;
+        }
+        let same_input = (k..end).take_while(|&j| input(j) == input(k)).count();
+        let ways = match (k + 1..end).find(|&j| addrs(j) == addrs(k)).map(|j| j - k) {
+            Some(w @ 2..=3) if w <= same_input => w,
+            _ if (2..=3).contains(&same_input) => same_input,
+            _ if same_input >= 4 => 2 + same_input % 2,
+            _ => 0,
+        };
+        if ways == 0 {
+            out.push(cells[k].clone());
+            out_shapes.push(shapes[k].clone());
+            k += 1;
+            continue;
+        }
+        let mut channels = 1;
+        while k + (channels + 1) * ways <= end
+            && (0..ways).all(|b| {
+                let j = k + channels * ways + b;
+                addrs(j) == addrs(k + b) && input(j) == input(k + channels * ways)
+            })
+        {
+            channels += 1;
+        }
+        let seqs: Vec<Vec<u8>> = (k..k + ways).map(|j| band(j).expect("a band").1).collect();
+        out.push(native_crossover_cell(&cells[k..k + channels * ways], &seqs, dp, channels));
+        out_shapes.push(None);
+        k += channels * ways;
+    }
+    (out, out_shapes)
+}
+
+/// Several channels of one SigmaStudio crossover (`repeat` = channels).
+fn merge_channels(chs: &[ReconCell]) -> ReconCell {
+    let class = chs[0].candidates[0].clone();
+    let channels = chs.len() as u16;
+    let bands = chs[0].pins_out.len();
+    let mut c = chs[0].clone();
+    c.len = chs.iter().map(|x| x.len).sum();
+    c.repeat = channels;
+    c.pins_in = vec![];
+    c.pins_out = vec![];
+    for (ch, x) in chs.iter().enumerate() {
+        if let Some(&(_, a)) = x.pins_in.first() {
+            c.pins_in.push((support::schematic_pin(&class, channels, true, ch), a));
+        }
+        for (b, &(_, a)) in x.pins_out.iter().enumerate() {
+            c.pins_out.push((support::schematic_pin(&class, channels, false, ch * bands + b), a));
+        }
+    }
+    c
+}
+
+/// A crossover edge type compiling to sections `seq` (the first of several that do).
+fn native_edge(seq: &[u8]) -> Option<CrossoverType> {
+    CrossoverType::ALL.into_iter().find(|&t| native_edge_seq(t) == seq)
+}
+
+/// One `Native.Crossover` from its bands (`ways` per channel, channel after channel).
+fn native_crossover_cell(bands: &[ReconCell], seqs: &[Vec<u8>], dp: bool, channels: usize) -> ReconCell {
+    let ways = seqs.len();
+    let precision = if dp { native::eq::Precision::Double } else { native::eq::Precision::Single };
+    let mut x = if ways == 3 {
+        native::Crossover::three_way(channels as u16)
+    } else {
+        native::Crossover::two_way(channels as u16)
+    };
+    x.precision = precision;
+    let edge = |e: &mut CrossoverEdge, seq: &[u8]| {
+        if let Some(t) = native_edge(seq) {
+            e.ty = t;
+        }
+    };
+    edge(&mut x.low, &seqs[0]);
+    edge(&mut x.high, &seqs[ways - 1]);
+    if ways == 3 {
+        // The mid band is the high-pass edge's sections, then the low-pass edge's.
+        let split = (1..seqs[1].len())
+            .find(|&at| native_edge(&seqs[1][..at]).is_some() && native_edge(&seqs[1][at..]).is_some());
+        if let Some(at) = split {
+            edge(&mut x.mid_low, &seqs[1][..at]);
+            edge(&mut x.mid_high, &seqs[1][at..]);
+        }
+    }
+    let block = NativeBlock::Crossover(x);
+    let mut c = ReconCell::boundary(bands[0].start, bands.iter().map(|b| b.len).sum(), Category::Crossover);
+    c.candidates = vec![native::crossover::CLASS.to_string()];
+    let mut section = 0;
+    for (b, band) in bands[..ways].iter().enumerate() {
+        let first = first_section(&band.params);
+        for (name, addr) in &band.params {
+            let renamed = match name.rsplit_once('_') {
+                Some((base, num)) => {
+                    num.parse::<usize>().map_or(name.clone(), |k| format!("{base}_{}", section + k - first))
+                }
+                None => name.clone(),
+            };
+            c.params.push((renamed, *addr));
+        }
+        section += seqs[b].len();
+    }
+    for ch in 0..channels {
+        if let Some(&(_, a)) = bands[ch * ways].pins_in.first() {
+            c.pins_in.push((ch as u16 + 1, a));
+        }
+        for b in 0..ways {
+            if let Some(&(_, a)) = bands[ch * ways + b].pins_out.first() {
+                c.pins_out.push(((channels + ch * ways + b) as u16 + 1, a));
+            }
+        }
+    }
+    let low = types_for_native(&seqs[0]).iter().map(|t| format!("{t:?}")).collect::<Vec<_>>().join("/");
+    c.detail = Some(format!("{}; low edge {low}", settings_of(&block)));
+    c.native = Some(block);
+    c
+}
+
+/// Crossover types whose native sections are `seq`.
+fn types_for_native(seq: &[u8]) -> Vec<CrossoverType> {
+    CrossoverType::ALL.into_iter().filter(|&t| native_edge_seq(t) == seq).collect()
 }
 
 /// Merge crossover bands back into crossover cells. Each run of contiguous bands that tap one input
 /// is split into 2-way (named + plain) and 3-way (named + plain + named) groups, covering as many
 /// bands as possible.
-fn group_crossovers(cells: Vec<ReconCell>, shape_of: &[Option<usize>], idx: &ShapeIndex) -> Vec<ReconCell> {
+/// Returns the cells with the shape behind each (none for a grouped crossover).
+fn group_crossovers(
+    cells: Vec<ReconCell>,
+    shape_of: &[Option<Arc<Entry>>],
+) -> (Vec<ReconCell>, Vec<Option<Arc<Entry>>>) {
     let bands: Vec<Option<(bool, bool, Vec<u8>)>> =
-        cells.iter().zip(shape_of).map(|(c, s)| as_band(c, s.map(|s| &**idx.shapes[s]))).collect();
+        cells.iter().zip(shape_of).map(|(c, s)| as_band(c, s.as_deref().map(|e| &e.shape))).collect();
     let input_of = |c: &ReconCell| c.pins_in.first().map(|&(_, a)| a);
     // Can cells k..k+n form one crossover (same precision, same input, contiguous, tap pattern)?
     let group_ok = |k: usize, n: usize| -> bool {
@@ -1161,11 +2096,13 @@ fn group_crossovers(cells: Vec<ReconCell>, shape_of: &[Option<usize>], idx: &Sha
     }
 
     let mut out = vec![];
+    let mut out_shapes = vec![];
     let mut k = 0;
     while k < n {
         let ways = take[k];
         if ways == 0 {
             out.push(cells[k].clone());
+            out_shapes.push(shape_of[k].clone());
             k += 1;
             continue;
         }
@@ -1205,9 +2142,10 @@ fn group_crossovers(cells: Vec<ReconCell>, shape_of: &[Option<usize>], idx: &Sha
         c.detail = Some(format!("{}; low edge {edge_types}", layout.join(" ")));
         c.candidates = vec![class];
         out.push(c);
+        out_shapes.push(None);
         k += ways;
     }
-    out
+    (out, out_shapes)
 }
 
 /// Lowest section number among a band's `X_n` coeff names (bands number sections globally).
@@ -1243,7 +2181,7 @@ fn wire(cells: &[ReconCell]) -> Vec<ReconNet> {
 
 /// Coarse category from the winning shape + its exposed params.
 fn classify(s: &Shape, params: &[(String, u16)]) -> Category {
-    if matches!(s.family, Family::XoverBand { .. }) {
+    if matches!(s.family, Family::XoverBand { .. } | Family::NativeXoverBand { .. }) {
         return Category::Crossover;
     }
     let macs = s.words.iter().filter(|w| w.reg_dest == reg_dest::ACCUM0).count();
@@ -1275,6 +2213,9 @@ pub fn describe(r: &Reconstruction) -> String {
                 .collect();
             s.push_str(&format!("  params: {}", ps.join(", ")));
         }
+        if !c.native_twins.is_empty() {
+            s.push_str(&format!("  ≡ {}", c.native_twins.join(" | ")));
+        }
         s.push('\n');
     }
     if !r.controls.is_empty() {
@@ -1287,6 +2228,19 @@ pub fn describe(r: &Reconstruction) -> String {
                 cell.name(),
                 if c.coeff.is_empty() { "gain" } else { &c.coeff },
                 cell.category
+            ));
+        }
+    }
+    if !r.native_groups.is_empty() {
+        s.push_str("Native readings (runs of cells whose code is one native block):\n");
+        for g in &r.native_groups {
+            let ps: Vec<String> = g.params.iter().map(|(n, a)| format!("{n}→{a}")).collect();
+            s.push_str(&format!(
+                "  #{}..#{}: {}  params: {}\n",
+                g.cells.start,
+                g.cells.end - 1,
+                g.block.generator().structure_key(),
+                ps.join(", ")
             ));
         }
     }
@@ -1310,9 +2264,11 @@ pub fn disassemble(program: &[u64]) -> String {
         .join("\n")
 }
 
-/// Warm the shape library (it is built on first use; building takes a moment).
+/// Warm the shape library (it is built on first use; building takes a moment). Native bodies are
+/// probed later, when a program needs them; only their predicted signatures are prepared here.
 pub fn prepare() {
     let _ = base_shapes();
+    let _ = native_lib();
 }
 
 #[cfg(test)]
@@ -1346,6 +2302,36 @@ mod tests {
             .nets
             .iter()
             .any(|n| n.from.0 == eq_i && n.to.iter().any(|&(c, _)| r.cells[c].digout == Some(9))));
+    }
+
+    /// Native bodies are only probed when their predicted signatures occur in a program, so the
+    /// prediction must be exactly what the compiler emits: checked for every probe setting up to
+    /// 200 words (every family's smaller sizes; the largest EQs take long to compile).
+    #[test]
+    fn predicted_signatures_are_the_compiled_ones() {
+        let lib = native_lib();
+        assert!(lib.sigs.iter().all(Option::is_some), "every probe setting builds");
+        let small: Vec<usize> =
+            (0..lib.blocks.len()).filter(|&k| lib.sigs[k].as_ref().is_some_and(|s| s.len() <= 200)).collect();
+        assert!(small.len() > 900, "{}", small.len());
+        let jobs: Vec<Job> = small.iter().map(|&k| Job::Native(Box::new(lib.blocks[k].clone()))).collect();
+        for (&k, built) in small.iter().zip(run_jobs_each(&jobs)) {
+            let key = lib.blocks[k].generator().structure_key();
+            let shape = built.first().unwrap_or_else(|| panic!("{key}: no probe"));
+            let got: Vec<Sig> = shape.words.iter().map(sig).collect();
+            assert_eq!(Some(&got), lib.sigs[k].as_ref(), "{key}");
+        }
+    }
+
+    #[test]
+    fn placeholder_operands_keep_the_offsets() {
+        assert_eq!(
+            placeholder_operands("accum0 = 0 + coeff[yreg]*data[line0 + xreg];"),
+            "accum0 = 0 + coeff[yreg]*data[0 + xreg];"
+        );
+        assert_eq!(placeholder_operands("xreg = coeff[a_@inst + yreg];"), "xreg = coeff[0 + yreg];");
+        assert_eq!(placeholder_operands("data[@pin_0i] = accum0;"), "data[0] = accum0;");
+        assert_eq!(placeholder_operands("regout[GPIO_3] = accum0;"), "regout[GPIO_3] = accum0;");
     }
 
     #[test]

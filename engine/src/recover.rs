@@ -392,6 +392,51 @@ mod tests {
         }
     }
 
+    /// Native multi-channel blocks declare each coefficient once for every channel, so Monitor
+    /// sees one biquad per EQ band / crossover section whatever the channel count, in the order
+    /// it already reads (`[b0,b1,b2,A1,A2]` for the EQ, `[b0,b1,A1,b2,A2]` for the crossover).
+    #[test]
+    fn native_multichannel_blocks_show_one_biquad_per_section() {
+        use crate::native::{eq::Band, eq::BandType, Crossover, Equalizer, NativeBlock};
+        use crate::schematic::{Boundary, Ic, PinRef};
+        let eq = Equalizer {
+            channels: 2,
+            bands: vec![
+                Band::new(BandType::Peaking, 1000.0, 6.0),
+                Band::new(BandType::LowShelf, 100.0, -4.0),
+                Band::new(BandType::ButterworthLowPass, 5000.0, 0.0),
+            ],
+            ..Equalizer::default()
+        };
+        let mut ic = Ic::new();
+        let input = ic.add_boundary("ICSigma100In", Boundary::In { in_channels: 2 });
+        let e = ic.add_native(NativeBlock::Eq(eq));
+        let x = ic.add_native(NativeBlock::Crossover(Crossover::two_way(2)));
+        for k in 1..=2 {
+            ic.connect(PinRef { cell: input, pin: k }, PinRef { cell: e, pin: k });
+            ic.connect(PinRef { cell: e, pin: k + 2 }, PinRef { cell: x, pin: k });
+        }
+        for k in 0..4 {
+            let out = ic.add_boundary("ICSigma100Out", Boundary::Out { digout: k });
+            ic.connect(PinRef { cell: x, pin: k + 3 }, PinRef { cell: out, pin: 1 });
+        }
+        let p = crate::compile::compile_ic(&ic).unwrap();
+        let ps: Vec<Param> = p.params.iter().map(|&(addr, v)| Param { addr, value: v.to_f64() }).collect();
+        let nodes = recover(&ps);
+        let shapes: Vec<String> = nodes
+            .iter()
+            .map(|n| match &n.kind {
+                NodeKind::Biquad(b) => b.shape.clone(),
+                NodeKind::Gain { db, .. } => format!("gain {db:.1} dB"),
+            })
+            .collect();
+        // 3 EQ bands, then 2 + 2 Linkwitz-Riley sections.
+        assert_eq!(shapes.len(), 7, "{shapes:?}");
+        assert!(shapes[0].contains("peaking"), "{shapes:?}");
+        assert!(shapes[2].contains("low-pass") && shapes[3].contains("low-pass"), "{shapes:?}");
+        assert!(shapes[5].contains("high-pass") && shapes[6].contains("high-pass"), "{shapes:?}");
+    }
+
     #[test]
     fn aux_adc_probe_assembles() {
         use crate::word::{mux, reg_dest, Word};

@@ -58,7 +58,7 @@ Status markers: ✅ done · 🚧 in progress · ⏳ not started.
 |---|---|
 | I/O | Input, Output (trim / mute / polarity folded), Aux ADC / pot (taper), GPIO in, GPIO out, Meter tap (0 instructions) |
 | Gain | Gain (N-ch, linked or per channel, optionally clickless; mute and polarity folded into the gain words: one block for SigmaStudio's gain, volume, mute and invert cells), Clipper |
-| Mixing | Mixer (M×K matrix), Crossfade, Mux / selector (shared slew), Demux |
+| Mixing | Mixer / router (M×K groups of N channels; per output mix, select, crossfade or route) |
 | Filters | Parametric EQ (N-ch, SP/DP, shared coefficients), Filter, First-order, DC blocker, Tone, Crossover (✅ multi-channel, shared coefficients) |
 | Delay | Delay (write-first, per-channel), Fractional delay |
 | Dynamics | Compressor / limiter (linked N-ch detector, shared curve), Gate / expander, Peak limiter |
@@ -81,12 +81,12 @@ native versions exist).
 | N3 | Gain family: Gain with Volume, Mute and Polarity merged in as options ([NATIVE.md](NATIVE.md#gain-nativegain-nativegainrs)), DC, Clipper ([NATIVE.md](NATIVE.md#gain-family-n3)), Output trim | N2 | engine ✅ · editor ✅ (Output trim ⏳) |
 | N4 | EQ family: Parametric EQ, Filter, First-order, DC blocker, Tone (`Native.EQ` + presets, `Native.FirstOrder`) | N2 | engine ✅ / editor ✅ (band editor, first-order plot) |
 | N5 | Crossover as a native block (`Native.Crossover`: explicit `channels`, polarity folding, no input taps; [NATIVE.md](NATIVE.md#crossover-nativecrossover-nativecrossoverrs)) | N2 | engine ✅ / editor ✅ (the crossover designer) |
-| N6 | Mixer, Crossfade, Mux, Demux (`Native.Mixer`, `Native.Crossfade`, `Native.Mux`, `Native.Demux`) | N2 | engine ✅ / editor ✅ (generic panel; a matrix view ⏳) |
+| N6 | Mixer / router: one `Native.Mixer` (channel groups; per output Mix, Select, Crossfade or Route) replacing the separate Mixer, Crossfade, Mux and Demux blocks, which load as mixers ([NATIVE.md](NATIVE.md#mixer--router-nativemixer-nativemixerrs)) | N2 | engine ✅ / editor ✅ (matrix view) |
 | N7 | Delay ([NATIVE.md](NATIVE.md#delay-nativedelay-nativedelayrs)), Fractional delay | N2 | Delay: engine ✅ / editor ✅ (ms / m / samples, as the SigmaStudio delay panel) · Fractional delay ⏳ (control semantics unconfirmed) |
 | N8 | Sources: Sine (+ phase outputs), Oscillator (square / triangle / saw / pulse), Noise (white / pink, N ch), Sweep ([NATIVE.md](NATIVE.md#sources-n8)) | N2 | engine ✅ / editor ✅ (generic panel) |
 | N9 | Dynamics: `Native.Compressor` (RMS / peak, linked N-ch, gate via the curve; [NATIVE.md](NATIVE.md#compressor-limiter-noise-gate-nativecompressor-nativecompressorrs)); next: side-chain, attack, other N-ch detection | N2 | engine step 1 ✅ / editor ✅ (the SigmaStudio compressor cells' curve editor) |
 | N10 | GPIO in/out, Aux ADC, Meter tap, Signal detect, Envelope, Compare, Min/Max ([NATIVE.md](NATIVE.md#control-and-io-blocks-n10)) | N2 | engine ✅ (Meter tap ⏳, waits for [LIVE-READBACK-PLAN.md](LIVE-READBACK-PLAN.md); GPIO out hardware-unverified) / editor ✅ (generic panel) |
-| N11 | Switch / Case and selectors emit native Mux / GPIO code | N6, N10 | ⏳ |
+| N11 | Switch / Case and selectors emit native mixer (Select output) / GPIO code, driving the mixer's control pins | N6, N10 | ⏳ |
 | S1 | Hazard-aware NOP elision in Optimised mode, opt-in until hardware tests pass ([OPTIMISER.md](OPTIMISER.md#nop-elision-opt-in)) | H1 | ✅ (default on after HARDWARE-TEST-PLAN §9.8) |
 | S2 | Cross-block folding (gain / polarity / DC / trim into neighbours) | N3, N4, N6 | ⏳ |
 | S3 | Optional simulator hazard model (stale reads) | H1 | ⏳ |

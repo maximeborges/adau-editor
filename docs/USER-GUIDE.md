@@ -63,7 +63,7 @@ The Toolbox mixes two kinds of blocks:
   | Crossovers | **Crossover 2-way**, **Crossover 3-way** (1 to 8 channels sharing one design) |
   | Dynamics | **Compressor**, **Limiter**, **Noise gate**, **Clipper** |
   | Gain & Mute | **Gain**, **Volume (clickless)**: one block that is also the mute (**Muted**) and the polarity inverter (**Invert**), at no extra cost |
-  | Mixing & Routing | **Mixer 2→1**, **Stereo mixer 4→2**, **Crossfade**, **Mux**, **Mux (clickless)**, **Demux** |
+  | Mixing & Routing | **Mixer**, **Source select**, **Crossfade**, **Router** (one Mixer block; see [Mixing and routing](#mixing-and-routing)) |
   | Delay | **Delay** |
   | Generators | **DC**, **Sine**, **Quadrature sine**, **Square**, **Triangle**, **Saw**, **Pulse**, **White noise**, **Pink noise**, **Sweep** |
   | Meters & Detection | **Signal detect** (1.0 when the input is silent), **Envelope (RMS)**, **Envelope (peak)** |
@@ -98,7 +98,7 @@ The Toolbox mixes two kinds of blocks:
 
 By default the Toolbox only lists blocks that compile on the ADAU1701, and hides the SigmaStudio
 cells a native block fully replaces (Gain (no slew) → Gain, the 2nd-order filters → Parametric EQ,
-the index muxes → Mux, the mixers and the adder → Mixer, the crossover cells → Crossover, …;
+the mixers, the adder, the crossfade, the index muxes and demuxes → Mixer, the crossover cells → Crossover, …;
 hover one to see which), cells
 SigmaStudio keeps only
 for old projects, duplicates of another cell, and cells this version cannot build yet. Tick
@@ -320,6 +320,40 @@ buttons to change their number of inputs, outputs or channels.
 - **Limiter**: threshold (dB), RMS time constant (dB/s) and decay, with the transfer curve.
 
 Crossover coefficients match SigmaStudio's own calculation bit for bit.
+
+### Mixing and routing
+
+The native **Mixer** does every mixing and routing job in one block; its toolbox entries (Mixer,
+Source select, Crossfade, Router) are starting points. Its Properties show a matrix: a row per
+input, a column per output.
+
+- **Channels** above the matrix makes every input and output a group: with 2 (stereo), "In 1
+  (L/R)" is a left / right pair and one crosspoint, selection or crossfade handles both channels.
+  **Inputs** and **Outputs** set the matrix size; removing some drops only their wires, and every
+  other wire stays on its pin even when pins move.
+- Each output column has a **mode**:
+  - **Mix**: a gain per input. Drag a field or type a level in dB; drag to the bottom or type
+    "off" to switch the crosspoint off (right-click: 0 dB / off). **Mix (clickless)** ramps every
+    gain change.
+  - **Select**: one input, picked with the radio buttons (a mux). **Select (clickless)** crossfades
+    to the newly selected input; its **Slew** row sets how fast.
+  - **Crossfade**: pick input **A** and input **B** in the column, then set **Position** (0 = A,
+    1 = B) and **Slew**.
+  - **Route**: the Route columns share one input (the row with radio buttons) and carry it to one
+    of them, the others silent (a demux). Click a radio in that row to pick the output; a radio in
+    another row routes that input instead.
+- **Pin** (Select, Crossfade, the first Route column): the selection or position comes from a
+  control input pin added at the top of the block (wire a DC source, a GPIO code or a pot to it;
+  selections are 0 = the first input, positions 0..1) instead of the panel.
+- Gains, selections, positions, slew rates and the routed output only write parameters, so they
+  are live-tunable; modes, sizes, Channels, A / B, the routed input and pins change the program
+  (a re-download when Live).
+
+The block compiles each output to the code of the SigmaStudio cell that does the same job (its
+matrix mixer, crossfade, index mux or demux), sample-identical to it, and shares work between
+outputs where it can: a router's Select outputs read one copy of the inputs, and a stereo
+clickless mix ramps each gain once for both channels. Projects that used the separate Crossfade,
+Mux and Demux blocks of earlier versions open with Mixers in their place, wires kept.
 
 ## 3. Projects
 

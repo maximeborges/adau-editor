@@ -32,7 +32,7 @@ and milestones are in [NATIVE-PLAN.md](NATIVE-PLAN.md).
   description and the SigmaStudio classes it fully replaces in the toolbox (`replaces`,
   `native::replaced_by`; `native::classes()`, `native::info`). Default settings come from the
   class's first preset (`NativeBlock::default_for(class, channels)`); blocks without a channel
-  count (the mixer, the sources) ignore it.
+  count (the sources) ignore it.
 - **Presets**: `native::PRESETS` lists toolbox entries (label, class, optional description, settings
   for a channel count; `native::preset_by_label`), each naming its class and building its settings
   directly (no registry indices). A class's first preset is its default
@@ -56,10 +56,7 @@ and milestones are in [NATIVE-PLAN.md](NATIVE-PLAN.md).
 | `Native.FirstOrder` | First-order filter, DC blocker | Channels, Type (to / from DC blocker rebuilds) | – | `FistOrderSingle`, `DCBlockAlgDoublePrec` |
 | `Native.Clipper` | Clipper | Channels | – | `HardClipNewAlg`, `HardClipAlg`, `ClipAlg` |
 | `Native.DC` | DC | – | – | `DCInpAlg` |
-| `Native.Mixer` | Mixer 2→1, Stereo mixer 4→2 | Inputs, Outputs, Clickless | – | `NxNMixer1940Alg`, `MultCtrlMixer1940Alg`, `MultCtrlMixerSlewAlg`, `SingleCtrlMixer1940`, `SingleCtrlMixerNEW1940`, `SingleCtrlMixerSLEW`, `AdderAlg` |
-| `Native.Crossfade` | Crossfade | Channels, Position pin | – | `XFadeAlg` |
-| `Native.Mux` | Mux, Mux (clickless) | Channels, Inputs, Clickless, Select pin | Selected (Input 1..N) | `DCinputmuxAlg`, `DCinputmux_stereo_Alg`, `DCinputmuxAlgSlew`, `monoMuxSwSlew`, `StMuxSwSlew` |
-| `Native.Demux` | Demux | Channels, Outputs, Select pin | Selected (Output 1..N) | `IndexDemuxAlg`, `StereoIndexDemuxAlg` |
+| `Native.Mixer` | Mixer, Source select, Crossfade, Router | Channels, Inputs, Outputs; per output Mode (Mix, Mix clickless, Select, Select clickless, Crossfade, Route), control pin, Crossfade A / B; Route input, Route pin | Selected (per Select output), Routed to | the mixers and `AdderAlg`, `XFadeAlg`, the index muxes and Mux Switches, the index demuxes (see [Mixer / router](#mixer--router-nativemixer-nativemixerrs)) |
 | `Native.Delay` | Delay | Channels, Max delay (count, fits data RAM), Linked | – | `MultCtrlDelGrowAlg` |
 | `Native.Compressor` | Compressor, Limiter, Noise gate | Channels, Detector (RMS / Peak), Linked, Post gain | Soft knee | the RMS "Lower Range" and double-precision peak compressors (see below) |
 | `Native.Crossover` | Crossover 2-way, Crossover 3-way | Channels, Ways, Precision, Fold polarity, MID / 2-way HIGH Invert | LOW / 3-way HIGH Invert | `CrossoverFilter{2,3}WayAlg{SP,DP}` |
@@ -180,6 +177,22 @@ it, plus an `EQ1940Invert`. Decisions behind the `replaces` lists:
   note says how the current compiler mode builds the block (Compatible: the SigmaStudio cells,
   with SigmaStudio's names and addresses), and "Advanced" lists the coefficients. The canvas title
   is the block's name (`native_title`: "DC blocker" for a first-order block set to it).
+- **Mixer matrix** (`editor/src/native_mixer.rs`): the mixer replaces the generic settings and
+  sliders with a matrix, a row per input and a column per output (groups labelled "In 1 (L/R)"),
+  the channel count, input and output counts above it. Per column: a mode menu (Mix, Mix
+  clickless, Select, Select clickless, Crossfade, Route); in each input row a dB field (Mix: drag
+  to the bottom or type "off" for off, right-click for 0 dB / off), a radio (Select), A / B buttons
+  (Crossfade) or, for the Route columns, one shared radio row (the routed input: a radio in another
+  row moves it, a structural edit); below, the control-pin checkboxes, crossfade positions and slew
+  rates. Structural edits go through `App::set_native_mixer`, which re-derives the pins and moves
+  each wire to the pin with the same `mixer::PinKey` (control, input group and channel, output group
+  and channel), dropping only wires of removed pins; `App::set_native_setting` takes the same path
+  for the mixer. Tunable edits (gains, selections, positions, slew rates, the route destination)
+  only write parameters. The canvas title follows the routing (`native_mixer::mixer_title`:
+  Source select, Crossfade, Router, Demux, else Mixer), so the toolbox reveals the matching preset.
+  Nodes of the replaced classes (`Native.Crossfade`, `Native.Mux`, `Native.Demux`) load as mixers
+  (`native_mixer::migrate_mixing_block`, run from `native::migrate_merged_block` when a node is
+  read).
 - **Toolbox**: one entry per **preset** (`CatEntry.preset`, key `native:<label>`), placed by
   `Spawn::Native(preset)` with the preset's settings (`App::spawn` / `spawn_at` →
   `App::apply_preset`), listed first in its class's category (`families::category`). A favorite
@@ -190,7 +203,7 @@ it, plus an `EQ1940Invert`. Decisions behind the `replaces` lists:
   naming the block (shown before the legacy note). A SigmaStudio family with nothing left offered
   is hidden with its members (mute, 2nd-order filter, mux…), else its entry places the first
   variant still offered (the gain family, now **Gain (SigmaStudio)**, places `ExtSWGainDB`). A
-  SigmaStudio cell or family titled like a preset gets " (SigmaStudio)" (Delay, Demux, Clipper),
+  SigmaStudio cell or family titled like a preset gets " (SigmaStudio)" (Delay, Mixer, Clipper),
   so titles stay unique. The **Show SigmaStudio cells** checkbox (formerly "Show legacy &
   unsupported", same settings key) lists all of them. Imported SigmaStudio projects keep their
   SigmaStudio cells. A native Delay at 0 samples gets the Compatible-mode note SigmaStudio's delay
@@ -528,140 +541,137 @@ A. Channel counts are 1..=8; coefficient values come from the reference cell's o
   round trips and missing / unknown fields; Compatible lowering = the hand-built SigmaStudio design;
   cost ratchet; `support` lookups and channel limits; control metadata.
 
-## Mixer (`Native.Mixer`, `native/mixer.rs`)
+## Mixer / router (`Native.Mixer`, `native/mixer.rs`)
 
-Presets: **Mixer 2→1** (both inputs at 0 dB), **Stereo mixer 4→2** (L1 + L2 → L, R1 + R2 → R,
-cross terms off). No channel count: the preset's channel count is ignored.
+One block for every mixing and routing job, replacing the earlier `Native.Mixer` (matrix only),
+`Native.Crossfade`, `Native.Mux` and `Native.Demux`: M inputs × K outputs, each **N channels**
+wide, and each output with its own **mode**. The generator emits, per output, the code of the
+SigmaStudio cell that mode replaces (or cheaper code with bit-identical output), so every mode keeps
+the class A guarantee its block had.
+
+Presets: **Mixer** (2 → 1, 0 dB, the preset's channel count, so 2 channels mix two stereo pairs
+into one), **Source select** (a clickless Select between two inputs), **Crossfade** (A = input 1,
+B = input 2), **Router** (4 × 4, output k selects input k).
 
 | Setting | Kind | Meaning |
 |---|---|---|
-| `inputs` (1..=15), `outputs` (1..=16) | structural | the matrix size |
-| `clickless` | structural | every crosspoint ramps to its gain (SigmaStudio's clickless mixer) |
-| `gains_db[output][input]` | tunable | crosspoint gain in dB; `null` = off (a 0 coefficient); missing = 0 dB |
+| `channels` (1..=8) | structural | channels per input and output group: one crosspoint, selection or crossfade carries all of them |
+| `inputs` (1..=15), `outputs` (1..=16) | structural | the matrix size, in groups |
+| `outs[o].mode` | structural | `Mix`, `Select`, `Crossfade` or `Route` (missing entries are plain Mix) |
+| `outs[o].clickless` | structural | Mix: every crosspoint ramps; Select: crossfade to a newly selected input |
+| `outs[o].pin` | structural | Select / Crossfade: the index / position comes from a control input pin |
+| `outs[o].a`, `outs[o].b` | structural | Crossfade: inputs A (position 0) and B (position 1) |
+| `gains_db[o][i]` | tunable | Mix crosspoint gain in dB; `null` = off; missing = 0 dB |
+| `outs[o].select` | tunable | Select: the input (0-based, clamped) |
+| `outs[o].position` (0..=1) | tunable | Crossfade target |
+| `outs[o].slew` | tunable | Select clickless: "SW Slew Rate" 6..=22; Crossfade: "Step" 1..=23 (2^-slew of the way per sample, default 12) |
+| `route.input`, `route.pin` | structural | the input the Route outputs share; its index from a control pin |
+| `route.select` | tunable | which Route output (in output order) carries the input; the others are 0 |
 
-- **Body**: per output, `NxNMixer1940Alg`'s code grown to M inputs: M MACs into `accum0`, the
-  cell's NOP, one store. Clickless: `MultCtrlMixerSlewAlg`'s code per output (a double-precision
-  ramp per crosspoint stepping 2^-12 of the remaining distance per sample, the mix in `accum1`),
-  with one `dif` scratch word for the whole block instead of one per output. 15 inputs is
-  `MultCtrlMixerSlewAlg`'s largest size.
-- **Coefficients**: `gain_out{o}_in{i}` (1-based), output-major: `Mixer1_gain_out2_in1`. Value:
-  SigmaStudio's mixer formula `10^(dB/20)` (`db_to_lin_noclamp`; the 5.23 encoder saturates).
-- **Controls**: one per crosspoint (−30..+6 dB knob range, as SigmaStudio's mixers); −∞ or below
-  −138 dB is off.
-- **Reference**: one `NxNMixer1940Alg` (grown to M inputs) per output, or one
-  `MultCtrlMixerSlewAlg` per output when clickless. **Class A**; without slew the program is the
-  reference's word for word.
+- **Pins**: control pins first (per output in order: `Select` / `Position` pins, the `Route` pin at
+  the first Route output), then the inputs group-major (`Input 1 L`, `Input 1 R`, `Input 2 L`, …;
+  mono `Input 1`, more than 2 channels `ch c`), the outputs the same way. `Mixer::pin_keys` names
+  each pin (control / input group and channel / output group and channel): the editor keeps wires
+  on the same key when a structural edit moves pins. A Select output has no control pin with one
+  input, and the Route pin needs two Route outputs.
+- **Body**, output by output (coefficients first, in output order, then the pins, the outputs'
+  state, the outputs' code):
+  - **Mix**: per channel `NxNMixer1940Alg`'s code grown to M inputs (M MACs into `accum0`, the
+    cell's NOP, one store), the channels sharing the gains. **Clickless**: `MultCtrlMixerSlewAlg`'s
+    code (a double-precision ramp per crosspoint stepping 2^-12 of the remaining distance, the
+    ramped gain loaded into `yreg`, the mix in `accum1`); the ramps run once per group: channel 1
+    accumulates in `accum2` next to channel 0, later channel pairs reload each ramped gain
+    (`yreg = data[cv]; nop; MAC`). Equal ramps evolve identically, so this is a cell per channel
+    sample for sample. One `mix_dif` scratch word for the block.
+  - **Select**: `DCinputmuxAlg`'s code. Every non-clickless Select output of a block shares **one**
+    copy of the inputs (a buffer per channel); the first index is loaded into `xreg` before the
+    copies (which cover the load, so the cell's NOP goes), each next one between the previous
+    output's last read and its store (never right before a `buffer + xreg` read). Parameter index:
+    `xreg = coeff[select_out{o}]`; pin: `yreg = data[pin]; xreg = coeff[yreg]`. **Clickless**: the
+    optimiser's shared crossfade (`optimise::shared_mux_lines`, the `OptMuxSlew` body:
+    `DCinputmuxAlgSlew`'s code with its crossfade control run once for the group); with a parameter
+    index its select read becomes `coeff[select]·1`. One input: a copy.
+  - **Crossfade**: `XFadeAlg` grown to the group: one double-precision ramp, then per channel
+    `position·B + (1 − position)·A` through `yreg`; a parameter position is read as
+    `coeff[position]·1` instead of a DC cell and the pin.
+  - **Route**: the Route outputs form one group: `IndexDemuxAlg`'s code over them (per channel a
+    buffer of zeros, the input stored at `buffer + xreg`, the buffer copied to the Route outputs;
+    `xreg` loaded once, one NOP before the reads, SigmaStudio's gap). One Route output: a copy.
+  - Code that comes from a whole-cell generator (crossfade, clickless select, route) is moved into
+    place by `mixer::code::section`: pins renamed to the block's, state prefixed with the output,
+    coefficients given their block names.
+- **Coefficients** (`spi_map` `Mixer{ord}_…`, output order): `gain_out{o}_in{i}`;
+  `select_out{o}` (unless on a pin), `step_out{o}`, `stepcomplement_out{o}` (clickless,
+  `DCinputmuxAlgSlew`'s `mux_slew_step` pair); `position_out{o}` (unless on a pin), `step_out{o}`
+  (`2^-slew`); `route` (unless on a pin). Index words are SigmaStudio's 28.0 "radio index" (k LSBs
+  of a 5.23 word), as its Mux Switch writes it; on a pin, the value SigmaStudio's
+  index-selectable cells read. Gains: SigmaStudio's mixer formula `10^(dB/20)`.
+- **Controls**: per Mix crosspoint (−30..+6 dB knob range; −∞ or below −138 dB is off), per
+  clickless Select its slew rate, per Crossfade its position (unless on a pin) and slew. Tunable
+  settings: Selected (per Select output), Routed to.
+- **Reference** (Compatible mode), output by output: per channel an `NxNMixer1940Alg` row
+  (clickless `MultCtrlMixerSlewAlg`), a `DCinputmuxAlg` (clickless `DCinputmuxAlgSlew`) grown to
+  M + 1 inputs, or (≤ 10 channels per cell) an `XFadeAlg`; per channel of the Route group an
+  `IndexDemuxAlg` grown to its size; a `DCInpAlg` holding each parameter index / position; a 0 dB
+  one-input `NxNMixer1940Alg` where an output only copies an input. **Class A** for every mode and
+  for mixed blocks. Word for word: a mono Mix output and its matrix-mixer row; a Crossfade with a
+  position pin and `XFadeAlg`; a clickless Select with a pin and the optimiser's Optimised program
+  of its reference (`OptMuxSlew`).
+- **Also matched sample for sample**: `monoMuxSwSlew` / `StMuxSwSlew` (a clickless Select with a
+  parameter index, default slew rate); `DCinputmux_stereo_Alg` and `StereoIndexDemuxAlg` (stereo
+  Select / Route, whose interleaved buffers and doubled index give the same samples);
+  `MultCtrlMixer1940Alg`, `SingleCtrlMixer1940`, `SingleCtrlMixerNEW1940`, `SingleCtrlMixerSLEW`
+  (equal crosspoint gains, equal ramps) and `AdderAlg` (all crosspoints 0 dB) as one Mix output.
 - **Class B** against the generic way to mix in SigmaStudio, a `Gain1940AlgNS` per crosspoint and
   an `AdderAlg` per output: the gain cells floor every product to 28 bits on their store, the mixer
   floors the exact sum once, so the mixer's output is 0..=M−1 LSB **above** the gain-and-adder
   output (Σ⌊pᵢ⌋ ≤ ⌊Σpᵢ⌋ < Σ⌊pᵢ⌋ + M), with no saturation. Measured: 4→1 within 0..1 LSB, 5→3
   within 0..4, 8→2 within 0..6.
-- **Replaces**: `NxNMixer1940Alg`, `MultCtrlMixer1940Alg` (same MAC chain), `MultCtrlMixerSlewAlg`;
-  `SingleCtrlMixer1940`, `SingleCtrlMixerNEW1940` and `SingleCtrlMixerSLEW` (one gain for every
-  input: equal crosspoint gains give the same samples, equal ramps evolve identically, at M
-  parameter words instead of 1), `AdderAlg` (all crosspoints 0 dB), all sample for sample; and,
-  within the class B bound, a gain-per-input + adder graph.
-- **Cost**: the reference's instructions and parameter words; clickless saves K−1 data words.
-  Against gains + adders: 4→1 takes 6 instructions and 1 data word instead of 18 and 5; 4→2 12
-  and 2 instead of 36 and 10; 8→8 80 and 8 instead of 272 and 72.
+- **Replaces**: `NxNMixer1940Alg`, `MultCtrlMixer1940Alg`, `MultCtrlMixerSlewAlg`,
+  `SingleCtrlMixer1940`, `SingleCtrlMixerNEW1940`, `SingleCtrlMixerSLEW`, `AdderAlg`, `XFadeAlg`,
+  `DCinputmuxAlg`, `DCinputmux_stereo_Alg`, `DCinputmuxAlgSlew`, `monoMuxSwSlew`, `StMuxSwSlew`,
+  `IndexDemuxAlg`, `StereoIndexDemuxAlg`.
+- **Cost** (instructions, data, parameters; never more than the reference): Mix rows as the
+  reference (4→2: 12, 2, 8), gains shared across channels (stereo 3→2: 6 parameters instead of 12);
+  clickless stereo 3→2 72, 29, 6 instead of 128, 56, 12; Select 1×2 7, 3, 1 instead of 11, 4, 1,
+  clickless stereo 3-input 70, 24, 3 instead of 120, 41, 5, clickless 8-channel 2-input 120, 40, 3
+  instead of 458, 153, 17; Crossfade 16, 7, 2 instead of 18, 8, 2; Route 1→2 12, 4, 1 instead of
+  15, 5, 1. Against separate one-output blocks: a 4 × 4 router (Select per output) 20, 8, 4
+  instead of 44, 20, 4 (stereo 36, 16, 4 instead of 84, 40, 4); a Select and a Mix output in one
+  block cost what they cost apart. Against gains + adders: 4→1 6 instructions and 1 data word
+  instead of 18 and 5, 8→8 80 and 8 instead of 272 and 72.
+- **Demux**: Route outputs keep one index word for the group and can take it from a pin. The same
+  routing as Mix outputs (one input, crosspoints 0 dB / off) takes fewer instructions and data
+  (1→2: 6, 2, 2 instead of 12, 4, 1; 1→8: 24, 8, 8 instead of 36, 16, 1) but a word per output, and
+  a destination change writes two words.
+- **Settling**: a settled clickless Select still sums two rounded voices, so its output can sit 1
+  LSB off the selected input (SigmaStudio's cells do the same).
+- **Earlier blocks** (`mixer::legacy`): `Native.Crossfade` → one Crossfade output over two inputs,
+  `Native.Mux` → one Select output, `Native.Demux` → one input and Route outputs, with the same pins
+  in the same order; a mixer without `outs` whose `clickless` was set → every output a clickless
+  Mix (`MixerRepr`). `NativeBlock` no longer has their variants, so the editor reads their stored
+  settings as an unknown block and converts them on load (`native_mixer::migrate_mixing_block`, from
+  the same hook as the merged gain blocks), keeping the wires; their channel counts are clamped to 8.
 
-## Crossfade (`Native.Crossfade`, `native/crossfade.rs`)
+### Tests
 
-| Setting | Kind | Meaning |
-|---|---|---|
-| `channels` (1..=16) | structural | inputs A1..AN, B1..BN; outputs 1..N |
-| `position` (0..=1) | tunable | target: 0 = only A, 1 = only B |
-| `slew` (1..=23) | tunable | the position moves 2^-slew of the remaining distance per sample (`XFadeAlg`'s "Step") |
-| `position_pin` | structural | the target comes from a first input pin instead of `position` |
-
-- **Body**: `XFadeAlg` grown to N channels, declared in its order: one double-precision ramp, then
-  per channel `position·B + (1 − position)·A` through `yreg`. With a parameter position the
-  target read is `coeff[position]·1` instead of a DC cell and the pin.
-- **Coefficients**: `position` (unless `position_pin`), `step` (`2^-slew`).
-- **Reference**: a `DCInpAlg` holding the position (unless `position_pin`) feeding `XFadeAlg`
-  cells of ≤ 10 channels (its largest size); each cell weights its first input of a pair by the
-  position, so that input is the block's B. **Class A** (with `position_pin` and ≤ 10 channels,
-  word for word).
-- **Replaces**: `XFadeAlg`; with a parameter position, the `DCInpAlg` + `XFadeAlg` pair.
-- **Cost**: 2 instructions and 1 data word less than the DC cell + `XFadeAlg` (1 channel: 16
-  instructions instead of 18); past 10 channels one control ramp instead of one per cell (11
-  channels: 66 instructions, 17 data, 2 parameters instead of 79, 24, 3).
-
-## Mux (`Native.Mux`, `native/mux.rs`)
-
-Presets: **Mux**, **Mux (clickless)**.
-
-| Setting | Kind | Meaning |
-|---|---|---|
-| `channels` (1..=8) | structural | channels switched together |
-| `inputs` (2..=15) | structural | sources per channel |
-| `clickless` | structural | crossfade on a change (SigmaStudio's clickless mux) |
-| `select_pin` | structural | the index comes from a first input pin instead of `select` |
-| `select` | tunable | the selected source, 0-based (clamped to `inputs − 1`) |
-| `slew` (6..=22) | tunable | clickless only: "SW Slew Rate", 2^-slew of the way per sample |
-
-- **Pins**: [Select], then the sources outer and channels inner (`Input 1 ch 1`, `Input 1 ch 2`,
-  `Input 2 ch 1`, …), outputs one per channel.
-- **Index**: SigmaStudio's 28.0 "radio index" word (k LSBs of a 5.23 word), as its Mux Switch
-  writes it; on the pin, the value SigmaStudio's index-selectable cells read (the editor's
-  selector sources, GPIO / pot / panel, keep driving the pin; N11 will emit native code for them).
-- **Body**: `DCinputmuxAlg`'s code: each channel's sources copied into a buffer, the output read at
-  `buffer + xreg`. The index is loaded into `xreg` once for every channel, before the copies, which
-  cover the load's latency, so the cell's NOP goes (parameter select: `xreg = coeff[select]`,
-  one instruction instead of `yreg` + `xreg`). **Clickless**: the optimiser's shared crossfade
-  (`optimise::shared_mux_lines`, the `OptMuxSlew` body: SigmaStudio's `DCinputmuxAlgSlew` code
-  with the crossfade control run once for K channels); with a parameter select its select read
-  becomes `coeff[select]·1`. The optimiser's code is called, not copied.
-- **Coefficients**: `select` (unless `select_pin`), then `step`, `stepcomplement` when clickless
-  (`DCinputmuxAlgSlew`'s `mux_slew_step` pair, written by `params::apply`).
-- **Reference**: K `DCinputmuxAlg` (or `DCinputmuxAlgSlew`) cells grown to N + 1 inputs, one per
-  channel, sharing the select pin, fed by a `DCInpAlg` holding the index unless `select_pin`.
-  **Class A**, ramps sample for sample across selection and slew changes. A clickless mux with a
-  select pin is the Optimised program of its reference word for word (the optimiser merges the K
-  cells into the same `OptMuxSlew` body). With the default slew rate (12) a clickless mux with a
-  parameter select also matches `monoMuxSwSlew` (1 channel) and `StMuxSwSlew` (2 channels) sample
-  for sample.
-- **Replaces**: `DCinputmuxAlg`, `DCinputmux_stereo_Alg` (two channels; its interleaved buffer
-  and doubled index give the same samples), `DCinputmuxAlgSlew`, `monoMuxSwSlew`, `StMuxSwSlew`
-  (default slew rate).
-- **Cost** (instructions, data, parameters): 1×2 mux 7, 3, 1 instead of 11, 4, 1 (DC + cell); 8×2
-  mux 49, 24, 1 instead of 74, 25, 1; clickless 2×3 70, 24, 3 instead of 120, 41, 5; clickless
-  8×2 120, 40, 3 instead of 458, 153, 17.
-- **Settling**: a settled crossfade still sums two rounded voices, so its output can sit 1 LSB off
-  the selected source (SigmaStudio's cells do the same).
-
-## Demux (`Native.Demux`, `native/mux.rs`)
-
-| Setting | Kind | Meaning |
-|---|---|---|
-| `channels` (1..=8) | structural | channels switched together |
-| `outputs` (2..=16) | structural | destinations per channel |
-| `select_pin` | structural | the index comes from a first input pin instead of `select` |
-| `select` | tunable | the destination carrying the input, 0-based (clamped); the others are 0 |
-
-- **Pins**: [Select], one input per channel; outputs destinations outer, channels inner.
-- **Body**: `IndexDemuxAlg`'s code: per channel a buffer of N zeros, the input stored at
-  `buffer + xreg`, then the buffer copied to the outputs. `xreg` is loaded once; one NOP after all
-  channels' indexed stores keeps SigmaStudio's gap before the reads.
-- **Coefficient**: `select` (unless `select_pin`), a 28.0 index word.
-- **Reference**: K `IndexDemuxAlg` cells grown to N outputs sharing the select pin, fed by a
-  `DCInpAlg` unless `select_pin`. **Class A**.
-- **Replaces**: `IndexDemuxAlg`, `StereoIndexDemuxAlg` (two channels).
-- **Cost**: 1×2 demux 12, 4, 1 instead of 15, 5, 1; 3×4 56, 24, 1 instead of 65, 25, 1.
-
-## Mixing blocks: tests
-
-`engine/tests/native_mix.rs`: class A against `reference()` at several sizes (mixer 1×1 to 15×3
-and 2×12, crossfade 1 to 11 channels, mux 1×2 to 8×2 and 1×15, demux 1×2 to 3×4 and 1×12), with
-mid-run `param_diff` changes of every tunable (crosspoint gains on and off, positions, slew rates,
-selections), plus functional checks (the mux switches at once or crossfades and settles, the
-crossfade settles on `position·B + (1 − position)·A`, the demux zeroes unselected outputs);
-word-for-word programs (mixer rows, `XFadeAlg`, `OptMuxSlew`); sample for sample across a change
-against every cell listed under *Replaces* (`monoMuxSwSlew`, `StMuxSwSlew`,
-`DCinputmux_stereo_Alg`, `StereoIndexDemuxAlg`, the one-output mixers and `AdderAlg`); the class B bound against gains + adders; every program hazard-clean; channels
-sharing one coefficient set; tunables keeping `same_layout` and touching only the block's words,
-equal structure keys ⇔ same layout; the `spi_map` snapshot; serde round trips and tolerance;
-Compatible lowering; the cost ratchet (savings printed with `--nocapture`); presets; controls.
+`engine/tests/native_mix.rs`: class A against `reference()` per mode at several sizes and channel
+counts (Mix 1×1 to 15×3, 2×12 and 2 / 3 / 5 channels, clickless or not; Crossfade 1 to 8
+channels, position on a pin or not; Select 1×2 to 8×2 and 1×15, clickless or not, on a pin or not;
+Route 1×2 to 3×4 and 1×12), and blocks mixing every mode (with and without control pins), routers
+sharing one input copy, degenerate groups (one-input Select, one-output Route, a crossfade of one
+input), each with mid-run `param_diff` changes of every tunable (gains on and off, selections,
+positions, slew rates, the route), so clickless ramps match sample for sample; functional checks
+(a selection switches at once or crossfades and settles, a crossfade settles on
+`position·B + (1 − position)·A`, a route zeroes the other outputs, a router carries its inputs);
+word-for-word programs; sample for sample against every cell listed under *Replaces*; the class B
+bound; every program hazard-clean; channels sharing coefficients; tunables keeping `same_layout`
+and touching only the block's words, equal structure keys ⇔ same layout; the `spi_map` snapshot;
+serde round trips, the previous mixer fields and the replaced blocks' migration; Compatible
+lowering; the cost ratchet and the savings against separate blocks (printed with `--nocapture`);
+presets; controls. `editor/src/native_mixer.rs`: structural edits keep every wire on its pin key,
+tunable matrix edits are parameter-only in both modes, projects with the replaced blocks load as
+mixers that compile to the same program, the matrix renders headlessly.
 
 ## Delay (`Native.Delay`, `native/delay.rs`)
 

@@ -13,20 +13,26 @@
 
 mod channels;
 pub mod clipper;
+pub mod crossfade;
 pub mod dc;
 pub mod eq;
 pub mod first_order;
 pub mod gain;
+pub mod mixer;
 pub mod mute;
+pub mod mux;
 pub mod polarity;
 pub mod volume;
 
 pub use clipper::Clipper;
+pub use crossfade::Crossfade;
 pub use dc::Dc;
 pub use eq::Equalizer;
 pub use first_order::FirstOrder;
 pub use gain::Gain;
+pub use mixer::Mixer;
 pub use mute::Mute;
+pub use mux::{Demux, Mux};
 pub use polarity::Polarity;
 pub use volume::Volume;
 
@@ -66,6 +72,14 @@ pub enum NativeBlock {
     /// [`Dc`]: a constant source.
     #[serde(rename = "DC")]
     Dc(Dc),
+    /// [`Mixer`]: M inputs × K outputs, a gain per crosspoint, optionally clickless.
+    Mixer(Mixer),
+    /// [`Crossfade`]: N channels crossfading from A to B along one shared ramp.
+    Crossfade(Crossfade),
+    /// [`Mux`]: one of N sources on K channels, by one index, optionally clickless.
+    Mux(Mux),
+    /// [`Demux`]: one input per channel routed to one of N destinations, by one index.
+    Demux(Demux),
 }
 
 /// Default settings of a block with the given channel count.
@@ -83,6 +97,10 @@ const REGISTRY: &[(&str, DefaultFn)] = &[
     (polarity::CLASS, |channels| NativeBlock::Polarity(Polarity { channels, ..Polarity::default() })),
     (clipper::CLASS, |channels| NativeBlock::Clipper(Clipper { channels, ..Clipper::default() })),
     (dc::CLASS, |_| NativeBlock::Dc(Dc::default())),
+    (mixer::CLASS, |_| NativeBlock::Mixer(Mixer::default())),
+    (crossfade::CLASS, |channels| NativeBlock::Crossfade(Crossfade { channels, ..Crossfade::default() })),
+    (mux::MUX_CLASS, |channels| NativeBlock::Mux(Mux { channels, ..Mux::default() })),
+    (mux::DEMUX_CLASS, |channels| NativeBlock::Demux(Demux { channels, ..Demux::default() })),
 ];
 
 /// A toolbox entry that places a registered class with preset settings. Several entries can share
@@ -118,6 +136,20 @@ pub const PRESETS: &[Preset] = &[
         build: |c| NativeBlock::FirstOrder(FirstOrder::dc_blocker(c)),
     },
     Preset { label: "DC", class: dc::CLASS, build: REGISTRY[7].1 },
+    Preset { label: "Mixer 2→1", class: mixer::CLASS, build: REGISTRY[8].1 },
+    Preset {
+        label: "Stereo mixer 4→2",
+        class: mixer::CLASS,
+        build: |_| NativeBlock::Mixer(Mixer::stereo(2)),
+    },
+    Preset { label: "Crossfade", class: crossfade::CLASS, build: REGISTRY[9].1 },
+    Preset { label: "Mux", class: mux::MUX_CLASS, build: REGISTRY[10].1 },
+    Preset {
+        label: "Mux (clickless)",
+        class: mux::MUX_CLASS,
+        build: |channels| NativeBlock::Mux(Mux { channels, clickless: true, ..Mux::default() }),
+    },
+    Preset { label: "Demux", class: mux::DEMUX_CLASS, build: REGISTRY[11].1 },
 ];
 
 /// Every registered native class, in toolbox order.
@@ -143,6 +175,10 @@ impl NativeBlock {
             NativeBlock::Polarity(g) => g,
             NativeBlock::Clipper(g) => g,
             NativeBlock::Dc(g) => g,
+            NativeBlock::Mixer(m) => m,
+            NativeBlock::Crossfade(x) => x,
+            NativeBlock::Mux(m) => m,
+            NativeBlock::Demux(d) => d,
         }
     }
 
@@ -157,6 +193,10 @@ impl NativeBlock {
             NativeBlock::Polarity(g) => g,
             NativeBlock::Clipper(g) => g,
             NativeBlock::Dc(g) => g,
+            NativeBlock::Mixer(m) => m,
+            NativeBlock::Crossfade(x) => x,
+            NativeBlock::Mux(m) => m,
+            NativeBlock::Demux(d) => d,
         }
     }
 

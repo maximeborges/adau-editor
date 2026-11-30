@@ -76,7 +76,7 @@ native versions exist).
 | N3 | Gain family: Volume, Mute, Polarity, DC, Clipper ([NATIVE.md](NATIVE.md#gain-family-n3)), Output trim | N2 | engine ✅ (Output trim ⏳) · editor ⏳ |
 | N4 | EQ family: Parametric EQ, Filter, First-order, DC blocker, Tone (`Native.EQ` + presets, `Native.FirstOrder`) | N2 | engine ✅ / editor ⏳ |
 | N5 | Crossover as a native block (explicit `channels`, band-gain folding) | N2 | ⏳ |
-| N6 | Mixer, Crossfade, Mux, Demux | N2 | ⏳ |
+| N6 | Mixer, Crossfade, Mux, Demux (`Native.Mixer`, `Native.Crossfade`, `Native.Mux`, `Native.Demux`) | N2 | engine ✅ / editor ⏳ |
 | N7 | Delay, Fractional delay | N2 | ⏳ |
 | N8 | Sources | N2 | ⏳ |
 | N9 | Dynamics (port SigmaStudio bodies first, then linked N-ch) | N2 | ⏳ |

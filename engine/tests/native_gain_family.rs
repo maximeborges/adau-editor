@@ -132,9 +132,7 @@ fn hand_reference(b: &NativeBlock) -> Ic {
             let id = ic.add("DCInpAlg", sigma("DCInpAlg", &[d.value], 1));
             (Vec::new(), vec![PinRef { cell: id, pin: 1 }])
         }
-        NativeBlock::Gain(_) | NativeBlock::Eq(_) | NativeBlock::FirstOrder(_) => {
-            unreachable!("covered by native_gain.rs / native_eq.rs")
-        }
+        _ => unreachable!("other blocks have their own test files"),
     })
 }
 
@@ -341,7 +339,7 @@ fn coefficients_are_shared_across_channels() {
             NativeBlock::Mute(m) => (if m.clickless { 2 } else { 1 }, if m.clickless { 2 } else { 1 }),
             NativeBlock::Polarity(p) => (p.channels as usize, p.channels as usize),
             NativeBlock::Clipper(_) | NativeBlock::Dc(_) => (1, 1),
-            NativeBlock::Gain(_) | NativeBlock::Eq(_) | NativeBlock::FirstOrder(_) => unreachable!(),
+            _ => unreachable!(),
         };
         assert_eq!((mine, theirs), expect, "{what}");
         assert_eq!(native.coeff_used as usize, mine, "{what}");

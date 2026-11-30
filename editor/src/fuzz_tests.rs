@@ -96,6 +96,19 @@ fn rich_doc() -> project::ProjectFile {
         if sigma100::native::PRESETS[p].label == "Tone" {
             app.set_native_setting(i, 3, 1);
         }
+        // The router with every output mode: Mix, Select, Crossfade on a control pin, Route.
+        if let (Some(sigma100::native::NativeBlock::Mixer(m)), "Router") =
+            (app.nodes[i].native.clone(), sigma100::native::PRESETS[p].label)
+        {
+            use sigma100::native::mixer::{Mode, Output};
+            let mut m = m;
+            *m.out_mut(0) = Output::new(Mode::Mix);
+            *m.out_mut(2) = Output { mode: Mode::Crossfade, pin: true, ..Output::default() };
+            *m.out_mut(3) = Output::new(Mode::Route);
+            m.outputs = 5;
+            *m.out_mut(4) = Output::new(Mode::Route);
+            app.set_native_mixer(i, m);
+        }
     }
     app.add_node_at(Kind::In { mode: InMode::I2s }, Pos2::ZERO);
     app.add_node_at(Kind::Out { digout: 8 }, Pos2::ZERO);

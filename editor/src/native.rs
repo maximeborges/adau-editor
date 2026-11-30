@@ -24,6 +24,7 @@ pub(crate) fn native_title(b: &NativeBlock) -> String {
         NativeBlock::FirstOrder(f) if f.kind == nat::first_order::FirstOrderType::DcBlock => {
             "DC blocker".to_string()
         }
+        NativeBlock::Mixer(m) => crate::native_mixer::mixer_title(m).to_string(),
         _ => nat::info(b.class()).map_or_else(|| b.class().to_string(), |i| i.name.to_string()),
     }
 }
@@ -37,6 +38,8 @@ pub(crate) fn native_title(b: &NativeBlock) -> String {
 /// block, saved back unchanged).
 pub(crate) fn migrate_merged_block(class: &mut String, doc: &mut Option<project::NativeDoc>) {
     use nat::gain::Legacy;
+    // The mixing blocks merged into `Native.Mixer` convert the same way.
+    crate::native_mixer::migrate_mixing_block(class, doc);
     if !nat::gain::LEGACY_CLASSES.contains(&class.as_str()) {
         return;
     }
@@ -141,6 +144,14 @@ impl App {
     /// are re-derived; channels keep their pin indices (inputs, then outputs, by channel), so only
     /// wires on removed pins go.
     pub(crate) fn set_native_setting(&mut self, i: usize, k: usize, value: u32) {
+        // The mixer's pins move with its settings: its wires follow them (`set_native_mixer`).
+        if let Some(NativeBlock::Mixer(m)) = self.nodes.get(i).and_then(|n| n.native.as_ref()) {
+            let mut m = m.clone();
+            if nat::NativeGen::set_setting(&mut m, k, value) {
+                self.set_native_mixer(i, m);
+            }
+            return;
+        }
         let Some(b) = self.nodes.get_mut(i).and_then(|n| n.native.as_mut()) else { return };
         if !b.generator_mut().set_setting(k, value) {
             return;
@@ -471,7 +482,9 @@ impl App {
         let id = self.nodes[i].id;
         // Settings: structural ones (rebuilding the program) and on / off switches (mute, invert:
         // parameter words only).
-        for (k, s) in g.settings().iter().enumerate() {
+        // The mixer edits its settings in its matrix.
+        let settings = if matches!(block, NativeBlock::Mixer(_)) { Vec::new() } else { g.settings() };
+        for (k, s) in settings.iter().enumerate() {
             let Some(cur) = g.setting_value(k) else { continue };
             // The crossover designer has its own LOW (and 3-way HIGH) Invert boxes, the compressor's
             // curve editor its knee.
@@ -567,6 +580,11 @@ impl App {
             // Max delay and the delays, in ms / m / samples.
             NativeBlock::Delay(_) => {
                 self.native_delay_editor(ui, i);
+                usize::MAX
+            }
+            // Gains, selections, positions and ramps are in the matrix.
+            NativeBlock::Mixer(_) => {
+                self.mixer_matrix(ui, i);
                 usize::MAX
             }
             _ => 0,

@@ -1,0 +1,98 @@
+# Native blocks: plan
+
+Working plan for replacing SigmaStudio's cells in the default toolbox with **native blocks**: blocks
+with their own code generators, free to be more efficient than SigmaStudio's cell code. SigmaStudio
+`.dspproj` **export is dropped**; **import stays 1:1** (Compatible mode byte-exact, oracle
+ratchets untouched). SigmaStudio's cells stay available behind a toolbox checkbox, and imported
+projects keep showing them.
+
+Status markers: ✅ done · 🚧 in progress · ⏳ not started.
+
+## Principles
+
+- **One generator per block**, emitting IR with named pins (`I{k}_in` / `O{k}_out`) that goes
+  through `compile::parse_named` and the normal link / allocate / assemble path, like the crossover,
+  multi-band EQ, delay and optimiser bodies already do.
+- **Multi-channel by design**: one block, N channels, coefficients declared once and shared.
+- **Structure vs tunables**: anything that changes the program is a structural setting; everything
+  else only changes parameter words, so Live tuning keeps using safeload (`same_layout` /
+  `param_diff`). A test per block enforces it.
+- **Coefficient names are an API** (`spi_map`, `retune`, MCU code): fixed scheme, snapshot-tested.
+- **Validation** (CLAUDE.md philosophy): every block is compared in the simulator with the matching
+  SigmaStudio cell graph:
+  - **A**: bit-identical;
+  - **B**: within a stated, derived tolerance where the math intentionally differs (folded gains:
+    ≤ 1 LSB per removed rounding);
+  - **C**: no SigmaStudio equivalent, functional checks (curves, time constants, responses).
+  Every block is also pipeline-hazard clean, round-trips through the project file, and has a cost
+  ratchet (instructions / data / parameter words ≤ the SigmaStudio equivalent).
+- **NOPs**: SigmaStudio's compiler never inserts NOPs and only reports pipeline violations. Our
+  checker encodes those rules (H1), so NOP-free generators are checked before hardware. The minimal
+  distances still need confirming on a board (docs/HARDWARE-TEST-PLAN.md).
+
+## Architecture (summary)
+
+- **Engine**: `engine/src/native/` with a registry and one file per block. `CellInstance.native:
+  Option<NativeBlock>` (typed settings, `channels`, serde defaults). A `NativeGen` trait: pins,
+  body + layout, coefficient values in declaration order, structure key, controls, readback taps,
+  and `reference()`, the equivalent SigmaStudio cell graph used for validation (and for lowering in
+  Compatible mode). Hooks: `compile::cell_template`, the coefficient-value source in `compile_ic`,
+  `readback_out_pins`, `support::add_cell`.
+- **Editor**: `Kind::Cell("Native.X")` plus `Node.native` / `NodeDoc.native` (additive, serde
+  default); a generic controls panel driven by the block's controls, reusing the existing EQ,
+  crossover and curve editors; a native toolbox tree, with "Show SigmaStudio cells" replacing
+  "Show legacy & unsupported". Later: **Convert to native**, simulator-verified, never automatic.
+- **Compiler modes**: Compatible lowers native blocks to their SigmaStudio reference (exact,
+  hardware-proven code); Optimised uses the generators, then the existing rewrites (which keep
+  applying to SigmaStudio cells).
+- **Recovery**: native shapes for Analyze, probed at representative structure keys.
+
+## Block inventory (target)
+
+| Group | Blocks |
+|---|---|
+| I/O | Input, Output (trim / mute / polarity folded), Aux ADC / pot (taper), GPIO in, GPIO out, Meter tap (0 instructions) |
+| Gain | Gain (N-ch, shared coefficient), Volume (clickless, shared ramp, mute folded), Mute, Polarity, Clipper |
+| Mixing | Mixer (M×K matrix), Crossfade, Mux / selector (shared slew), Demux |
+| Filters | Parametric EQ (N-ch, SP/DP, shared coefficients), Filter, First-order, DC blocker, Tone, Crossover (✅ multi-channel, shared coefficients) |
+| Delay | Delay (write-first, per-channel), Fractional delay |
+| Dynamics | Compressor / limiter (linked N-ch detector, shared curve), Gate / expander, Peak limiter |
+| Sources | DC, Sine (+ phase outputs), Square / triangle / saw, Noise (white / pink), Sweep |
+| Control | Signal detect, Envelope / level detector, Compare / threshold, Min / Max / Abs |
+
+Checkbox-only (SigmaStudio cells): obsolete cells, logic, counters, state machines, interpolators,
+look-up tables, VCOs, chimes, synthesis, effects, surround, transforms, dynamic mixers, state
+variable / tracking filters, external-gain dynamics variants, loudness and dynamic bass (until
+native versions exist).
+
+## Milestones
+
+| # | Milestone | Depends on | Status |
+|---|---|---|---|
+| M0 | Multi-corner wires; multi-channel crossover; export removal | – | ✅ / ✅ / 🚧 |
+| H1 | Pipeline-hazard checker (`engine/src/hazard.rs`), corpus ratchet, NOP-mutation snapshot, `dis` annotations | – | 🚧 |
+| N1 | Engine framework (`native/`, `NativeGen`, hooks, `reference()` lowering) + first block: Gain | M0 | ⏳ |
+| N2 | Editor framework (node / project fields, generic panel, native toolbox + checkbox, `build_ic`) | N1 | ⏳ |
+| N3 | Gain family: Volume, Mute, Polarity, DC, Clipper, Output trim | N2 | ⏳ |
+| N4 | EQ family: Parametric EQ, Filter, First-order, DC blocker, Tone | N2 | ⏳ |
+| N5 | Crossover as a native block (explicit `channels`, band-gain folding) | N2 | ⏳ |
+| N6 | Mixer, Crossfade, Mux, Demux | N2 | ⏳ |
+| N7 | Delay, Fractional delay | N2 | ⏳ |
+| N8 | Sources | N2 | ⏳ |
+| N9 | Dynamics (port SigmaStudio bodies first, then linked N-ch) | N2 | ⏳ |
+| N10 | GPIO in/out, Aux ADC, Meter tap, Signal detect, Compare, Min/Max | N2 | ⏳ |
+| N11 | Switch / Case and selectors emit native Mux / GPIO code | N6, N10 | ⏳ |
+| S1 | Hazard-aware NOP scheduling (`Conservative` default, `Minimal` after hardware tests) | H1, N3+ | ⏳ |
+| S2 | Cross-block folding (gain / polarity / DC / trim into neighbours) | N3, N4, N6 | ⏳ |
+| S3 | Optional simulator hazard model (stale reads) | H1 | ⏳ |
+| R1 | Analyze / Monitor support for native blocks | N3–N10 | ⏳ |
+| C1 | Convert to native | N3–N7 | ⏳ |
+
+## Risks
+
+- Hazard rules: until a board confirms them, generators keep SigmaStudio-style gaps by default.
+- Coefficient naming and addresses become an API: frozen in N1.
+- Folding changes rounding: Optimised only, with stated tolerances.
+- The crossover currently stores its channel count in `repeat`; N5 moves it to `channels`,
+  converting on load.
+- Meters on hardware are blocked on [LIVE-READBACK-PLAN.md](LIVE-READBACK-PLAN.md).

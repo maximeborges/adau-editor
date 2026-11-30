@@ -278,6 +278,7 @@ impl App {
             CompilerMode::Compatible => CompilerDoc::Compatible,
             CompilerMode::Optimised => CompilerDoc::Optimised,
         };
+        doc.elide_nops = self.elide_nops;
         doc
     }
 
@@ -315,6 +316,7 @@ impl App {
             project::CompilerDoc::Compatible => CompilerMode::Compatible,
             project::CompilerDoc::Optimised => CompilerMode::Optimised,
         };
+        self.elide_nops = doc.elide_nops;
         dropped
     }
 

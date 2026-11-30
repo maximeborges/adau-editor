@@ -28,6 +28,9 @@ pub struct ProjectFile {
     /// Which compiler builds the program (default and older files: Optimised).
     #[serde(default)]
     pub compiler: CompilerDoc,
+    /// Optimised mode: remove the NOPs the pipeline rules don't need (default and older files: off).
+    #[serde(default)]
+    pub elide_nops: bool,
 }
 
 /// The project's compiler: SigmaStudio-exact, or the optimising one (see docs/internals/OPTIMISER.md).
@@ -176,6 +179,7 @@ impl ProjectFile {
             wires,
             hardware,
             compiler: CompilerDoc::Optimised,
+            elide_nops: false,
         }
     }
 

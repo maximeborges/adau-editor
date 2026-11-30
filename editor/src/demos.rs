@@ -631,7 +631,8 @@ mod tests {
 
     /// Every shipped example in Optimised mode: no more instructions (fewer where there is
     /// something to optimise; a delay's write-first nop aside), and the same output as Compatible in the DSP simulator for every
-    /// GPIO state (high pin read as 1.0), a pot at 0.7 and a noisy input.
+    /// GPIO state (high pin read as 1.0), a pot at 0.7 and a noisy input. With NOP elision too: the
+    /// same instructions apart from NOPs, hazard-clean, and the same output.
     #[test]
     fn examples_optimise_without_changing_the_sound() {
         use sigma100::optimise::{compile, CompilerMode};
@@ -643,19 +644,28 @@ mod tests {
             let ic = app.build_ic();
             let (a, _) = compile(&ic, CompilerMode::Compatible).unwrap();
             let (b, r) = compile(&ic, CompilerMode::Optimised).unwrap();
+            let opts = sigma100::optimise::Options { elide_nops: true };
+            let (c, rc) = sigma100::optimise::compile_with(&ic, CompilerMode::Optimised, opts).unwrap();
             eprintln!(
-                "{name}: {} → {} instructions, data {} → {}; {r:?}",
+                "{name}: {} → {} instructions ({} with {} NOPs removed), data {} → {}; {r:?}",
                 instructions(&a),
                 instructions(&b),
+                instructions(&c),
+                rc.nops_removed,
                 a.data_used,
                 b.data_used
             );
+            let nop = sigma100::hazard::NOP;
+            let real = |p: &[u64]| p.iter().copied().filter(|&w| w != nop).collect::<Vec<_>>();
+            assert_eq!(real(&b.program), real(&c.program), "{name}");
+            assert_eq!(instructions(&b) - instructions(&c), rc.nops_removed as u32, "{name}");
+            assert!(sigma100::hazard::check(&c.program[..instructions(&c) as usize]).is_empty(), "{name}");
             // A write-first delay costs one nop (it makes a Delay of 0 a wire).
             assert!(instructions(&b) <= instructions(&a) + r.write_first_delays as u32, "{name}");
             if name.starts_with("gpio_") {
                 assert!(instructions(&b) < instructions(&a), "{name}: the GPIO selector is fused");
             }
-            let (mut sa, mut sb) = (Sim::new(&a), Sim::new(&b));
+            let (mut sa, mut sb, mut sc) = (Sim::new(&a), Sim::new(&b), Sim::new(&c));
             let mut x: i64 = 12345;
             for n in 0..4 * 2000 {
                 x = (x * 1103515245 + 12345) & 0x7fff_ffff;
@@ -664,16 +674,40 @@ mod tests {
                 let mut g = [0i64; 13];
                 g[2] = if state & 1 == 1 { 1 << 23 } else { 0 };
                 g[3] = if state & 2 == 2 { 1 << 23 } else { 0 };
-                for s in [&mut sa, &mut sb] {
+                for s in [&mut sa, &mut sb, &mut sc] {
                     s.inputs = input.clone();
                     s.gpio = g;
                     s.aux_adc = [sigma100::sim::word(0.7); 4];
                     s.step();
                 }
                 assert_eq!(sa.digout, sb.digout, "{name}: sample {n}");
+                assert_eq!(sb.digout, sc.digout, "{name}: sample {n}, NOPs elided");
             }
             let _ = std::fs::remove_dir_all(cfg);
         }
+    }
+
+    /// Tools ▸ Compiler ▸ Remove redundant NOPs: off by default, saved with the project, reported
+    /// in the status bar, ignored in Compatible mode.
+    #[test]
+    fn nop_elision_is_a_project_setting_shown_in_the_status() {
+        use sigma100::optimise::CompilerMode;
+        let (mut app, cfg) = test_app("elide-nops");
+        app.apply_doc(
+            project::ProjectFile::load(&examples_dir().join("system_2_1_sub_pot.adauproj")).unwrap(),
+        );
+        assert!(!app.elide_nops && !app.status.contains("NOPs removed"), "{}", app.status);
+        app.elide_nops = true;
+        app.compile();
+        assert!(app.status.contains("; 4 NOPs removed"), "{}", app.status);
+        let back = project::ProjectFile::from_bytes(&app.to_doc().to_bytes()).unwrap();
+        assert!(back.elide_nops);
+        app.compiler = CompilerMode::Compatible;
+        app.compile();
+        assert!(!app.status.contains("NOPs removed"), "{}", app.status);
+        app.apply_doc(back);
+        assert!(app.elide_nops && app.status.contains("NOPs removed"), "{}", app.status);
+        let _ = std::fs::remove_dir_all(cfg);
     }
 
     fn instructions(p: &sigma100::compile::CompiledProgram) -> u32 {

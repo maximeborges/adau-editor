@@ -297,6 +297,9 @@ struct App {
     hw: HardwareConfig,
     /// Which compiler builds the program (project setting, Tools ▸ Compiler).
     compiler: CompilerMode,
+    /// Optimised mode: remove the NOPs the pipeline rules don't need (project setting, Tools ▸
+    /// Compiler; off by default until the rules are confirmed on a board).
+    elide_nops: bool,
     /// Hardware warnings about the MP pins the design reads (recomputed by `compile`).
     hw_notes: Vec<HwNote>,
     /// Selectors' simulated pin levels / pot positions, by node id (editor-only, not saved).
@@ -468,6 +471,7 @@ impl App {
             xfer: device::TransferUi::default(),
             hw: load_default_hardware(),
             compiler: CompilerMode::Optimised,
+            elide_nops: false,
             hw_notes: Vec::new(),
             sim: std::collections::HashMap::new(),
             simulation: simulation::Simulation::default(),
@@ -559,14 +563,20 @@ impl App {
     /// The program for the current schematic, built by the project's compiler (Tools ▸ Compiler).
     /// Every download / Live / Analyze path goes through this.
     fn compile_program(&self) -> Result<compile::CompiledProgram, String> {
-        sigma100::optimise::compile(&self.build_ic(), self.compiler).map(|(p, _)| p)
+        sigma100::optimise::compile_with(&self.build_ic(), self.compiler, self.compile_options())
+            .map(|(p, _)| p)
+    }
+
+    /// The project's Optimised-mode options (Tools ▸ Compiler).
+    fn compile_options(&self) -> sigma100::optimise::Options {
+        sigma100::optimise::Options { elide_nops: self.elide_nops }
     }
 
     fn compile(&mut self) {
         let ic = self.build_ic();
         self.refresh_hw_notes();
-        match sigma100::optimise::compile(&ic, self.compiler) {
-            Ok((p, _)) => {
+        match sigma100::optimise::compile_with(&ic, self.compiler, self.compile_options()) {
+            Ok((p, report)) => {
                 let notes = match self.hw_notes.as_slice() {
                     [] => String::new(),
                     [n] => format!(" ⚠ {}.", n.text),
@@ -582,7 +592,14 @@ impl App {
                     CompilerMode::Compatible => (String::new(), String::new()),
                     CompilerMode::Optimised => match compile::compile_ic(&ic) {
                         Ok(c) => (
-                            format!("Optimised: {} instr (Compatible {}), ", instr(&p), instr(&c)),
+                            match report.nops_removed {
+                                0 => format!("Optimised: {} instr (Compatible {}), ", instr(&p), instr(&c)),
+                                n => format!(
+                                    "Optimised: {} instr (Compatible {}; {n} NOPs removed), ",
+                                    instr(&p),
+                                    instr(&c)
+                                ),
+                            },
                             format!(" (Compatible {})", c.data_used),
                         ),
                         Err(_) => ("Optimised: ".into(), String::new()),
@@ -843,6 +860,26 @@ impl App {
             if mode != self.compiler {
                 self.compiler = mode;
                 ui.close();
+                self.compile();
+            }
+            ui.separator();
+            let optimised = self.compiler == CompilerMode::Optimised;
+            let mut elide = self.elide_nops;
+            let toggle = ui
+                .add_enabled(
+                    optimised,
+                    egui::Checkbox::new(&mut elide, "Remove redundant NOPs (unconfirmed on hardware)"),
+                )
+                .on_hover_text(
+                    "Optimised mode: delete every NOP that SigmaStudio's own pipeline rules don't need, \
+                     freeing instruction slots (at most 1016 per sample) for more processing. Same \
+                     instructions, addresses and parameters otherwise. The rules are SigmaStudio's and \
+                     have not yet been verified on a board: test the result on your hardware before \
+                     relying on it.",
+                )
+                .on_disabled_hover_text("Only in Optimised mode (Compatible is SigmaStudio's program, byte for byte).");
+            if toggle.changed() {
+                self.elide_nops = elide;
                 self.compile();
             }
         });

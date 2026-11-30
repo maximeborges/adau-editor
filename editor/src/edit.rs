@@ -413,7 +413,9 @@ impl App {
             rows.push(("USBi driver", if bound.is_empty() { "-".into() } else { bound.join(", ") }));
             rows.push(("SigmaStudio driver", st.vendor.unwrap_or_else(|| "not found".into())));
         }
-        rows.push(("Compiler mode", format!("{:?}", self.compiler)));
+        let nops =
+            if self.elide_nops && self.compiler == CompilerMode::Optimised { ", NOPs removed" } else { "" };
+        rows.push(("Compiler mode", format!("{:?}{nops}", self.compiler)));
         rows
     }
 

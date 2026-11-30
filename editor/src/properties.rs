@@ -389,7 +389,7 @@ impl App {
                 } else if let Some(text) = self
                     .catalog
                     .iter()
-                    .find(|e| e.key() == toolbox_key(&n))
+                    .find(|e| e.key() == self.node_toolbox_key(i))
                     .map(|e| format!("{} › {}", e.path.join(" › "), e.friendly))
                 {
                     // Where this cell lives in the toolbox; clicking reveals it there.
@@ -402,7 +402,7 @@ impl App {
                         .add(egui::Link::new(egui::RichText::new(text).small()))
                         .on_hover_text(format!("Show in the toolbox\n{origin}"));
                     if link.clicked() {
-                        self.reveal_in_toolbox(&n);
+                        self.reveal_key(self.node_toolbox_key(i));
                     }
                 }
                 ui.separator();
@@ -1757,13 +1757,6 @@ impl App {
     /// crossover editor's plot-drawing style. Every edit recomputes biquads and writes them into
     /// the node's `params` (see `write_eq_params`), so the tuned response compiles live.
     pub(crate) fn eq_editor(&mut self, ui: &mut egui::Ui, i: usize) {
-        // Frequency axis (log, 20 Hz–20 kHz) and dB axis, mirroring the crossover view.
-        const F_MIN: f64 = 20.0;
-        const F_MAX: f64 = 20_000.0;
-        const DB_MIN: f64 = -24.0;
-        const DB_MAX: f64 = 24.0;
-        // per-band curve colours (cycled for >6 bands)
-
         ui.label(egui::RichText::new("Second-order filter").strong());
         // These EQ1940 cells are multi-CHANNEL, not multi-band: N in/out channels all run the same
         // single biquad (one shared coefficient set). Make that explicit.
@@ -1775,141 +1768,25 @@ impl App {
         };
         ui.label(egui::RichText::new(note).weak().small());
 
-        // Reserve a plot area and paint into it.
-        let avail_w = ui.available_width();
-        let plot_h = 180.0;
-        let (rect, _resp) = ui.allocate_exact_size(Vec2::new(avail_w, plot_h), Sense::hover());
-        let p = ui.painter_at(rect);
-        p.rect_filled(rect, 3.0, Color32::from_rgb(24, 26, 32));
-
-        // log-frequency X mapping and dB Y mapping over the plot rect.
-        let lf_min = F_MIN.log10();
-        let lf_max = F_MAX.log10();
-        let x_of = |f: f64| -> f32 {
-            let t = (f.log10() - lf_min) / (lf_max - lf_min);
-            rect.left() + t as f32 * rect.width()
-        };
-        let f_of = |x: f32| -> f64 {
-            let t = ((x - rect.left()) / rect.width()).clamp(0.0, 1.0) as f64;
-            10f64.powf(lf_min + t * (lf_max - lf_min))
-        };
-        let y_of = |db: f64| -> f32 {
-            let t = (db - DB_MIN) / (DB_MAX - DB_MIN);
-            rect.bottom() - t as f32 * rect.height()
-        };
-        let db_of = |y: f32| -> f64 {
-            let t = 1.0 - ((y - rect.top()) / rect.height()).clamp(0.0, 1.0) as f64;
-            DB_MIN + t * (DB_MAX - DB_MIN)
-        };
-
-        let grid = Color32::from_gray(60);
-        let grid_lbl = Color32::from_gray(130);
-        // vertical frequency grid at decade + 1-2-5 steps
-        for &f in &[20.0, 50.0, 100.0, 200.0, 500.0, 1000.0, 2000.0, 5000.0, 10000.0, 20000.0] {
-            let x = x_of(f);
-            p.line_segment(
-                [Pos2::new(x, rect.top()), Pos2::new(x, rect.bottom())],
-                Stroke::new(1.0_f32, grid),
-            );
-            let lbl = if f >= 1000.0 { format!("{}k", (f / 1000.0) as i32) } else { format!("{}", f as i32) };
-            draw_text(
-                &p,
-                Pos2::new(x + 1.0, rect.bottom() - 1.0),
-                egui::Align2::LEFT_BOTTOM,
-                lbl,
-                9.0,
-                1.0,
-                grid_lbl,
-                true,
-            );
-        }
-        // horizontal dB grid every 6 dB
-        let mut db = DB_MIN;
-        while db <= DB_MAX + 0.1 {
-            let y = y_of(db);
-            let col = if db.abs() < 0.01 { Color32::from_gray(90) } else { grid };
-            p.line_segment(
-                [Pos2::new(rect.left(), y), Pos2::new(rect.right(), y)],
-                Stroke::new(1.0_f32, col),
-            );
-            draw_text(
-                &p,
-                Pos2::new(rect.left() + 2.0, y - 1.0),
-                egui::Align2::LEFT_BOTTOM,
-                // The bottom edge carries the frequency labels; don't stack a dB label on them.
-                if db > DB_MIN + 0.1 { format!("{} dB", db as i32) } else { String::new() },
-                9.0,
-                1.0,
-                grid_lbl,
-                true,
-            );
-            db += 6.0;
-        }
-
         let design = self.nodes[i].eq.as_ref().unwrap().clone();
+        let handles: Vec<PlotHandle> = design
+            .bands
+            .iter()
+            .map(|b| PlotHandle {
+                freq_hz: b.freq_hz,
+                gain_db: b.gain_db,
+                uses_gain: eq_uses_gain(b.kind),
+                bypass: b.bypass,
+            })
+            .collect();
         let nb = design.bands.len();
-
-        // per-band dashed response curves (thin), then the combined response (thick white).
-        const SAMPLES: usize = 240;
-        let clampdb = |v: f64| v.clamp(DB_MIN - 5.0, DB_MAX + 5.0);
-        for bi in 0..nb {
-            let col = eq_band_col(bi);
-            let mut prev: Option<Pos2> = None;
-            for s in 0..=SAMPLES {
-                let t = s as f64 / SAMPLES as f64;
-                let f = 10f64.powf(lf_min + t * (lf_max - lf_min));
-                let pt = Pos2::new(x_of(f), y_of(clampdb(eq_band_db(&design.bands[bi], f))));
-                if let Some(a) = prev {
-                    if s % 2 == 0 {
-                        p.line_segment([a, pt], Stroke::new(1.0_f32, col));
-                    } // dashed
-                }
-                prev = Some(pt);
-            }
-        }
-        // combined response
-        let mut pts: Vec<Pos2> = Vec::with_capacity(SAMPLES + 1);
-        for s in 0..=SAMPLES {
-            let t = s as f64 / SAMPLES as f64;
-            let f = 10f64.powf(lf_min + t * (lf_max - lf_min));
-            pts.push(Pos2::new(x_of(f), y_of(clampdb(design.mag_db(f)))));
-        }
-        for w in pts.windows(2) {
-            p.line_segment([w[0], w[1]], Stroke::new(2.0_f32, Color32::from_rgb(230, 230, 240)));
-        }
-
-        // ---- draggable per-band point at (freq, gain) ----
-        // Dragging X sets the band's freq_hz (log map); dragging Y sets gain_db. For non-gain types
-        // (LP/HP/BP/notch) the point sits on the 0 dB line and only X is meaningful.
-        let mut edits: Vec<(usize, f64, f64)> = Vec::new(); // (band, new freq, new gain)
-        for bi in 0..nb {
-            let band = &design.bands[bi];
-            let gy = if eq_uses_gain(band.kind) { band.gain_db } else { 0.0 };
-            // A damaged project can carry non-finite values; keep the handle on the plot.
-            let fin = |v: f64, d: f64| if v.is_finite() { v } else { d };
-            let center = Pos2::new(x_of(fin(band.freq_hz, 1000.0).clamp(F_MIN, F_MAX)), y_of(fin(gy, 0.0)));
-            let col = eq_band_col(bi);
-            let hit = Rect::from_center_size(center, Vec2::splat(16.0));
-            let hr = ui.interact(hit, ui.scope_id().with(("eq_handle", self.nodes[i].id, bi)), Sense::drag());
-            let r = if hr.hovered() || hr.dragged() { 7.0 } else { 5.0 };
-            if band.bypass {
-                p.circle_stroke(center, r, Stroke::new(1.5_f32, Color32::from_gray(130)));
-            } else {
-                p.circle_filled(center, r, col);
-                p.circle_stroke(center, r, Stroke::new(1.5_f32, Color32::WHITE));
-            }
-            if hr.dragged() {
-                if let Some(pos) = hr.interact_pointer_pos() {
-                    let f = f_of(pos.x).clamp(F_MIN, F_MAX);
-                    let g = if eq_uses_gain(band.kind) {
-                        db_of(pos.y).clamp(DB_MIN, DB_MAX)
-                    } else {
-                        band.gain_db
-                    };
-                    edits.push((bi, f, g));
-                }
-            }
-        }
+        let edits = response_plot(
+            ui,
+            ("eq_handle", self.nodes[i].id),
+            &handles,
+            &|bi, f| eq_band_db(&design.bands[bi], f),
+            &|f| design.mag_db(f),
+        );
         if !edits.is_empty() {
             let d = self.nodes[i].eq.as_mut().unwrap();
             for (bi, f, g) in edits {
@@ -2519,6 +2396,158 @@ impl App {
         }
     }
 }
+/// One draggable point of [`response_plot`]: a band at (frequency, gain).
+pub(crate) struct PlotHandle {
+    pub(crate) freq_hz: f64,
+    pub(crate) gain_db: f64,
+    /// The band has a gain (bell / shelf): the point moves vertically too; else it sits on 0 dB.
+    pub(crate) uses_gain: bool,
+    /// Drawn hollow.
+    pub(crate) bypass: bool,
+}
+
+/// The EQ editors' response plot (log frequency 20 Hz–20 kHz, ±24 dB): one dashed curve per band
+/// (`band_db(band, f)`), the combined response (`total_db(f)`) and one
+/// draggable point per handle. Returns the dragged points' new (band, frequency, gain); a band
+/// without gain keeps its gain. `salt` (a name and the node id) keeps the points' ids apart.
+pub(crate) fn response_plot(
+    ui: &mut egui::Ui,
+    salt: (&str, u32),
+    handles: &[PlotHandle],
+    band_db: &dyn Fn(usize, f64) -> f64,
+    total_db: &dyn Fn(f64) -> f64,
+) -> Vec<(usize, f64, f64)> {
+    // Frequency axis (log, 20 Hz–20 kHz) and dB axis, mirroring the crossover view.
+    const F_MIN: f64 = 20.0;
+    const F_MAX: f64 = 20_000.0;
+    const DB_MIN: f64 = -24.0;
+    const DB_MAX: f64 = 24.0;
+
+    // Reserve a plot area and paint into it.
+    let avail_w = ui.available_width();
+    let plot_h = 180.0;
+    let (rect, _resp) = ui.allocate_exact_size(Vec2::new(avail_w, plot_h), Sense::hover());
+    let p = ui.painter_at(rect);
+    p.rect_filled(rect, 3.0, Color32::from_rgb(24, 26, 32));
+
+    // log-frequency X mapping and dB Y mapping over the plot rect.
+    let lf_min = F_MIN.log10();
+    let lf_max = F_MAX.log10();
+    let x_of = |f: f64| -> f32 {
+        let t = (f.log10() - lf_min) / (lf_max - lf_min);
+        rect.left() + t as f32 * rect.width()
+    };
+    let f_of = |x: f32| -> f64 {
+        let t = ((x - rect.left()) / rect.width()).clamp(0.0, 1.0) as f64;
+        10f64.powf(lf_min + t * (lf_max - lf_min))
+    };
+    let y_of = |db: f64| -> f32 {
+        let t = (db - DB_MIN) / (DB_MAX - DB_MIN);
+        rect.bottom() - t as f32 * rect.height()
+    };
+    let db_of = |y: f32| -> f64 {
+        let t = 1.0 - ((y - rect.top()) / rect.height()).clamp(0.0, 1.0) as f64;
+        DB_MIN + t * (DB_MAX - DB_MIN)
+    };
+
+    let grid = Color32::from_gray(60);
+    let grid_lbl = Color32::from_gray(130);
+    // vertical frequency grid at decade + 1-2-5 steps
+    for &f in &[20.0, 50.0, 100.0, 200.0, 500.0, 1000.0, 2000.0, 5000.0, 10000.0, 20000.0] {
+        let x = x_of(f);
+        p.line_segment([Pos2::new(x, rect.top()), Pos2::new(x, rect.bottom())], Stroke::new(1.0_f32, grid));
+        let lbl = if f >= 1000.0 { format!("{}k", (f / 1000.0) as i32) } else { format!("{}", f as i32) };
+        draw_text(
+            &p,
+            Pos2::new(x + 1.0, rect.bottom() - 1.0),
+            egui::Align2::LEFT_BOTTOM,
+            lbl,
+            9.0,
+            1.0,
+            grid_lbl,
+            true,
+        );
+    }
+    // horizontal dB grid every 6 dB
+    let mut db = DB_MIN;
+    while db <= DB_MAX + 0.1 {
+        let y = y_of(db);
+        let col = if db.abs() < 0.01 { Color32::from_gray(90) } else { grid };
+        p.line_segment([Pos2::new(rect.left(), y), Pos2::new(rect.right(), y)], Stroke::new(1.0_f32, col));
+        draw_text(
+            &p,
+            Pos2::new(rect.left() + 2.0, y - 1.0),
+            egui::Align2::LEFT_BOTTOM,
+            // The bottom edge carries the frequency labels; don't stack a dB label on them.
+            if db > DB_MIN + 0.1 { format!("{} dB", db as i32) } else { String::new() },
+            9.0,
+            1.0,
+            grid_lbl,
+            true,
+        );
+        db += 6.0;
+    }
+
+    let nb = handles.len();
+
+    // per-band dashed response curves (thin), then the combined response (thick white).
+    const SAMPLES: usize = 240;
+    let clampdb = |v: f64| v.clamp(DB_MIN - 5.0, DB_MAX + 5.0);
+    for bi in 0..nb {
+        let col = eq_band_col(bi);
+        let mut prev: Option<Pos2> = None;
+        for s in 0..=SAMPLES {
+            let t = s as f64 / SAMPLES as f64;
+            let f = 10f64.powf(lf_min + t * (lf_max - lf_min));
+            let pt = Pos2::new(x_of(f), y_of(clampdb(band_db(bi, f))));
+            if let Some(a) = prev {
+                if s % 2 == 0 {
+                    p.line_segment([a, pt], Stroke::new(1.0_f32, col));
+                } // dashed
+            }
+            prev = Some(pt);
+        }
+    }
+    // combined response
+    let mut pts: Vec<Pos2> = Vec::with_capacity(SAMPLES + 1);
+    for s in 0..=SAMPLES {
+        let t = s as f64 / SAMPLES as f64;
+        let f = 10f64.powf(lf_min + t * (lf_max - lf_min));
+        pts.push(Pos2::new(x_of(f), y_of(clampdb(total_db(f)))));
+    }
+    for w in pts.windows(2) {
+        p.line_segment([w[0], w[1]], Stroke::new(2.0_f32, Color32::from_rgb(230, 230, 240)));
+    }
+
+    // ---- draggable per-band point at (freq, gain) ----
+    // Dragging X sets the band's frequency (log map); dragging Y its gain. For non-gain types
+    // (LP/HP/BP/notch) the point sits on the 0 dB line and only X is meaningful.
+    let mut edits: Vec<(usize, f64, f64)> = Vec::new(); // (band, new freq, new gain)
+    for (bi, band) in handles.iter().enumerate() {
+        let gy = if band.uses_gain { band.gain_db } else { 0.0 };
+        // A damaged project can carry non-finite values; keep the handle on the plot.
+        let fin = |v: f64, d: f64| if v.is_finite() { v } else { d };
+        let center = Pos2::new(x_of(fin(band.freq_hz, 1000.0).clamp(F_MIN, F_MAX)), y_of(fin(gy, 0.0)));
+        let col = eq_band_col(bi);
+        let hit = Rect::from_center_size(center, Vec2::splat(16.0));
+        let hr = ui.interact(hit, ui.scope_id().with((salt.0, salt.1, bi)), Sense::drag());
+        let r = if hr.hovered() || hr.dragged() { 7.0 } else { 5.0 };
+        if band.bypass {
+            p.circle_stroke(center, r, Stroke::new(1.5_f32, Color32::from_gray(130)));
+        } else {
+            p.circle_filled(center, r, col);
+            p.circle_stroke(center, r, Stroke::new(1.5_f32, Color32::WHITE));
+        }
+        if hr.dragged() {
+            if let Some(pos) = hr.interact_pointer_pos() {
+                let f = f_of(pos.x).clamp(F_MIN, F_MAX);
+                let g = if band.uses_gain { db_of(pos.y).clamp(DB_MIN, DB_MAX) } else { band.gain_db };
+                edits.push((bi, f, g));
+            }
+        }
+    }
+    edits
+}
 
 /// Colour of EQ band `bi` (plot curve, handle and column header).
 fn eq_band_col(bi: usize) -> Color32 {
@@ -2543,6 +2572,22 @@ fn eq_band_grid(
     bands: &mut [EqBand],
     removable: bool,
     header: impl Fn(usize) -> String,
+) -> Option<usize> {
+    band_grid(ui, salt, id, bands, removable, header, |b| &mut b.bypass, eq_band_controls)
+}
+
+/// [`eq_band_grid`] for any band type: `bypass` reaches a band's bypass flag (the toggle in its
+/// header), `controls` draws the rest of its column (salt, band, column width).
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn band_grid<B>(
+    ui: &mut egui::Ui,
+    salt: &str,
+    id: u32,
+    bands: &mut [B],
+    removable: bool,
+    header: impl Fn(usize) -> String,
+    bypass: impl Fn(&mut B) -> &mut bool,
+    controls: impl Fn(&mut egui::Ui, (&str, u32, usize), &mut B, f32),
 ) -> Option<usize> {
     // `ui.columns` splits the panel's current width exactly, so the grid never widens the panel;
     // widening the panel shows more bands per row, narrowing it wraps them.
@@ -2575,12 +2620,13 @@ fn eq_band_grid(
                         {
                             removed = Some(bi);
                         }
-                        ui.toggle_value(&mut band.bypass, egui::RichText::new("Bypass").small())
+                        ui.toggle_value(bypass(band), egui::RichText::new("Bypass").small())
                             .on_hover_text("Pass this band through unchanged");
                     });
                 });
-                ui.add_enabled_ui(!band.bypass, |ui| {
-                    eq_band_controls(ui, (salt, id, bi), band, col_w);
+                let on = !*bypass(band);
+                ui.add_enabled_ui(on, |ui| {
+                    controls(ui, (salt, id, bi), band, col_w);
                 });
             }
         });

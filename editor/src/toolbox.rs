@@ -1027,16 +1027,34 @@ pub(crate) fn render_tree(
 }
 
 impl App {
-    /// Open the toolbox on `class`'s entry: clear the search, show legacy/unsupported cells if that's
-    /// where it lives, expand its folders, scroll to it and highlight it briefly.
-    pub(crate) fn reveal_in_toolbox(&mut self, class: &str) {
+    /// Open the toolbox on the entry keyed `key` (see [`CatEntry::key`]; a family variant lives
+    /// behind its family's entry, see [`App::node_toolbox_key`]): clear the search, show the
+    /// SigmaStudio cells if that's where it lives, expand its folders, scroll to it and highlight
+    /// it briefly.
+    pub(crate) fn reveal_key(&mut self, key: String) {
         self.filter.clear();
-        // A family variant lives behind its family's entry.
-        let key = toolbox_key(class);
         if self.catalog.iter().any(|e| e.key() == key && !e.available()) {
             self.show_unsupported = true;
         }
         self.reveal = Some(Reveal { class: key, since: std::time::Instant::now() });
+    }
+
+    /// The toolbox entry node `i` comes from: for a native block, the preset its title names (a
+    /// first-order block set to DC blocker is the DC blocker preset), else its class's entry.
+    pub(crate) fn node_toolbox_key(&self, i: usize) -> String {
+        let n = &self.nodes[i];
+        if let (Kind::Cell(class), Some(b)) = (&n.kind, &n.native) {
+            let title = crate::native::native_title(b);
+            if let Some(p) =
+                sigma100::native::PRESETS.iter().position(|p| p.class == class && p.label == title)
+            {
+                return preset_key(p);
+            }
+        }
+        match &n.kind {
+            Kind::Cell(class) => toolbox_key(class),
+            _ => String::new(),
+        }
     }
 
     /// True if `class` is currently a favorite.

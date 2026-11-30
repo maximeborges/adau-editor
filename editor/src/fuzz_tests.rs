@@ -77,6 +77,26 @@ fn rich_doc() -> project::ProjectFile {
     app.set_native_setting(gain, 0, 3);
     app.set_native_setting(gain, 1, 0);
     app.set_native_control(gain, 2, -7.5);
+    // One of every native preset (each panel: generic settings, the EQ band editor, the first-order
+    // plot), two channels where the block has channels, the Tone EQ with an output gain.
+    for p in 0..sigma100::native::PRESETS.len() {
+        app.spawn_at(Spawn::Native(p), Pos2::new(60.0 * p as f32, 400.0));
+        let i = app.nodes.len() - 1;
+        if app.nodes[i]
+            .native
+            .as_ref()
+            .unwrap()
+            .generator()
+            .settings()
+            .first()
+            .is_some_and(|s| s.label == "Channels")
+        {
+            app.set_native_setting(i, 0, 2);
+        }
+        if sigma100::native::PRESETS[p].label == "Tone" {
+            app.set_native_setting(i, 3, 1);
+        }
+    }
     app.add_node_at(Kind::In { mode: InMode::I2s }, Pos2::ZERO);
     app.add_node_at(Kind::Out { digout: 8 }, Pos2::ZERO);
     let last = app.nodes.len();

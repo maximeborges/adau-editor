@@ -222,7 +222,7 @@ struct App {
     props_hidden: bool,
     /// Unit delay fields are shown in (double-click a delay label to switch; persisted in `ui.txt`).
     delay_unit: properties::DelayUnit,
-    /// Toolbox entry being revealed from a node's settings panel (see `reveal_in_toolbox`).
+    /// Toolbox entry being revealed from a node's settings panel (see `reveal_key`).
     reveal: Option<toolbox::Reveal>,
     /// Screen rect of the canvas as of the last frame, so click-to-add can place near its centre.
     canvas_view: Option<Rect>,

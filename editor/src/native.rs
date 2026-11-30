@@ -8,6 +8,10 @@
 //! wires saved with it, and compiling reports it on the node.
 
 use super::*;
+use crate::properties::{band_grid, response_plot, PlotHandle};
+use sigma100::filter::Ways;
+use sigma100::native::eq::{BandType, Width};
+use sigma100::native::first_order::FirstOrderType;
 use sigma100::native::{self as nat, NativeBlock, SettingKind};
 
 /// Most pins a placeholder takes from its saved wires (a corrupt file can name any pin number).
@@ -128,6 +132,148 @@ impl App {
         }
     }
 
+    /// Replace native node `i`'s settings with `block` after a tunable edit (same pins, so its
+    /// wires stay): parameter words only.
+    pub(crate) fn set_native_block(&mut self, i: usize, block: NativeBlock) {
+        let Some(n) = self.nodes.get_mut(i) else { return };
+        if n.native.as_ref().is_some_and(|b| b.class() == block.class()) {
+            n.native = Some(block);
+            n.refresh_native();
+        }
+    }
+
+    /// For blocks using multipurpose pins, whether the hardware configuration sets each pin to what
+    /// the block needs (a GPIO output stays silent otherwise).
+    fn native_pin_hint(&self, ui: &mut egui::Ui, block: &NativeBlock) {
+        use sigma100::hardware::MpFunction;
+        let (pins, output): (Vec<u8>, bool) = match block {
+            NativeBlock::GpioOut(g) => (vec![g.pin], true),
+            NativeBlock::SignalDetect(d) => (d.gpio.into_iter().collect(), true),
+            NativeBlock::GpioIn(g) => (g.pins.clone(), false),
+            _ => return,
+        };
+        for pin in pins {
+            let func = self.hw.mp_pin(pin as usize).map(|c| c.func);
+            let ok = match func {
+                Some(MpFunction::GpioOutput) => output,
+                Some(MpFunction::GpioInput | MpFunction::GpioInputDebounced) => !output,
+                _ => false,
+            };
+            let want = if output { "a GPIO output" } else { "a GPIO input" };
+            if ok {
+                ui.label(
+                    egui::RichText::new(format!("MP{pin} is {want} in the hardware settings."))
+                        .weak()
+                        .small(),
+                );
+            } else {
+                let now = func
+                    .map(|f| crate::hardware_panel::mp_func_label_pin(pin as usize, f))
+                    .unwrap_or_default();
+                ui.label(
+                    egui::RichText::new(format!(
+                        "⚠ MP{pin} is set to {now} in the hardware settings: set it to {want} \
+                         (Hardware ▸ multipurpose pins), or this block won't reach the pin."
+                    ))
+                    .color(Color32::from_rgb(235, 175, 60)),
+                );
+            }
+        }
+    }
+
+    /// A native EQ's band editor: the response plot with one draggable point per band, then one
+    /// column per band (type, frequency, boost, width, gain, bypass), as for SigmaStudio's EQ
+    /// cells. Every edit is a tunable (parameter words only).
+    fn native_eq_editor(&mut self, ui: &mut egui::Ui, i: usize) {
+        let Some(NativeBlock::Eq(eq)) = self.nodes[i].native.clone() else { return };
+        let id = self.nodes[i].id;
+        let fs = sigma100::filter::FS_DEFAULT;
+        let bq: Vec<_> = eq.bands.iter().map(|b| b.biquad(fs)).collect();
+        let handles: Vec<PlotHandle> = eq
+            .bands
+            .iter()
+            .map(|b| PlotHandle {
+                freq_hz: b.freq_hz,
+                gain_db: b.gain_db,
+                uses_gain: b.kind.uses_boost(),
+                bypass: b.bypass,
+            })
+            .collect();
+        let mut edited = eq.clone();
+        for (bi, f, g) in
+            response_plot(ui, ("native_eq_handle", id), &handles, &|bi, f| bq[bi].response_db(f, fs), &|f| {
+                bq.iter().map(|b| b.response_db(f, fs)).sum()
+            })
+        {
+            edited.bands[bi].freq_hz = f;
+            edited.bands[bi].gain_db = g;
+        }
+        ui.add_space(4.0);
+        let nb = edited.bands.len();
+        band_grid(
+            ui,
+            "native_eq",
+            id,
+            &mut edited.bands,
+            false,
+            |bi| if nb > 1 { format!("Band {}", bi + 1) } else { "Filter".to_string() },
+            |b| &mut b.bypass,
+            native_band_controls,
+        );
+        if edited != eq {
+            self.set_native_block(i, NativeBlock::Eq(edited));
+        }
+    }
+
+    /// A native crossover's designer: the SigmaStudio crossover cells' editor (response plot with
+    /// draggable corners, per edge type and corner, per band gain, LOW / 3-way HIGH invert, Link
+    /// Enable), run on the block's design. An edge type change of another section shape rebuilds
+    /// the program; everything else writes parameters.
+    fn native_crossover_editor(&mut self, ui: &mut egui::Ui, i: usize) {
+        let Some(NativeBlock::Crossover(x)) = self.nodes[i].native.clone() else { return };
+        let design = CrossoverDesign { xo: x.design(), link_low: x.link_low, link_high: x.link_high };
+        // The editor works on the node's own `xover` (unused by a native node): lend it the design.
+        let lent = self.nodes[i].xover.replace(design.clone());
+        self.crossover_editor(ui, i);
+        let edited = std::mem::replace(&mut self.nodes[i].xover, lent).unwrap_or(design.clone());
+        if edited != design {
+            let d = edited.xo;
+            let mut y = x.clone();
+            (y.low, y.mid_low, y.mid_high, y.high) = (d.low, d.mid_low, d.mid_high, d.high);
+            (y.low_gain_db, y.mid_gain_db, y.high_gain_db) = (d.low_gain_db, d.mid_gain_db, d.high_gain_db);
+            y.invert_low = d.low_invert;
+            if x.ways == Ways::Three {
+                y.invert_high = d.high_invert;
+            }
+            (y.link_low, y.link_high) = (edited.link_low, edited.link_high);
+            self.set_native_block(i, NativeBlock::Crossover(y));
+        }
+    }
+
+    /// A first-order block's response with its corner as a draggable point (gain too for a
+    /// shelf). The type and the sliders are the generic settings and controls.
+    fn native_first_order_plot(&mut self, ui: &mut egui::Ui, i: usize) {
+        let Some(NativeBlock::FirstOrder(f)) = self.nodes[i].native.clone() else { return };
+        let fs = sigma100::filter::FS_DEFAULT;
+        let bq = f.biquad(fs);
+        let shelf = matches!(f.kind, FirstOrderType::LowShelf | FirstOrderType::HighShelf);
+        let handle = PlotHandle { freq_hz: f.freq_hz, gain_db: f.gain_db, uses_gain: shelf, bypass: false };
+        let edits = response_plot(
+            ui,
+            ("native_fo_handle", self.nodes[i].id),
+            &[handle],
+            &|_, x| bq.response_db(x, fs),
+            &|x| bq.response_db(x, fs),
+        );
+        if let Some(&(_, hz, db)) = edits.last() {
+            let mut edited = f.clone();
+            edited.freq_hz = hz;
+            edited.gain_db = db;
+            self.set_native_block(i, NativeBlock::FirstOrder(edited));
+        }
+        ui.add_space(4.0);
+    }
+
     /// Why native node `i` can't be used, for its "!" badge and panel (`None` when it can).
     pub(crate) fn native_note(&self, i: usize) -> Option<String> {
         let n = self.nodes.get(i)?;
@@ -154,10 +300,20 @@ impl App {
             ui.label(egui::RichText::new(info.description).weak());
             ui.add_space(4.0);
         }
+        self.native_pin_hint(ui, &block);
         let id = self.nodes[i].id;
-        // Structural settings (each change rebuilds the program).
+        // Settings: structural ones (rebuilding the program) and on / off switches (mute, invert:
+        // parameter words only).
         for (k, s) in g.settings().iter().enumerate() {
             let Some(cur) = g.setting_value(k) else { continue };
+            // The crossover designer has its own LOW (and 3-way HIGH) Invert boxes.
+            if let NativeBlock::Crossover(x) = &block {
+                let designer =
+                    (s.label == "Low Invert") || (s.label == "High Invert" && x.ways == Ways::Three);
+                if designer {
+                    continue;
+                }
+            }
             let mut v = cur;
             ui.horizontal(|ui| {
                 let resp = match &s.kind {
@@ -195,7 +351,12 @@ impl App {
                             .response
                     }
                 };
-                resp.on_hover_text(s.help);
+                let how = if s.structural {
+                    "Changes the program (a full download when Live)."
+                } else {
+                    "Live-tunable: only parameter words change."
+                };
+                resp.on_hover_text(format!("{}\n{how}", s.help));
             });
             if v != cur {
                 self.set_native_setting(i, k, v);
@@ -204,8 +365,28 @@ impl App {
             }
         }
         ui.separator();
+        // Response editors: the EQ's bands (plot + band columns), a first-order block's curve.
+        let skip = match &block {
+            NativeBlock::Eq(eq) => {
+                self.native_eq_editor(ui, i);
+                // The band sliders are the band columns.
+                4 * eq.bands.len()
+            }
+            // A DC blocker's sub-hertz cutoff is off the plot: its slider is enough.
+            NativeBlock::FirstOrder(f) if f.kind != FirstOrderType::DcBlock => {
+                self.native_first_order_plot(ui, i);
+                0
+            }
+            // Corners, edge types, gains, LOW / 3-way HIGH polarity and the links: the
+            // SigmaStudio crossover designer, so no slider.
+            NativeBlock::Crossover(_) => {
+                self.native_crossover_editor(ui, i);
+                usize::MAX
+            }
+            _ => 0,
+        };
         // Tunable controls (parameter words only: live-tunable).
-        for (k, c) in g.controls().iter().enumerate() {
+        for (k, c) in g.controls().iter().enumerate().skip(skip) {
             let Some(cur) = g.control_value(k) else { continue };
             let mut v = cur;
             ui.horizontal(|ui| {
@@ -264,6 +445,138 @@ impl App {
             },
         );
     }
+}
+
+/// The band type menu of the native EQ: response shapes, each with the designs it offers (picked
+/// with a second "Algorithm" menu when there are several). Every `BandType` appears exactly once.
+const BAND_MENU: &[(&str, &[(&str, BandType)])] = &[
+    ("Parametric", &[("", BandType::Peaking)]),
+    ("Low Shelf", &[("2nd order", BandType::LowShelf), ("1st order", BandType::LowShelfFirst)]),
+    ("High Shelf", &[("2nd order", BandType::HighShelf), ("1st order", BandType::HighShelfFirst)]),
+    (
+        "Low Pass",
+        &[
+            ("General (Q)", BandType::LowPass),
+            ("Butterworth", BandType::ButterworthLowPass),
+            ("Bessel", BandType::BesselLowPass),
+            ("1st order", BandType::LowPassFirst),
+        ],
+    ),
+    (
+        "High Pass",
+        &[
+            ("General (Q)", BandType::HighPass),
+            ("Butterworth", BandType::ButterworthHighPass),
+            ("Bessel", BandType::BesselHighPass),
+            ("1st order", BandType::HighPassFirst),
+        ],
+    ),
+    ("Band Pass", &[("", BandType::Bandpass)]),
+    ("Band Stop", &[("", BandType::BandStop)]),
+    ("Peaking (band-pass)", &[("", BandType::PeakingBandPass)]),
+    ("Notch", &[("", BandType::Notch)]),
+    ("All Pass", &[("2nd order (Q)", BandType::AllPass), ("1st order", BandType::AllPassFirst)]),
+];
+
+/// `(shape, design)` indices of `t` in [`BAND_MENU`].
+fn band_menu_pos(t: BandType) -> (usize, usize) {
+    for (s, (_, designs)) in BAND_MENU.iter().enumerate() {
+        if let Some(d) = designs.iter().position(|(_, x)| *x == t) {
+            return (s, d);
+        }
+    }
+    (0, 0)
+}
+
+/// Unit label of a native EQ band's width.
+fn width_label(w: Width) -> &'static str {
+    match w {
+        Width::Q => "Q",
+        Width::Slope => "Slope",
+        Width::Octaves => "Bandwidth (oct)",
+    }
+}
+
+/// One native EQ band's controls (type, algorithm, frequency, boost, width, gain), laid out like
+/// the SigmaStudio EQ cells' band columns. The width label toggles between SigmaStudio's parameter
+/// and Q (double-click), keeping the response.
+fn native_band_controls(ui: &mut egui::Ui, salt: (&str, u32, usize), band: &mut nat::eq::Band, col_w: f32) {
+    let small = |ui: &mut egui::Ui, t: &str| {
+        ui.label(egui::RichText::new(t).small().weak());
+    };
+    small(ui, "Filter Type");
+    let (mut shape, mut design) = band_menu_pos(band.kind);
+    let before = shape;
+    egui::ComboBox::from_id_salt(salt).selected_text(BAND_MENU[shape].0).width(col_w - 12.0).show_ui(
+        ui,
+        |ui| {
+            for (k, (label, _)) in BAND_MENU.iter().enumerate() {
+                ui.selectable_value(&mut shape, k, *label);
+            }
+        },
+    );
+    if shape != before {
+        design = 0;
+    }
+    let designs = BAND_MENU[shape].1;
+    if designs.len() > 1 {
+        small(ui, "Algorithm");
+        egui::ComboBox::from_id_salt((salt, "algo"))
+            .selected_text(designs[design].0)
+            .width(col_w - 12.0)
+            .show_ui(ui, |ui| {
+                for (k, (label, _)) in designs.iter().enumerate() {
+                    ui.selectable_value(&mut design, k, *label);
+                }
+            });
+    }
+    band.set_kind(designs[design].1);
+    small(ui, "Frequency");
+    ui.add(
+        egui::DragValue::new(&mut band.freq_hz)
+            .update_while_editing(false)
+            .speed(1.0)
+            .range(20.0..=20_000.0)
+            .suffix(" Hz"),
+    );
+    if band.kind.uses_boost() {
+        ui.label(egui::RichText::new("Boost").small().weak()).on_hover_text("Bell / shelf amount");
+        ui.add(
+            egui::DragValue::new(&mut band.gain_db)
+                .update_while_editing(false)
+                .speed(0.1)
+                .range(-24.0..=24.0)
+                .suffix(" dB"),
+        );
+    }
+    if let Some(mode) = band.width_mode() {
+        match band.alt_width() {
+            Some(alt) => {
+                let resp = ui
+                    .add(
+                        egui::Button::new(egui::RichText::new(width_label(mode)).small().underline())
+                            .frame_when_inactive(false),
+                    )
+                    .on_hover_cursor(egui::CursorIcon::PointingHand)
+                    .on_hover_text(format!("Double-click to switch to {}", width_label(alt)));
+                if resp.double_clicked() && !band.toggle_width() {
+                    resp.on_hover_text(format!("No {} equivalent at this boost", width_label(alt)));
+                }
+            }
+            None => small(ui, width_label(mode)),
+        }
+        let range = band.width_range();
+        ui.add(egui::DragValue::new(&mut band.q).update_while_editing(false).speed(0.01).range(range));
+    }
+    ui.label(egui::RichText::new("Gain").small().weak())
+        .on_hover_text("Flat level applied to the whole band");
+    ui.add(
+        egui::DragValue::new(&mut band.level_db)
+            .update_while_editing(false)
+            .speed(0.1)
+            .range(-24.0..=24.0)
+            .suffix(" dB"),
+    );
 }
 
 #[cfg(test)]
@@ -578,6 +891,442 @@ mod tests {
             app.set_native_setting(g, 0, 3);
             assert!(!app.compile_program().unwrap().same_layout(&after));
         }
+        let _ = std::fs::remove_dir_all(cfg);
+    }
+
+    /// Every preset at 1 and 2 channels, plus one variant per setting (each flag flipped, each
+    /// choice moved on, counts other than Channels at 3), with every control moved off its default:
+    /// the blocks the editor-side tests run over.
+    fn variants() -> Vec<(String, NativeBlock)> {
+        let mut out = Vec::new();
+        for p in nat::PRESETS {
+            for ch in [1u16, 2] {
+                let base = (p.build)(ch);
+                let mut all = vec![(format!("{} {ch}ch", p.label), base.clone())];
+                for (k, s) in base.generator().settings().iter().enumerate().skip(1) {
+                    let cur = base.generator().setting_value(k).unwrap();
+                    let v = match s.kind {
+                        SettingKind::Flag => 1 - cur.min(1),
+                        SettingKind::Choice(ref o) => (cur + 1) % o.len() as u32,
+                        SettingKind::Count { .. } => 3,
+                    };
+                    let mut b = base.clone();
+                    b.generator_mut().set_setting(k, v);
+                    all.push((format!("{} {ch}ch {}={v}", p.label, s.label), b));
+                }
+                for (_, b) in &mut all {
+                    let g = b.generator_mut();
+                    for (k, c) in g.controls().iter().enumerate() {
+                        let t = [0.3, 0.8, 0.55, 0.15][k % 4];
+                        g.set_control(k, c.min + t * (c.max - c.min));
+                    }
+                }
+                out.extend(all);
+            }
+        }
+        out
+    }
+
+    /// In → `block` → one Output per output; every pin wired. Returns the block's node.
+    fn block_doc(app: &mut App, block: &NativeBlock) -> usize {
+        app.reset_document();
+        app.add_node_at(Kind::In { mode: InMode::I2s }, Pos2::ZERO);
+        app.add_node_at(Kind::Cell(block.class().into()), Pos2::new(200.0, 0.0));
+        let g = app.nodes.len() - 1;
+        // Any settings, structural ones included: pins follow.
+        app.nodes[g].native = Some(block.clone());
+        app.nodes[g].refresh_native();
+        for ch in 0..app.nodes[g].ins {
+            wire(app, (0, ch), (g, ch));
+        }
+        for (ch, &(_, digout)) in DIGOUTS.iter().enumerate().take(app.nodes[g].outs) {
+            app.add_node_at(Kind::Out { digout }, Pos2::new(400.0, 40.0 * ch as f32));
+            let out = app.nodes.len() - 1;
+            wire(app, (g, ch), (out, 0));
+        }
+        g
+    }
+
+    /// The (input?, index) of schematic pin `pin` (1-based `P{n}`) on node `i`.
+    fn side_of(app: &App, i: usize, pin: u16) -> PinAddr {
+        let n = &app.nodes[i];
+        (0..n.outs)
+            .find(|&p| App::engine_pin(n, false, p) == pin)
+            .map(|p| (i, p))
+            .unwrap_or_else(|| (i, (0..n.ins).find(|&p| App::engine_pin(n, true, p) == pin).unwrap()))
+    }
+
+    /// The same document as [`block_doc`] built in the editor from the block's SigmaStudio
+    /// reference cells (`NativeGen::reference`), wired as the reference says.
+    fn reference_doc(sig: &mut App, block: &NativeBlock) {
+        sig.reset_document();
+        sig.add_node_at(Kind::In { mode: InMode::I2s }, Pos2::ZERO);
+        let r = block.generator().reference();
+        // Per reference cell: its first and last node. The editor's EQ1940 cells hold one section
+        // (it doesn't grow them), so a grown EQ cell is its sections chained: the same arithmetic,
+        // each section reading the previous one's output.
+        let mut node = std::collections::HashMap::new();
+        for (k, c) in r.ic.cells.iter().enumerate() {
+            let pos = Pos2::new(200.0, 60.0 * k as f32);
+            let split =
+                c.repeat > 0 && c.cell_type.starts_with("EQ1940") && grow_info(&c.cell_type).is_none();
+            let sections = if split { c.repeat.max(1) as usize } else { 1 };
+            let first = sig.nodes.len();
+            for u in 0..sections {
+                sig.add_node_at(Kind::Cell(c.cell_type.clone()), pos);
+                let i = sig.nodes.len() - 1;
+                if !split && c.repeat > 0 {
+                    sig.apply_repeat(i, c.repeat);
+                }
+                sig.nodes[i].params =
+                    if split { c.params[5 * u..5 * u + 5].to_vec() } else { c.params.clone() };
+                sig.nodes[i].max_delay = c.max_delay;
+                sig.nodes[i].tables = c.tables.clone();
+                // A block with no SigmaStudio equivalent is its own reference.
+                if c.native.is_some() {
+                    sig.nodes[i].native = c.native.clone();
+                    sig.nodes[i].refresh_native();
+                }
+                if let Some(xo) = c.design {
+                    sig.nodes[i].xover = Some(CrossoverDesign { xo, link_low: false, link_high: false });
+                }
+                if u > 0 {
+                    for ch in 0..sig.nodes[i].ins {
+                        wire(sig, (i - 1, ch), (i, ch));
+                    }
+                }
+            }
+            node.insert(c.id, (first, sig.nodes.len() - 1));
+        }
+        // Outputs are the last section's, inputs the first's.
+        let at = |sig: &App, p: PinRef| {
+            let (first, last) = node[&p.cell];
+            let n = &sig.nodes[last];
+            let output = (0..n.outs).any(|k| App::engine_pin(n, false, k) == p.pin);
+            side_of(sig, if output { last } else { first }, p.pin)
+        };
+        for (k, pins) in r.inputs.iter().enumerate() {
+            for &p in pins {
+                let to = at(sig, p);
+                wire(sig, (0, k), to);
+            }
+        }
+        for (k, &p) in r.outputs.iter().enumerate() {
+            sig.add_node_at(Kind::Out { digout: DIGOUTS[k].1 }, Pos2::new(400.0, 40.0 * k as f32));
+            let out = sig.nodes.len() - 1;
+            let from = at(sig, p);
+            wire(sig, from, (out, 0));
+        }
+        for n in &r.ic.nets {
+            let from = at(sig, n.from);
+            for &t in &n.to {
+                let to = at(sig, t);
+                wire(sig, from, to);
+            }
+        }
+    }
+
+    /// Every native block, through the editor (`build_ic`), compiles in both compiler modes and
+    /// plays exactly what the document built from its SigmaStudio reference cells plays, sample
+    /// for sample (noise loud enough to clip).
+    #[test]
+    fn every_native_block_compiles_in_both_modes_like_its_sigmastudio_cells() {
+        let (mut app, cfg) = test_app("all-modes");
+        let (mut sig, cfg2) = test_app("all-modes-ref");
+        for (what, block) in variants() {
+            let g = block_doc(&mut app, &block);
+            assert_eq!(app.nodes[g].native.as_ref(), Some(&block), "{what}");
+            reference_doc(&mut sig, &block);
+            let reference = compile::compile_ic(&sig.build_ic()).unwrap_or_else(|e| panic!("{what}: {e}"));
+            let ins = app.nodes[g].ins.max(1) as i64;
+            // A select or position pin (input 0) gets values it is meant for: an index that steps
+            // through the sources, a position sweeping 0..1 (5.23).
+            let control: Option<fn(usize) -> i64> = match &block {
+                NativeBlock::Mux(m) if m.select_pin => {
+                    let n = m.inputs as usize;
+                    Some(if n == 2 { |t| (t / 50 % 2) as i64 } else { |t| (t / 50 % 3) as i64 })
+                }
+                NativeBlock::Demux(d) if d.select_pin => Some(|t| (t / 50 % 2) as i64),
+                NativeBlock::Crossfade(x) if x.position_pin => Some(|t| (t as i64 * 40_000) % (1 << 23)),
+                _ => None,
+            };
+            let input = |n: usize| -> Vec<i64> {
+                (0..ins)
+                    .map(|c| match control {
+                        Some(f) if c == 0 => f(n),
+                        _ => ((n as i64 * 7919 + c * 104729) % 12_000_000) - 6_000_000,
+                    })
+                    .collect()
+            };
+            let want = sigma100::sim::Sim::new(&reference).run(400, input);
+            // Muted, or a source switched off (noise and sweeps start off).
+            let g = block.generator();
+            let flag =
+                |l: &str| g.settings().iter().position(|s| s.label == l).and_then(|k| g.setting_value(k));
+            // Control and I/O blocks read registers the simulator leaves at 0, or only drive a pin;
+            // a silence detector or an "is zero" compare fed noise outputs 0.
+            let control = matches!(
+                block,
+                NativeBlock::SignalDetect(_)
+                    | NativeBlock::Compare(_)
+                    | NativeBlock::AuxAdc(_)
+                    | NativeBlock::GpioIn(_)
+                    | NativeBlock::GpioOut(_)
+            );
+            let silent = control || flag("Muted") == Some(1) || flag("On") == Some(0);
+            assert!(silent || want.iter().any(|o| o.iter().any(|&v| v != 0)), "{what}: the reference plays");
+            for mode in [CompilerMode::Compatible, CompilerMode::Optimised] {
+                let (p, _) = sigma100::optimise::compile(&app.build_ic(), mode)
+                    .unwrap_or_else(|e| panic!("{what} {mode:?}: {e}"));
+                let got = sigma100::sim::Sim::new(&p).run(400, input);
+                // Class B: a folded crossover inverts a MID (3-way) or 2-way HIGH band at its input,
+                // where SigmaStudio's design inverts after the band (engine/tests/native_crossover.rs
+                // derives the bound; a few LSB here).
+                let class_b = mode == CompilerMode::Optimised
+                    && matches!(&block, NativeBlock::Crossover(x) if x.fold
+                        && (x.invert_mid && x.ways == Ways::Three || x.invert_high && x.ways == Ways::Two));
+                if class_b {
+                    let worst = got
+                        .iter()
+                        .zip(&want)
+                        .flat_map(|(a, b)| a.iter().zip(b).map(|(p, q)| (p - q).abs()))
+                        .max()
+                        .unwrap_or(0);
+                    assert!(worst <= 64, "{what} {mode:?}: {worst} LSB from the SigmaStudio cells");
+                    continue;
+                }
+                assert!(got == want, "{what} {mode:?}: differs from the SigmaStudio cells");
+            }
+        }
+        let _ = std::fs::remove_dir_all(cfg);
+        let _ = std::fs::remove_dir_all(cfg2);
+    }
+
+    /// Every block's settings survive the project file (and undo snapshots) unchanged, pins and
+    /// wires included, and re-saving gives identical bytes.
+    #[test]
+    fn every_native_block_round_trips_through_the_project_file() {
+        let (mut app, cfg) = test_app("all-roundtrip");
+        let (mut back, cfg2) = test_app("all-roundtrip-load");
+        for (what, block) in variants() {
+            let g = block_doc(&mut app, &block);
+            let bytes = app.to_doc().to_bytes();
+            back.apply_doc(project::ProjectFile::from_bytes(&bytes).unwrap());
+            assert_eq!(back.nodes[g].native.as_ref(), Some(&block), "{what}");
+            assert_eq!((back.nodes[g].ins, back.nodes[g].outs), (app.nodes[g].ins, app.nodes[g].outs));
+            assert_eq!(back.nodes[g].params, app.nodes[g].params, "{what}");
+            assert_eq!(back.wires.len(), app.wires.len(), "{what}");
+            assert_eq!(back.to_doc().to_bytes(), bytes, "{what}");
+            assert_eq!(back.nodes[g].title(), app.nodes[g].title());
+        }
+        let _ = std::fs::remove_dir_all(cfg);
+        let _ = std::fs::remove_dir_all(cfg2);
+    }
+
+    /// Out-of-range settings in a file (any block) are brought back in range on load: the block
+    /// builds, and its pins follow the repaired settings.
+    #[test]
+    fn broken_settings_of_every_block_are_repaired_on_load() {
+        use sigma100::native::*;
+        let (mut app, cfg) = test_app("all-repair");
+        let broken = [
+            NativeBlock::Gain(Gain { channels: 500, gain_db: f64::NAN, ..Gain::default() }),
+            NativeBlock::Eq(Equalizer {
+                channels: 0,
+                bands: Vec::new(),
+                output_gain_db: f64::INFINITY,
+                ..Equalizer::default()
+            }),
+            NativeBlock::FirstOrder(FirstOrder { channels: 99, freq_hz: f64::NAN, ..FirstOrder::default() }),
+            NativeBlock::Volume(Volume {
+                channels: 0,
+                gain_db: f64::NAN,
+                slew_step: f64::NAN,
+                ..Volume::default()
+            }),
+            NativeBlock::Mute(Mute { channels: 200, ..Mute::default() }),
+            NativeBlock::Polarity(Polarity { channels: 9, inverted: vec![true; 20] }),
+            NativeBlock::Clipper(Clipper { channels: 0, threshold_db: f64::NEG_INFINITY }),
+            NativeBlock::Dc(Dc { value: f64::NAN }),
+            NativeBlock::Mixer(Mixer {
+                inputs: 0,
+                outputs: 40,
+                gains_db: vec![vec![Some(f64::NAN); 50]; 50],
+                ..Mixer::default()
+            }),
+            NativeBlock::Crossfade(Crossfade {
+                channels: 0,
+                position: f64::NAN,
+                slew: 99,
+                ..Crossfade::default()
+            }),
+            NativeBlock::Mux(Mux { channels: 30, inputs: 1, select: 70, slew: 0, ..Mux::default() }),
+            NativeBlock::Demux(Demux { channels: 0, outputs: 99, select: 500, ..Demux::default() }),
+            NativeBlock::Delay(Delay {
+                channels: 8,
+                max_delay: 100_000,
+                delay: 9_999_999,
+                linked: false,
+                channel_delays: vec![u32::MAX; 12],
+            }),
+            NativeBlock::Compressor(Compressor {
+                channels: 0,
+                ratio: f64::NAN,
+                hold_ms: f64::INFINITY,
+                breakpoints: vec![(0.0, 0.0), (f32::NAN, 1.0), (-90.0, -90.0), (-30.0, -40.0), (500.0, 0.0)],
+                ..Compressor::default()
+            }),
+            NativeBlock::Crossover(Crossover {
+                channels: 200,
+                low_gain_db: f64::NAN,
+                high: sigma100::filter::CrossoverEdge { freq: f64::INFINITY, ..Crossover::default().high },
+                ..Crossover::default()
+            }),
+            NativeBlock::Sine(Sine {
+                outputs: 40,
+                freq_hz: f64::NAN,
+                phases_deg: vec![f64::NAN; 50],
+                ..Sine::default()
+            }),
+            NativeBlock::Oscillator(Oscillator {
+                level_db: f64::INFINITY,
+                duty_pct: f64::NAN,
+                ..Oscillator::default()
+            }),
+            NativeBlock::Noise(Noise { channels: 0, level_db: f64::NAN, ..Noise::default() }),
+            NativeBlock::Sweep(Sweep {
+                steps: 0,
+                cycles_per_step: u32::MAX,
+                start_hz: f64::NAN,
+                ..Sweep::default()
+            }),
+            NativeBlock::SignalDetect(SignalDetect {
+                channels: 0,
+                gpio: Some(99),
+                duration_ms: -1.0,
+                ..SignalDetect::default()
+            }),
+            NativeBlock::Envelope(Envelope { channels: 99, hold_ms: f64::NAN, ..Envelope::default() }),
+            NativeBlock::Compare(Compare {
+                channels: 0,
+                threshold: f64::NAN,
+                bit: 200,
+                ..Compare::default()
+            }),
+            NativeBlock::MinMax(MinMax { op: MinMaxOp::Min, inputs: 99 }),
+            NativeBlock::AuxAdc(AuxAdc { channel: 9, smoothing_ms: -5.0, ..AuxAdc::default() }),
+            NativeBlock::GpioIn(GpioIn { pins: vec![3, 3, 40], ..GpioIn::default() }),
+            NativeBlock::GpioOut(GpioOut { pin: 77, threshold: f64::NAN, ..GpioOut::default() }),
+        ];
+        assert_eq!(broken.len(), classes().count(), "one per class");
+        for b in broken {
+            let g = block_doc(&mut app, &NativeBlock::default_for(b.class(), 1).unwrap());
+            let mut doc = app.to_doc();
+            doc.nodes[g].native = Some(project::NativeDoc::Known(b.clone()));
+            app.apply_doc(doc);
+            let n = &app.nodes[g];
+            let fixed = n.native.as_ref().unwrap();
+            assert!(fixed.generator().body().is_ok(), "{}", b.class());
+            assert!(fixed.generator().coeff_values().iter().all(|v| v.is_finite()), "{}", b.class());
+            let (ins, outs) = fixed.generator().pins();
+            assert_eq!((n.ins, n.outs), (ins.len(), outs.len()), "{}", b.class());
+            // The repaired block fits data RAM on its own (a full-length delay line leaves no room
+            // for the rest of a design, which the compiler reports).
+            if !matches!(b, NativeBlock::Delay(_)) {
+                compile::compile_ic(&app.build_ic()).unwrap_or_else(|e| panic!("{}: {e}", b.class()));
+            }
+        }
+        let _ = std::fs::remove_dir_all(cfg);
+    }
+
+    /// Live tuning: toggling an on / off setting (mute, invert) through the panel changes only
+    /// parameter words, only the block's, in both compiler modes; a structural setting doesn't.
+    #[test]
+    fn flag_settings_are_parameter_only_changes() {
+        let (mut app, cfg) = test_app("flags");
+        let mut seen = 0;
+        for p in nat::PRESETS {
+            let block = (p.build)(3);
+            let tunable: Vec<usize> = block
+                .generator()
+                .settings()
+                .iter()
+                .enumerate()
+                .filter(|(_, s)| !s.structural)
+                .map(|(k, _)| k)
+                .collect();
+            for mode in [CompilerMode::Compatible, CompilerMode::Optimised] {
+                for &k in &tunable {
+                    let g = block_doc(&mut app, &block);
+                    let wires = app.wires.len();
+                    app.compiler = mode;
+                    let before = app.compile_program().unwrap();
+                    let v = block.generator().setting_value(k).unwrap();
+                    app.set_native_setting(g, k, 1 - v);
+                    let after = app.compile_program().unwrap();
+                    assert!(after.same_layout(&before), "{} {mode:?} setting {k}", p.label);
+                    let diff = after.param_diff(&before);
+                    assert!(!diff.is_empty(), "{} {mode:?} setting {k} writes something", p.label);
+                    // Its own words; Compatible's SigmaStudio cells may each hold a copy (one per
+                    // channel at most).
+                    let words = block.generator().settings()[k].coeffs.len();
+                    assert!(diff.len() <= 3 * words, "{} {mode:?} setting {k}: {diff:?}", p.label);
+                    assert_eq!(app.wires.len(), wires, "{}: wires kept", p.label);
+                    seen += 1;
+                }
+            }
+            // Structural settings rebuild the program.
+            if let Some(k) =
+                block.generator().settings().iter().position(|s| s.structural && s.label != "Channels")
+            {
+                let g = block_doc(&mut app, &block);
+                let before = app.compile_program().unwrap();
+                // The far end of a flag or choice (a first-order filter becomes a DC blocker); one
+                // more for a count (a delay line one sample longer).
+                let v = block.generator().setting_value(k).unwrap();
+                let s = &block.generator().settings()[k];
+                let max = s.max();
+                let to = match s.kind {
+                    SettingKind::Count { .. } => (v + 1).min(max),
+                    _ if v == max => 0,
+                    _ => max,
+                };
+                app.set_native_setting(g, k, to);
+                assert!(!app.compile_program().unwrap().same_layout(&before), "{}", p.label);
+            }
+        }
+        assert!(seen >= 2 * (1 + 1 + 3), "Volume and Mute's mute, Polarity's three inverts");
+        let _ = std::fs::remove_dir_all(cfg);
+    }
+
+    /// The EQ band menu reaches every band type exactly once.
+    #[test]
+    fn band_menu_offers_every_type_once() {
+        let listed: Vec<BandType> = BAND_MENU.iter().flat_map(|(_, d)| d.iter().map(|(_, t)| *t)).collect();
+        assert_eq!(listed.len(), BandType::ALL.len());
+        for t in BandType::ALL {
+            assert!(listed.contains(&t), "{t:?}");
+            let (s, d) = band_menu_pos(t);
+            assert_eq!(BAND_MENU[s].1[d].1, t);
+        }
+    }
+
+    /// A native Delay at 0 samples gets the Compatible-mode note SigmaStudio's delay cell gets (its
+    /// reference reads the line before writing it); Optimised builds it write-first, a wire.
+    #[test]
+    fn zero_native_delay_is_noted_in_compatible() {
+        let (mut app, cfg) = test_app("native-delay-zero");
+        let g = block_doc(&mut app, &NativeBlock::Delay(nat::Delay::default()));
+        app.compiler = CompilerMode::Compatible;
+        app.refresh_hw_notes();
+        assert!(app.node_hw_notes(g).iter().any(|t| t.contains("0 samples")));
+        app.compiler = CompilerMode::Optimised;
+        app.refresh_hw_notes();
+        assert!(app.node_hw_notes(g).is_empty());
+        app.compiler = CompilerMode::Compatible;
+        app.set_native_control(g, 0, 5.0);
+        app.refresh_hw_notes();
+        assert!(app.node_hw_notes(g).is_empty());
         let _ = std::fs::remove_dir_all(cfg);
     }
 }

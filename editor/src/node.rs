@@ -309,6 +309,10 @@ impl Node {
     /// the line before writing it, so 0 is only a pass-through when the Optimised compiler builds
     /// it write-first (see `sigma100::delay::delay_body`); the fractional delays are wires at 0.
     pub(crate) fn has_zero_delay(&self) -> bool {
+        // The native delay is built as SigmaStudio's read-first cell in Compatible mode.
+        if let Some(sigma100::native::NativeBlock::Delay(d)) = &self.native {
+            return (0..d.channels as usize).any(|ch| d.effective_delay(ch) == 0);
+        }
         let (Some(class), Some(layout)) = (self.schema_class(), self.layout()) else { return false };
         if class != WHOLE_SAMPLE_DELAY {
             return false;

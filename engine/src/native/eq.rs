@@ -141,6 +141,41 @@ impl BandType {
         BandType::AllPassFirst,
     ];
 
+    /// Menu label (SigmaStudio's vocabulary where it is unambiguous).
+    pub fn label(self) -> &'static str {
+        match self {
+            BandType::Peaking => "Parametric",
+            BandType::LowShelf => "Low Shelf",
+            BandType::HighShelf => "High Shelf",
+            BandType::LowPass => "Low Pass",
+            BandType::HighPass => "High Pass",
+            BandType::Bandpass => "Band Pass",
+            BandType::Notch => "Notch",
+            BandType::BandStop => "Band Stop",
+            BandType::ButterworthLowPass => "Butterworth LP",
+            BandType::ButterworthHighPass => "Butterworth HP",
+            BandType::BesselLowPass => "Bessel LP",
+            BandType::BesselHighPass => "Bessel HP",
+            BandType::AllPass => "All Pass",
+            BandType::PeakingBandPass => "Peaking (band-pass)",
+            BandType::LowPassFirst => "1st-order LP",
+            BandType::HighPassFirst => "1st-order HP",
+            BandType::LowShelfFirst => "1st-order Low Shelf",
+            BandType::HighShelfFirst => "1st-order High Shelf",
+            BandType::AllPassFirst => "1st-order All Pass",
+        }
+    }
+
+    /// SigmaStudio's own width parameter for the type (`None`: no width).
+    pub fn sigma_width(self) -> Option<Width> {
+        match self {
+            BandType::LowShelf | BandType::HighShelf => Some(Width::Slope),
+            BandType::Bandpass | BandType::BandStop => Some(Width::Octaves),
+            t if t.uses_width() => Some(Width::Q),
+            _ => None,
+        }
+    }
+
     /// Whether the type uses `gain_db` (the boost).
     pub fn uses_boost(self) -> bool {
         matches!(
@@ -218,6 +253,64 @@ impl Band {
             _ => (Width::Q, std::f64::consts::FRAC_1_SQRT_2),
         };
         Band { kind, freq_hz, gain_db, q, width, level_db: 0.0, bypass: false }
+    }
+
+    /// The unit `q` is read in, `None` for a type without a width. A unit the type doesn't take
+    /// reads as Q, as [`Band::biquad`] does.
+    pub fn width_mode(&self) -> Option<Width> {
+        let sigma = self.kind.sigma_width()?;
+        Some(if self.width == sigma { sigma } else { Width::Q })
+    }
+
+    /// The other unit the width can be switched to (SigmaStudio's parameter ⇄ Q), if any.
+    pub fn alt_width(&self) -> Option<Width> {
+        let sigma = self.kind.sigma_width().filter(|w| *w != Width::Q)?;
+        Some(if self.width_mode() == Some(sigma) { Width::Q } else { sigma })
+    }
+
+    /// Switch the width to [`Band::alt_width`], converting the value so the response is unchanged
+    /// (a parameter write). False, changing nothing, when the value has no equivalent.
+    pub fn toggle_width(&mut self) -> bool {
+        let (Some(from), Some(to)) = (self.width_mode(), self.alt_width()) else { return false };
+        let f = self.freq_hz.clamp(1.0, FS_DEFAULT / 2.0 - 1.0);
+        let v = match (from, to) {
+            (Width::Slope, Width::Q) => sigma_eq::shelf_slope_to_q(self.gain_db, self.q),
+            (Width::Q, Width::Slope) => sigma_eq::shelf_q_to_slope(self.gain_db, self.q),
+            (Width::Octaves, Width::Q) => Some(sigma_eq::octaves_to_q(f, self.q, FS_DEFAULT)),
+            (Width::Q, Width::Octaves) => Some(sigma_eq::q_to_octaves(f, self.q, FS_DEFAULT)),
+            _ => None,
+        };
+        match v.filter(|v| v.is_finite() && *v > 0.0) {
+            Some(v) => {
+                (self.q, self.width) = (v, to);
+                true
+            }
+            None => false,
+        }
+    }
+
+    /// Switch the band to type `kind`, in the new type's own width unit (SigmaStudio's parameter).
+    /// The width value is kept when that unit doesn't change, else it starts from the type's default.
+    pub fn set_kind(&mut self, kind: BandType) {
+        if kind == self.kind {
+            return;
+        }
+        let old = self.width_mode();
+        self.kind = kind;
+        let d = Band::new(kind, self.freq_hz, self.gain_db);
+        if kind.sigma_width().is_some() && kind.sigma_width() != old {
+            self.q = d.q;
+        }
+        self.width = d.width;
+    }
+
+    /// The range a width control offers in the current unit.
+    pub fn width_range(&self) -> std::ops::RangeInclusive<f64> {
+        match self.width_mode() {
+            Some(Width::Slope) => 0.1..=10.0,
+            Some(Width::Octaves) => 0.05..=5.0,
+            _ => 0.1..=20.0,
+        }
     }
 
     /// The band's transfer-function biquad at `fs` (identity when bypassed). Second-order types use
@@ -715,6 +808,33 @@ mod tests {
         assert_eq!(e.control_value(8), Some(-6.0));
         assert!(!e.set_control(9, 0.0));
         assert_eq!(e.structure_key(), key);
+    }
+
+    #[test]
+    fn width_toggles_keep_the_response_and_types_keep_their_width() {
+        let fs = FS_DEFAULT;
+        for kind in [BandType::LowShelf, BandType::Bandpass, BandType::BandStop] {
+            let mut b = Band::new(kind, 800.0, 6.0);
+            let before = b.biquad(fs);
+            assert!(b.toggle_width() && b.width == Width::Q, "{kind:?}");
+            for f in [100.0, 800.0, 5000.0] {
+                assert!((b.biquad(fs).response_db(f, fs) - before.response_db(f, fs)).abs() < 1e-6);
+            }
+            assert!(b.toggle_width() && b.width_mode() == kind.sigma_width());
+        }
+        assert!(!Band::new(BandType::Peaking, 1e3, 0.0).toggle_width(), "a bell only has Q");
+        let mut b = Band::new(BandType::Peaking, 1e3, 3.0);
+        b.q = 2.5;
+        b.set_kind(BandType::Notch);
+        assert_eq!((b.q, b.width), (2.5, Width::Q), "Q carries over");
+        b.set_kind(BandType::LowShelf);
+        assert_eq!((b.q, b.width), (1.0, Width::Slope), "a shelf starts from its slope");
+        b.q = 3.0;
+        b.set_kind(BandType::HighShelf);
+        assert_eq!((b.q, b.width), (3.0, Width::Slope), "same unit, same value");
+        b.set_kind(BandType::LowPassFirst);
+        assert_eq!(b.width_mode(), None);
+        assert!(BandType::ALL.iter().all(|t| !t.label().is_empty()));
     }
 
     #[test]

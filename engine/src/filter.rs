@@ -197,6 +197,12 @@ pub fn cascade_response(cascade: &[Biquad], freq: f64, fs: f64) -> Complex {
     cascade.iter().fold(Complex::ONE, |acc, b| acc * b.response(freq, fs))
 }
 
+/// Complex response of a whole cascade at `freq` Hz as the core runs it: every section's
+/// coefficients rounded to 5.23 ([`Biquad::quantised`]).
+pub fn quantised_cascade_response(cascade: &[Biquad], freq: f64, fs: f64) -> Complex {
+    cascade.iter().fold(Complex::ONE, |acc, b| acc * b.quantised().response(freq, fs))
+}
+
 /// Low-pass or high-pass selection.
 #[derive(Copy, Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum Pass {

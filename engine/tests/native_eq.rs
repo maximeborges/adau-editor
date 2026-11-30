@@ -6,7 +6,7 @@
 //! `spi_map` naming scheme, serde compatibility, Compatible-mode lowering and a cost ratchet.
 
 use sigma100::compile::{compile_ic, CompiledProgram};
-use sigma100::filter::FS_DEFAULT;
+use sigma100::filter::{Complex, FS_DEFAULT};
 use sigma100::native::eq::{Band, BandType, Precision, Width};
 use sigma100::native::first_order::FirstOrderType;
 use sigma100::native::{self, Equalizer, FirstOrder, NativeBlock, NativeGen};
@@ -571,6 +571,112 @@ fn first_order_responses_match_their_design() {
     .unwrap();
     let out = Sim::new(&p).run(48_000, |_| vec![1 << 22]);
     assert!(out.last().unwrap()[DIGOUTS[0] as usize].abs() < 64, "{:?}", out.last());
+}
+
+/// Complex gain of a sine at `freq` through a 1-channel design, measured in the simulator by a
+/// least-squares sine / cosine fit after settling.
+fn measured_complex(ic: &Ic, freq: f64) -> Complex {
+    let p = compile_ic(ic).unwrap();
+    let mut sim = Sim::new(&p);
+    let amp = 0.125 * (1 << 23) as f64;
+    let w = 2.0 * std::f64::consts::PI * freq / FS_DEFAULT;
+    let (settle, len) = (24_000, 9_600);
+    let out = sim.run(settle + len, |n| vec![(amp * (w * n as f64).sin()).round() as i64]);
+    let (mut ss, mut cc, mut sc, mut ps, mut pc) = (0.0, 0.0, 0.0, 0.0, 0.0);
+    for (n, o) in out.iter().enumerate().skip(settle) {
+        let (s, c) = ((w * n as f64).sin(), (w * n as f64).cos());
+        let y = o[DIGOUTS[0] as usize] as f64;
+        (ss, cc, sc, ps, pc) = (ss + s * s, cc + c * c, sc + s * c, ps + y * s, pc + y * c);
+    }
+    // y ≈ a·sin + b·cos = |H|·A·sin(wn + φ): H = (a + jb) / A.
+    let det = ss * cc - sc * sc;
+    Complex { re: (ps * cc - pc * sc) / det / amp, im: (pc * ss - ps * sc) / det / amp }
+}
+
+/// Phase difference `a − b` wrapped to ±180°.
+fn phase_diff(a: Complex, b: Complex) -> f64 {
+    (a.phase_deg() - b.phase_deg() + 540.0).rem_euclid(360.0) - 180.0
+}
+
+/// The plotted response (`Equalizer::response`, `FirstOrder::response`) is what runs: a sine
+/// through the compiled block in the simulator has the helper's magnitude (±0.05 dB) and phase
+/// (±0.5°) at frequencies across the band, for a mixed cascade with a bypassed band and an output
+/// gain (single and double precision) and for each first-order type.
+#[test]
+fn plotted_complex_response_matches_the_simulator() {
+    let q = |kind, f, g, w: f64| Band { q: w, width: Width::Q, ..Band::new(kind, f, g) };
+    let bands = vec![
+        q(BandType::HighPass, 60.0, 0.0, 0.707),
+        q(BandType::Peaking, 400.0, -5.0, 2.0),
+        Band { bypass: true, ..q(BandType::Peaking, 800.0, 12.0, 4.0) },
+        q(BandType::AllPass, 1500.0, 0.0, 1.0),
+        q(BandType::HighShelf, 6000.0, 4.0, 0.707),
+    ];
+    let freqs = [50.0, 200.0, 400.0, 1500.0, 4000.0, 12_000.0];
+    let check = |what: &str, ic: &Ic, plotted: &dyn Fn(f64) -> Complex| {
+        for f in freqs {
+            let (got, want) = (measured_complex(ic, f), plotted(f));
+            assert!(
+                (got.db() - want.db()).abs() < 0.05,
+                "{what} at {f} Hz: {:.3} vs {:.3} dB",
+                got.db(),
+                want.db()
+            );
+            let d = phase_diff(got, want);
+            assert!(
+                d.abs() < 0.5,
+                "{what} at {f} Hz: phase {:.2}° vs {:.2}°",
+                got.phase_deg(),
+                want.phase_deg()
+            );
+        }
+    };
+    for precision in [Precision::Single, Precision::Double] {
+        let e = Equalizer {
+            precision,
+            bands: bands.clone(),
+            output_gain: true,
+            output_gain_db: -3.0,
+            ..Equalizer::default()
+        };
+        check(&e.structure_key(), &eq_ic(&e).0, &|f| e.response(f, FS_DEFAULT));
+    }
+    for kind in [
+        FirstOrderType::LowPass,
+        FirstOrderType::HighPass,
+        FirstOrderType::LowShelf,
+        FirstOrderType::HighShelf,
+        FirstOrderType::AllPass,
+    ] {
+        let fo = FirstOrder { channels: 1, kind, freq_hz: 700.0, gain_db: 6.0 };
+        let ic = native_ic(NativeBlock::FirstOrder(fo.clone()), 1).0;
+        check(&format!("{kind:?}"), &ic, &|f| fo.response(f, FS_DEFAULT));
+    }
+}
+
+/// Known cases of the complex response: a second-order all-pass band is flat with −180° at its
+/// frequency (and 0° far below it), a first-order all-pass −90° at its corner, an output gain only
+/// scales, and bypassed bands are 1.
+#[test]
+fn complex_response_of_known_filters() {
+    let ap = Band { q: 0.707, width: Width::Q, ..Band::new(BandType::AllPass, 1000.0, 0.0) };
+    let e = Equalizer { bands: vec![ap.clone()], ..Equalizer::default() };
+    for f in [20.0, 300.0, 1000.0, 5000.0, 20_000.0] {
+        assert!(e.response(f, FS_DEFAULT).db().abs() < 1e-3, "all-pass at {f} Hz");
+    }
+    let at = e.response(1000.0, FS_DEFAULT);
+    assert!(180.0 - at.phase_deg().abs() < 0.05, "all-pass at its frequency: {:.3}°", at.phase_deg());
+    assert!(e.response(10.0, FS_DEFAULT).phase_deg().abs() < 2.0);
+    let fo = FirstOrder { channels: 1, kind: FirstOrderType::AllPass, freq_hz: 1000.0, gain_db: 0.0 };
+    let h = fo.response(1000.0, FS_DEFAULT);
+    assert!((h.phase_deg() + 90.0).abs() < 0.05 && h.db().abs() < 1e-3, "{h:?}");
+    // The output gain scales without turning; bypassed bands drop out.
+    let g = Equalizer { output_gain: true, output_gain_db: -6.0, ..e.clone() };
+    let (a, b) = (g.response(700.0, FS_DEFAULT), e.response(700.0, FS_DEFAULT));
+    assert!((a.db() - b.db() + 6.0).abs() < 1e-3 && phase_diff(a, b).abs() < 1e-9);
+    let off = Equalizer { bands: vec![Band { bypass: true, ..ap }, Band::default()], ..Equalizer::default() };
+    assert_eq!(off.response(1234.0, FS_DEFAULT), Complex::ONE);
+    assert_eq!(off.band_responses(1234.0, FS_DEFAULT), vec![Complex::ONE; 2]);
 }
 
 /// The generators' controls address their coefficients in declaration order.

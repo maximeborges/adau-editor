@@ -27,7 +27,7 @@
 //! last section's B coefficients yet (cross-block folding is milestone S2).
 
 use super::{channels, gain, Body, NativeControl, NativeGen, NativeSetting, Reference, SettingKind};
-use crate::filter::{sigma_eq, Biquad, FS_DEFAULT};
+use crate::filter::{sigma_eq, Biquad, Complex, FS_DEFAULT};
 use crate::schematic::{Ic, PinRef};
 use serde::{Deserialize, Serialize};
 
@@ -432,6 +432,23 @@ impl Equalizer {
 
     fn dp(&self) -> bool {
         self.precision == Precision::Double
+    }
+
+    /// Every band's complex response at `freq` Hz as the block runs it (5.23 coefficients); a
+    /// bypassed band is 1.
+    pub fn band_responses(&self, freq: f64, fs: f64) -> Vec<Complex> {
+        self.bands.iter().map(|b| b.biquad(fs).quantised().response(freq, fs)).collect()
+    }
+
+    /// The whole block's complex response at `freq` Hz as it runs: the product of its bands'
+    /// responses (bypassed bands excluded) and, when on, the output gain (5.23 like the rest).
+    pub fn response(&self, freq: f64, fs: f64) -> Complex {
+        let gain = if self.output_gain {
+            crate::Q5_23::from_f64(gain::linear(self.output_gain_db)).to_f64()
+        } else {
+            1.0
+        };
+        self.band_responses(freq, fs).into_iter().fold(Complex::ONE, |acc, h| acc * h) * gain
     }
 }
 

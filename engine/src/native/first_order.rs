@@ -16,7 +16,7 @@
 //! is `exp(-2π·f/fs)`; the preset's cutoff gives SigmaStudio's fixed 0.9999.
 
 use super::{channels, Body, NativeControl, NativeGen, NativeSetting, Reference, SettingKind};
-use crate::filter::{Biquad, FS_DEFAULT};
+use crate::filter::{Biquad, Complex, FS_DEFAULT};
 use crate::schematic::{Ic, PinRef};
 use serde::{Deserialize, Serialize};
 
@@ -124,6 +124,11 @@ impl FirstOrder {
                 Biquad { b0: 1.0, b1: -1.0, b2: 0.0, a1: -pole, a2: 0.0 }
             }
         }
+    }
+
+    /// The block's complex response at `freq` Hz as it runs (5.23 coefficients).
+    pub fn response(&self, freq: f64, fs: f64) -> Complex {
+        self.biquad(fs).quantised().response(freq, fs)
     }
 }
 

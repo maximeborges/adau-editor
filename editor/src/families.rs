@@ -596,10 +596,7 @@ pub(crate) fn category(class: &str) -> &'static str {
         sigma100::native::gain::CLASS => return CAT_GAIN,
         sigma100::native::eq::CLASS | sigma100::native::first_order::CLASS => return CAT_FILTERS,
         sigma100::native::clipper::CLASS | sigma100::native::compressor::CLASS => return CAT_DYNAMICS,
-        sigma100::native::mixer::CLASS
-        | sigma100::native::crossfade::CLASS
-        | sigma100::native::mux::MUX_CLASS
-        | sigma100::native::mux::DEMUX_CLASS => return CAT_MIXING,
+        sigma100::native::mixer::CLASS => return CAT_MIXING,
         sigma100::native::delay::CLASS => return CAT_DELAY,
         sigma100::native::crossover::CLASS => return CAT_CROSSOVERS,
         sigma100::native::signal_detect::CLASS | sigma100::native::envelope::CLASS => return CAT_METERS,

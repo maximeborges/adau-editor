@@ -1446,20 +1446,21 @@ mod tests {
             let ins = app.nodes[g].ins.max(1) as i64;
             // A select or position pin (input 0) gets values it is meant for: an index that steps
             // through the sources, a position sweeping 0..1 (5.23).
-            let control: Option<fn(usize) -> i64> = match &block {
-                NativeBlock::Mux(m) if m.select_pin => {
-                    let n = m.inputs as usize;
-                    Some(if n == 2 { |t| (t / 50 % 2) as i64 } else { |t| (t / 50 % 3) as i64 })
-                }
-                NativeBlock::Demux(d) if d.select_pin => Some(|t| (t / 50 % 2) as i64),
-                NativeBlock::Crossfade(x) if x.position_pin => Some(|t| (t as i64 * 40_000) % (1 << 23)),
-                _ => None,
+            let controls: Vec<nat::mixer::Control> = match &block {
+                NativeBlock::Mixer(m) => m.control_pins(),
+                _ => Vec::new(),
+            };
+            let (sources, routes) = match &block {
+                NativeBlock::Mixer(m) => (m.inputs as i64, m.routed().len().max(1) as i64),
+                _ => (1, 1),
             };
             let input = |n: usize| -> Vec<i64> {
                 (0..ins)
-                    .map(|c| match control {
-                        Some(f) if c == 0 => f(n),
-                        _ => ((n as i64 * 7919 + c * 104729) % 12_000_000) - 6_000_000,
+                    .map(|c| match controls.get(c as usize) {
+                        Some(nat::mixer::Control::Select(_)) => (n as i64 / 50) % sources,
+                        Some(nat::mixer::Control::Route) => (n as i64 / 50) % routes,
+                        Some(nat::mixer::Control::Position(_)) => (n as i64 * 40_000) % (1 << 23),
+                        None => ((n as i64 * 7919 + c * 104729) % 12_000_000) - 6_000_000,
                     })
                     .collect()
             };
@@ -1553,19 +1554,23 @@ mod tests {
             NativeBlock::Clipper(Clipper { channels: 0, threshold_db: f64::NEG_INFINITY }),
             NativeBlock::Dc(Dc { value: f64::NAN }),
             NativeBlock::Mixer(Mixer {
+                channels: 30,
                 inputs: 0,
                 outputs: 40,
                 gains_db: vec![vec![Some(f64::NAN); 50]; 50],
-                ..Mixer::default()
+                outs: vec![
+                    mixer::Output {
+                        mode: mixer::Mode::Crossfade,
+                        a: 9,
+                        b: 70,
+                        position: f64::NAN,
+                        slew: 99,
+                        ..Default::default()
+                    };
+                    60
+                ],
+                route: mixer::Route { input: 40, pin: false, select: 500 },
             }),
-            NativeBlock::Crossfade(Crossfade {
-                channels: 0,
-                position: f64::NAN,
-                slew: 99,
-                ..Crossfade::default()
-            }),
-            NativeBlock::Mux(Mux { channels: 30, inputs: 1, select: 70, slew: 0, ..Mux::default() }),
-            NativeBlock::Demux(Demux { channels: 0, outputs: 99, select: 500, ..Demux::default() }),
             NativeBlock::Delay(Delay {
                 channels: 8,
                 max_delay: 100_000,
@@ -1666,7 +1671,7 @@ mod tests {
                     app.compiler = mode;
                     let before = app.compile_program().unwrap();
                     let v = block.generator().setting_value(k).unwrap();
-                    app.set_native_setting(g, k, 1 - v);
+                    app.set_native_setting(g, k, (v == 0) as u32);
                     let after = app.compile_program().unwrap();
                     assert!(after.same_layout(&before), "{} {mode:?} setting {k}", p.label);
                     let diff = after.param_diff(&before);

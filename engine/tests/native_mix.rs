@@ -1,18 +1,24 @@
-//! The mixing blocks (`Native.Mixer`, `Native.Crossfade`, `Native.Mux`, `Native.Demux`) against
-//! their SigmaStudio references (docs/internals/NATIVE.md):
+//! The mixer / router (`Native.Mixer`, every output a Mix, Select, Crossfade or Route) against its
+//! SigmaStudio references (docs/internals/NATIVE.md):
 //!
-//! - class A against `reference()` (matrix-mixer rows, `XFadeAlg`, `DCinputmuxAlg(Slew)`,
-//!   `IndexDemuxAlg`): every output word of every sample identical, across mid-run parameter changes
-//!   written as `param_diff`s (crosspoint gains, positions, selections, slew rates), so clickless
-//!   ramps match sample for sample;
-//! - class A against `monoMuxSwSlew` / `StMuxSwSlew` (clickless mux, default slew rate), and
-//!   word for word against the optimiser's shared crossfade (`OptMuxSlew`) and `XFadeAlg`;
+//! - class A against `reference()` per mode and mixed in one block (matrix-mixer rows,
+//!   `MultCtrlMixerSlewAlg`, `XFadeAlg`, `DCinputmuxAlg(Slew)`, `IndexDemuxAlg`), at several sizes
+//!   and channel counts: every output word of every sample identical, across mid-run parameter
+//!   changes written as `param_diff`s (crosspoint gains, positions, selections, slew rates), so
+//!   clickless ramps match sample for sample;
+//! - class A against `monoMuxSwSlew` / `StMuxSwSlew`, the stereo index mux / demux and the
+//!   one-output mixers; word for word against the matrix-mixer rows, `XFadeAlg` and the optimiser's
+//!   shared crossfade (`OptMuxSlew`);
 //! - class B against a gain per crosspoint plus an adder per output: 0..=M−1 LSB, never below;
+//! - functional checks (a selection switches at once or crossfades and settles, a crossfade
+//!   settles on `position·B + (1 − position)·A`, a route zeroes the other outputs);
 //! - hazard-clean programs, shared coefficients, tunables keeping the layout, the `spi_map` names,
-//!   serde, Compatible lowering and a cost ratchet (savings printed).
+//!   serde and the replaced blocks' migration, Compatible lowering and a cost ratchet (savings
+//!   printed, also against separate blocks).
 
 use sigma100::compile::{compile_ic, CompiledProgram};
-use sigma100::native::{self, Crossfade, Demux, Mixer, Mux, NativeBlock, NativeGen};
+use sigma100::native::mixer::{self, legacy::Legacy, Control, Mode, Output, Route};
+use sigma100::native::{self, Mixer, NativeBlock, NativeGen};
 use sigma100::optimise::{self, CompilerMode};
 use sigma100::schematic::{Boundary, Ic, PinRef};
 use sigma100::sim::Sim;
@@ -61,19 +67,9 @@ impl Feed {
     }
 }
 
-/// Whether `block`'s first input is a control (position / select) pin.
-fn control_pin(block: &NativeBlock) -> bool {
-    match block {
-        NativeBlock::Mux(m) => m.select_pin,
-        NativeBlock::Demux(d) => d.select_pin,
-        NativeBlock::Crossfade(x) => x.position_pin,
-        _ => false,
-    }
-}
-
-/// A design around `block`: a `DCInpAlg` holding `control` on its control pin (if it has one),
-/// every other input from a serial channel (inputs past the eighth through a `Gain1940AlgNS`, so
-/// every input differs), every output to a `digout`.
+/// A design around mixer `m`: a `DCInpAlg` holding `control` on each control pin, every other
+/// input from a serial channel (inputs past the eighth through a `Gain1940AlgNS`, so every input
+/// differs), every output to a `digout`.
 struct Rig {
     ic: Ic,
     cell: u32,
@@ -81,13 +77,14 @@ struct Rig {
     max_id: u32,
 }
 
-fn rig(block: &NativeBlock, control: f64) -> Rig {
+fn rig(m: &Mixer, control: f64) -> Rig {
+    let block = NativeBlock::Mixer(m.clone());
     let (ins, outs) = block.generator().pins();
-    assert!(outs.len() <= DIGOUTS.len(), "{}: too many outputs to observe", block.class());
+    assert!(outs.len() <= DIGOUTS.len(), "{}: too many outputs to observe", m.structure_key());
     let mut ic = Ic::new();
     let inp = ic.add_boundary("ICSigma100In", Boundary::In { in_channels: SERIAL });
-    let ctl = control_pin(block).then(|| ic.add("DCInpAlg", vec![control]));
-    let data = ins.len() - ctl.is_some() as usize;
+    let ctl: Vec<u32> = m.control_pins().iter().map(|_| ic.add("DCInpAlg", vec![control])).collect();
+    let data = ins.len() - ctl.len();
     let sources: Vec<PinRef> = (0..data)
         .map(|i| {
             let serial = PinRef { cell: inp, pin: (i % SERIAL as usize) as u16 + 1 };
@@ -99,9 +96,9 @@ fn rig(block: &NativeBlock, control: f64) -> Rig {
             PinRef { cell: g, pin: 2 }
         })
         .collect();
-    let cell = ic.add_native(block.clone());
+    let cell = ic.add_native(block);
     let mut pin = 1;
-    if let Some(c) = ctl {
+    for c in ctl {
         ic.connect(PinRef { cell: c, pin: 1 }, PinRef { cell, pin });
         pin += 1;
     }
@@ -179,13 +176,18 @@ fn costs(r: &Rig) -> ((u16, u16, u16), (u16, u16, u16)) {
     ((c.instructions, c.data, c.coeffs), (i, d, k))
 }
 
-// ---- Mixer ----
+fn index(k: u16) -> f64 {
+    k as f64 * LSB
+}
 
-fn mixer(inputs: u16, outputs: u16, clickless: bool) -> Mixer {
-    let mut m = Mixer { inputs, outputs, clickless, ..Mixer::default() };
+// ---- Configurations ----
+
+/// A matrix mix with distinct gains, some off, some boosted.
+fn mixer(channels: u16, inputs: u16, outputs: u16, clickless: bool) -> Mixer {
+    let mut m = Mixer::mix(channels, inputs, outputs);
     for o in 0..outputs as usize {
+        m.out_mut(o).clickless = clickless;
         for i in 0..inputs as usize {
-            // Distinct gains, some off, some boosted.
             let g = match (o * 7 + i * 3) % 6 {
                 0 => None,
                 1 => Some(6.0),
@@ -197,37 +199,159 @@ fn mixer(inputs: u16, outputs: u16, clickless: bool) -> Mixer {
     m
 }
 
-fn retune_mixer(m: &Mixer) -> Mixer {
+fn crossfade(channels: u16, pin: bool) -> Mixer {
+    let mut m = Mixer::crossfade(channels);
+    *m.out_mut(0) = Output { mode: Mode::Crossfade, pin, position: 0.2, slew: 9, ..Output::default() };
+    m
+}
+
+fn mux(channels: u16, inputs: u16, clickless: bool, pin: bool) -> Mixer {
+    let mut m = Mixer::select(channels, inputs, clickless);
+    let x = m.out_mut(0);
+    (x.pin, x.select, x.slew) = (pin, 1, 8);
+    m
+}
+
+fn demux(channels: u16, outputs: u16, pin: bool) -> Mixer {
+    Mixer { route: Route { pin, ..Route::default() }, ..Mixer::demux(channels, outputs) }
+}
+
+/// Several modes in one block: every output a different mode (two Route outputs).
+fn mixed(channels: u16, pins: bool) -> Mixer {
+    let mut m = mixer(channels, 3, 6, false);
+    m.out_mut(0).clickless = true;
+    *m.out_mut(1) = Output { mode: Mode::Select, select: 2, pin: pins, ..Output::default() };
+    *m.out_mut(2) = Output { mode: Mode::Select, clickless: true, select: 1, slew: 7, ..Output::default() };
+    *m.out_mut(3) =
+        Output { mode: Mode::Crossfade, a: 2, b: 0, position: 0.4, slew: 8, pin: pins, ..Output::default() };
+    *m.out_mut(4) = Output::new(Mode::Route);
+    *m.out_mut(5) = Output::new(Mode::Route);
+    m.route = Route { input: 1, pin: pins, select: 1 };
+    m
+}
+
+/// A router: every output selecting (sharing one copy of the inputs), output 2 optionally on a
+/// control pin.
+fn router(channels: u16, n: u16, pin: bool) -> Mixer {
+    let mut m = Mixer::router(channels, n);
+    m.out_mut(1).pin = pin;
+    m
+}
+
+/// Every tunable changed: gains, selections, positions, slew rates, the route.
+fn retune(m: &Mixer) -> Mixer {
     let mut t = m.clone();
+    let top = m.inputs.saturating_sub(1);
     for o in 0..m.outputs as usize {
         for i in 0..m.inputs as usize {
             t.set_gain_db(o, i, if (o + i) % 4 == 3 { None } else { Some(-1.5 * (o + 2 * i) as f64) });
         }
+        let sel = m.selected(o);
+        let x = t.out_mut(o);
+        x.select = if sel == 0 { top } else { 0 };
+        x.position = 0.85;
+        x.slew = 7;
     }
+    let routed = m.routed().len() as u16;
+    t.route.select = if m.route_select() == 0 { routed.saturating_sub(1) } else { 0 };
     t
 }
 
-fn mixer_configs() -> Vec<Mixer> {
-    let sizes = [(1, 1), (2, 1), (4, 1), (4, 2), (3, 5), (15, 3), (2, 12)];
-    sizes.iter().flat_map(|&(m, k)| [mixer(m, k, false), mixer(m, k, true)]).collect()
-}
-
-#[test]
-fn mixer_is_bit_identical_to_sigmastudios_matrix_mixer() {
-    for m in mixer_configs() {
-        let what = m.structure_key();
-        let a = rig(&NativeBlock::Mixer(m.clone()), 0.0);
-        let b = rig(&NativeBlock::Mixer(retune_mixer(&m)), 0.0);
-        let len = if m.clickless { 3000 } else { 400 };
-        class_a(&what, &a.ic, &b.ic, len);
+/// The control value a rig feeds, before and after [`retune`] (an index for Select / Route, a
+/// position for Crossfade; one value for every control pin).
+fn controls(m: &Mixer) -> (f64, f64) {
+    match m.control_pins().first() {
+        Some(Control::Position(_)) => (0.2, 0.85),
+        Some(_) => (index(1), index(0)),
+        None => (0.0, 0.0),
     }
 }
 
-/// Without slew the block's program is the `NxNMixer1940Alg` rows', word for word.
+fn mixers() -> Vec<Mixer> {
+    let sizes = [
+        (1, 1, 1),
+        (1, 2, 1),
+        (1, 4, 1),
+        (1, 4, 2),
+        (1, 3, 5),
+        (1, 15, 3),
+        (1, 2, 12),
+        (2, 3, 2),
+        (3, 2, 3),
+        (5, 3, 2),
+    ];
+    sizes.iter().flat_map(|&(c, m, k)| [mixer(c, m, k, false), mixer(c, m, k, true)]).collect()
+}
+
+fn crossfades() -> Vec<Mixer> {
+    [1u16, 2, 4, 8].iter().flat_map(|&c| [crossfade(c, false), crossfade(c, true)]).collect()
+}
+
+fn muxes() -> Vec<Mixer> {
+    let mut v = Vec::new();
+    for (channels, inputs) in [(1, 2), (2, 3), (1, 15), (3, 4), (8, 2)] {
+        for clickless in [false, true] {
+            for pin in [false, true] {
+                v.push(mux(channels, inputs, clickless, pin));
+            }
+        }
+    }
+    v
+}
+
+fn demuxes() -> Vec<Mixer> {
+    let mut v = Vec::new();
+    for (channels, outputs) in [(1, 2), (1, 4), (2, 3), (3, 4), (1, 12)] {
+        for pin in [false, true] {
+            v.push(demux(channels, outputs, pin));
+        }
+    }
+    v
+}
+
+fn combined() -> Vec<Mixer> {
+    let mut v = vec![mixed(1, false), mixed(2, false), mixed(1, true), mixed(2, true)];
+    v.extend([router(1, 4, false), router(2, 4, true), router(1, 3, true), router(3, 2, false)]);
+    // Degenerate groups: a one-input Select, a one-output Route group, a crossfade of one input.
+    let mut d = Mixer::mix(2, 1, 3);
+    *d.out_mut(0) = Output::new(Mode::Select);
+    *d.out_mut(1) = Output::new(Mode::Route);
+    *d.out_mut(2) = Output::new(Mode::Crossfade);
+    v.push(d);
+    v
+}
+
+fn every_block() -> Vec<Mixer> {
+    let mut v = mixers();
+    v.extend(crossfades());
+    v.extend(muxes());
+    v.extend(demuxes());
+    v.extend(combined());
+    v
+}
+
+// ---- Class A per mode ----
+
+/// Class A for one configuration, retuned mid-run.
+fn check_class_a(m: &Mixer, len: usize) -> (Vec<[i64; 12]>, Vec<Vec<i64>>) {
+    let what = m.structure_key();
+    let (ca, cb) = controls(m);
+    class_a(&what, &rig(m, ca).ic, &rig(&retune(m), cb).ic, len)
+}
+
 #[test]
-fn mixer_program_is_the_matrix_mixer_rows() {
-    for m in mixer_configs().into_iter().filter(|m| !m.clickless) {
-        let r = rig(&NativeBlock::Mixer(m.clone()), 0.0);
+fn mix_outputs_are_bit_identical_to_sigmastudios_matrix_mixer() {
+    for m in mixers() {
+        let clickless = m.out(0).clickless;
+        check_class_a(&m, if clickless { 3000 } else { 400 });
+    }
+}
+
+/// Without slew, one channel, the block's program is the `NxNMixer1940Alg` rows', word for word.
+#[test]
+fn mix_program_is_the_matrix_mixer_rows() {
+    for m in mixers().into_iter().filter(|m| !m.out(0).clickless && m.channels == 1) {
+        let r = rig(&m, 0.0);
         let native = compile_ic(&r.ic).unwrap();
         let reference = compile_ic(&lowered(&r.ic)).unwrap();
         let cell = |p: &CompiledProgram| p.cell_cost.iter().find(|c| c.cell == r.cell).unwrap().instructions;
@@ -238,7 +362,7 @@ fn mixer_program_is_the_matrix_mixer_rows() {
 }
 
 /// The same mix built from SigmaStudio's generic cells: a `Gain1940AlgNS` per crosspoint and an
-/// `AdderAlg` per output.
+/// `AdderAlg` per output (one channel).
 fn gain_adder(m: &Mixer) -> (Ic, Vec<u32>) {
     let (mi, k) = (m.inputs as usize, m.outputs as usize);
     let mut ic = Ic::new();
@@ -271,15 +395,15 @@ fn gain_adder(m: &Mixer) -> (Ic, Vec<u32>) {
 /// so the mixer is 0..=M−1 LSB above (floor rounding never makes the sum of the rounded terms
 /// larger). No saturation in this test (gains ≤ 0 dB, |inputs| ≤ 0.6).
 #[test]
-fn mixer_is_within_m_minus_1_lsb_of_gains_and_adders() {
+fn mix_is_within_m_minus_1_lsb_of_gains_and_adders() {
     for (mi, k) in [(1, 1), (2, 1), (4, 1), (8, 2), (5, 3)] {
-        let mut m = mixer(mi, k, false);
+        let mut m = mixer(1, mi, k, false);
         for o in 0..k as usize {
             for i in 0..mi as usize {
                 m.set_gain_db(o, i, m.gain_db(o, i).map(|g| -g.abs() - 0.7 * i as f64));
             }
         }
-        let r = rig(&NativeBlock::Mixer(m.clone()), 0.0);
+        let r = rig(&m, 0.0);
         let (native, (reference, _)) = (compile_ic(&r.ic).unwrap(), gain_adder(&m));
         let reference = compile_ic(&reference).unwrap();
         let (mut sn, mut sr) = (Sim::new(&native), Sim::new(&reference));
@@ -302,95 +426,54 @@ fn mixer_is_within_m_minus_1_lsb_of_gains_and_adders() {
     }
 }
 
-// ---- Crossfade ----
-
-fn crossfades() -> Vec<Crossfade> {
-    [1u16, 2, 4, 11]
-        .iter()
-        .flat_map(|&channels| {
-            [false, true].map(|position_pin| Crossfade { channels, position: 0.2, slew: 9, position_pin })
-        })
-        .collect()
-}
-
 #[test]
-fn crossfade_is_bit_identical_to_xfadealg() {
-    for x in crossfades() {
-        let what = x.structure_key();
-        let a = rig(&NativeBlock::Crossfade(x.clone()), 0.2);
-        // A new position (and, with a parameter position, a new slew) or a new control value.
-        let t = Crossfade { position: 0.85, slew: 7, ..x.clone() };
-        let b = rig(&NativeBlock::Crossfade(t), 0.85);
+fn crossfade_outputs_are_bit_identical_to_xfadealg() {
+    for m in crossfades() {
+        let what = m.structure_key();
         let len = 6000;
-        let (out, ins) = class_a(&what, &a.ic, &b.ic, len);
-        // Channel 0 settles on position·B + (1 − position)·A (A = the first data input, serial 0;
-        // B = serial `channels`), and moves gradually after the change.
-        let n = x.channels as usize;
+        let (out, ins) = check_class_a(&m, len);
+        // Channel 0 settles on position·B + (1 − position)·A (A = input 1, serial 0; B = input 2,
+        // serial `channels`), and moves gradually after the change.
+        let n = m.channels as usize;
         if 2 * n <= SERIAL as usize {
             let o = |k: usize| out[k][DIGOUTS[0] as usize] as f64;
             let mix = |k: usize, p: f64| p * ins[k][n] as f64 + (1.0 - p) * ins[k][0] as f64;
-            assert!(
-                (o(len - 1) - mix(len - 1, 0.2)).abs() < 200.0,
-                "{what}: {} vs {}",
-                o(len - 1),
-                mix(len - 1, 0.2)
-            );
+            let settled = (o(len - 1) - mix(len - 1, 0.2)).abs();
+            assert!(settled < 200.0, "{what}: {} vs {}", o(len - 1), mix(len - 1, 0.2));
             assert!((o(len) - mix(len, 0.85)).abs() > 1000.0, "{what}: jumped");
             assert!((o(2 * len - 1) - mix(2 * len - 1, 0.85)).abs() < 200.0, "{what}: settled");
         }
     }
 }
 
-/// With its position on a pin the block is `XFadeAlg` grown to N channels, word for word.
+/// With its position on a pin a Crossfade output is `XFadeAlg` grown to N channels, word for word.
 #[test]
 fn crossfade_with_a_position_pin_is_xfadealg_word_for_word() {
     for channels in [1u16, 2, 5] {
-        let x = Crossfade { channels, position_pin: true, ..Crossfade::default() };
-        let r = rig(&NativeBlock::Crossfade(x), 0.5);
+        let r = rig(&crossfade(channels, true), 0.5);
         assert_eq!(compile_ic(&r.ic).unwrap().program, compile_ic(&lowered(&r.ic)).unwrap().program);
     }
 }
 
-// ---- Mux ----
-
-fn muxes() -> Vec<Mux> {
-    let mut v = Vec::new();
-    for (channels, inputs) in [(1, 2), (2, 3), (1, 15), (3, 4), (8, 2)] {
-        for clickless in [false, true] {
-            for select_pin in [false, true] {
-                v.push(Mux { channels, inputs, clickless, select_pin, select: 1, slew: 8 });
-            }
-        }
-    }
-    v
-}
-
-fn index(k: u16) -> f64 {
-    k as f64 * LSB
-}
-
 #[test]
-fn mux_is_bit_identical_to_sigmastudios_index_mux() {
+fn select_outputs_are_bit_identical_to_sigmastudios_index_mux() {
     for m in muxes() {
         let what = m.structure_key();
-        let len = if m.clickless { 4000 } else { 300 };
-        let a = rig(&NativeBlock::Mux(m.clone()), index(1));
-        // Select another input (and a faster crossfade).
-        let t = Mux { select: 0, slew: 7, ..m.clone() };
-        let b = rig(&NativeBlock::Mux(t), index(0));
-        let (out, ins) = class_a(&what, &a.ic, &b.ic, len);
+        let clickless = m.out(0).clickless;
+        let len = if clickless { 4000 } else { 300 };
+        let (out, ins) = check_class_a(&m, len);
         // Which serial channel feeds source d of channel 0 (inputs past the 8th aren't serial).
         let k = m.channels as usize;
         let serial = |d: usize| d * k;
         let o = |n: usize| out[n][DIGOUTS[0] as usize];
         // Settled on source 1 before the change, then on source 0. A settled crossfade still sums
         // two rounded voices, so it can sit 1 LSB off its source.
-        let tol = m.clickless as i64;
+        let tol = clickless as i64;
         if serial(1) < SERIAL as usize {
             assert!((o(len - 1) - ins[len - 1][serial(1)]).abs() <= tol, "{what}: source 1");
         }
         assert!((o(2 * len - 1) - ins[2 * len - 1][0]).abs() <= tol, "{what}: source 0");
-        if m.clickless {
+        if clickless {
             // A crossfade: right after the change the output is neither source.
             assert!((o(len + 1) - ins[len + 1][0]).abs() > 1000, "{what}: jumped");
         } else {
@@ -399,27 +482,29 @@ fn mux_is_bit_identical_to_sigmastudios_index_mux() {
     }
 }
 
-/// A clickless mux with its select on a pin is the optimiser's shared crossfade over K
+/// A clickless Select output with its select on a pin is the optimiser's shared crossfade over K
 /// `DCinputmuxAlgSlew` cells, word for word.
 #[test]
-fn clickless_mux_is_the_optimisers_shared_crossfade() {
+fn clickless_select_is_the_optimisers_shared_crossfade() {
     for (channels, inputs) in [(2, 2), (2, 3), (3, 4)] {
-        let m = Mux { channels, inputs, clickless: true, select_pin: true, ..Mux::default() };
-        let r = rig(&NativeBlock::Mux(m), index(1));
+        let r = rig(&mux(channels, inputs, true, true), index(1));
         let (opt, report) = optimise::compile(&lowered(&r.ic), CompilerMode::Optimised).unwrap();
         assert_eq!(report.shared_muxes, [channels as usize]);
         assert_eq!(compile_ic(&r.ic).unwrap().program, opt.program, "{channels}×{inputs}");
     }
 }
 
-/// With the default slew rate a clickless mux with a parameter select is SigmaStudio's Mux Switch
+/// With the default slew rate a clickless Select with a parameter select is SigmaStudio's Mux Switch
 /// (`monoMuxSwSlew`, `StMuxSwSlew`) sample for sample, across a selection change.
 #[test]
-fn clickless_mux_matches_sigmastudios_mux_switch() {
+fn clickless_select_matches_sigmastudios_mux_switch() {
     for (channels, class) in [(1u16, "monoMuxSwSlew"), (2, "StMuxSwSlew")] {
         for inputs in [2u16, 3] {
-            let m = Mux { channels, inputs, clickless: true, select: 2.min(inputs - 1), ..Mux::default() };
-            let native = |m: &Mux| compile_ic(&rig(&NativeBlock::Mux(m.clone()), 0.0).ic).unwrap();
+            let at = |sel: u16| {
+                let mut m = Mixer::select(channels, inputs, true);
+                m.out_mut(0).select = sel;
+                compile_ic(&rig(&m, 0.0).ic).unwrap()
+            };
             let sigma = |sel: u16| {
                 let mut ic = Ic::new();
                 let inp = ic.add_boundary("ICSigma100In", Boundary::In { in_channels: SERIAL });
@@ -435,8 +520,9 @@ fn clickless_mux_matches_sigmastudios_mux_switch() {
                 }
                 compile_ic(&ic).unwrap()
             };
-            let (na, sa) = (native(&m), sigma(m.select));
-            let (nb, sb) = (native(&Mux { select: 0, ..m.clone() }), sigma(0));
+            let sel = 2.min(inputs - 1);
+            let (na, sa) = (at(sel), sigma(sel));
+            let (nb, sb) = (at(0), sigma(0));
             let (mut x, mut y) = (Sim::new(&na), Sim::new(&sa));
             let mut feed = Feed::new();
             for n in 0..12_000 {
@@ -451,30 +537,18 @@ fn clickless_mux_matches_sigmastudios_mux_switch() {
     }
 }
 
-// ---- Demux ----
-
-fn demuxes() -> Vec<Demux> {
-    let mut v = Vec::new();
-    for (channels, outputs) in [(1, 2), (1, 4), (2, 3), (3, 4), (1, 12)] {
-        for select_pin in [false, true] {
-            v.push(Demux { channels, outputs, select_pin, select: 0 });
-        }
-    }
-    v
-}
-
 #[test]
-fn demux_is_bit_identical_to_indexdemuxalg() {
-    for d in demuxes() {
-        let what = d.structure_key();
-        let a = rig(&NativeBlock::Demux(d.clone()), index(0));
-        let last = d.outputs - 1;
-        let b = rig(&NativeBlock::Demux(Demux { select: last, ..d.clone() }), index(last));
-        let (out, ins) = class_a(&what, &a.ic, &b.ic, 200);
+fn route_outputs_are_bit_identical_to_indexdemuxalg() {
+    for m in demuxes() {
+        let what = m.structure_key();
+        let last = m.outputs - 1;
+        // Destination 0, then the last one (by parameter or on the pin).
+        let b = Mixer { route: Route { select: last, ..m.route.clone() }, ..m.clone() };
+        let (out, ins) = class_a(&what, &rig(&m, index(0)).ic, &rig(&b, index(last)).ic, 200);
         // Destination 0, then the last one, carries channel 0's input (serial 0); the others are 0.
-        let k = d.channels as usize;
+        let k = m.channels as usize;
         for (n, sel) in [(199, 0), (399, last as usize)] {
-            for dst in 0..d.outputs as usize {
+            for dst in 0..m.outputs as usize {
                 let w = out[n][DIGOUTS[dst * k] as usize];
                 assert_eq!(w, if dst == sel { ins[n][0] } else { 0 }, "{what}: output {dst} at {n}");
             }
@@ -482,229 +556,25 @@ fn demux_is_bit_identical_to_indexdemuxalg() {
     }
 }
 
-// ---- Shared properties ----
-
-fn every_block() -> Vec<NativeBlock> {
-    let mut v: Vec<NativeBlock> = mixer_configs().into_iter().map(NativeBlock::Mixer).collect();
-    v.extend(crossfades().into_iter().map(NativeBlock::Crossfade));
-    v.extend(muxes().into_iter().map(NativeBlock::Mux));
-    v.extend(demuxes().into_iter().map(NativeBlock::Demux));
-    v
-}
-
-/// Every tunable of a block changed.
-fn retuned(b: &NativeBlock) -> NativeBlock {
-    match b {
-        NativeBlock::Mixer(m) => NativeBlock::Mixer(retune_mixer(m)),
-        NativeBlock::Crossfade(x) => {
-            NativeBlock::Crossfade(Crossfade { position: 0.6, slew: 4, ..x.clone() })
-        }
-        NativeBlock::Mux(m) => NativeBlock::Mux(Mux { select: 0, slew: 15, ..m.clone() }),
-        NativeBlock::Demux(d) => NativeBlock::Demux(Demux { select: d.outputs - 1, ..d.clone() }),
-        _ => unreachable!(),
-    }
-}
-
-/// Tunables change only this block's parameter words; structural settings change the layout;
-/// equal structure keys ⇔ same layout.
+/// Several modes in one block, routers sharing one copy of their inputs, degenerate groups: class
+/// A, every tunable changed mid-run (clickless ramps included).
 #[test]
-fn tunables_keep_the_layout_and_structure_is_keyed() {
-    let blocks = every_block();
-    let progs: Vec<CompiledProgram> = blocks.iter().map(|b| compile_ic(&rig(b, 0.0).ic).unwrap()).collect();
-    for (b, p) in blocks.iter().zip(&progs) {
-        let key = b.generator().structure_key();
-        let r = rig(b, 0.0);
-        let q = compile_ic(&rig(&retuned(b), 0.0).ic).unwrap();
-        assert!(q.same_layout(p), "{key}");
-        let diff = q.param_diff(p);
-        let prefix = native::spi_name(b.class(), 1, "");
-        let mine: Vec<u16> = p.spi_map.iter().filter(|(n, _)| n.starts_with(&prefix)).map(|e| e.1).collect();
-        assert!(!diff.is_empty() || p.params.iter().all(|(a, _)| !mine.contains(a)), "{key}");
-        assert!(diff.iter().all(|(a, _)| mine.contains(a)), "{key}: {diff:?}");
-        assert_eq!(compile_ic(&r.ic).unwrap().program, p.program);
-        for (c, s) in blocks.iter().zip(&progs) {
-            if b.class() == c.class() {
-                let same = key == c.generator().structure_key();
-                assert_eq!(same, p.same_layout(s), "{key} vs {}", c.generator().structure_key());
+fn combined_blocks_are_bit_identical_to_their_references() {
+    for m in combined() {
+        let (out, ins) = check_class_a(&m, 3000);
+        // A router without pins: output k carries input k, then (retuned) the last input or input 0.
+        if m.outs.iter().all(|x| x.mode == Mode::Select && !x.pin) && m.channels == 1 {
+            let n = m.outputs as usize;
+            for o in 0..n {
+                assert_eq!(out[2999][DIGOUTS[o] as usize], ins[2999][o], "router output {o}");
+                let to = if o == 0 { n - 1 } else { 0 };
+                assert_eq!(out[5999][DIGOUTS[o] as usize], ins[5999][to], "retuned router output {o}");
             }
         }
     }
 }
 
-/// Channels share one set of coefficients: a K-channel mux, demux or crossfade takes as many
-/// parameter words as a mono one.
-#[test]
-fn channels_share_coefficients() {
-    let words = |b: NativeBlock| {
-        let r = rig(&b, 0.0);
-        let p = compile_ic(&r.ic).unwrap();
-        p.cell_cost.iter().find(|c| c.cell == r.cell).unwrap().coeffs as usize
-    };
-    for clickless in [false, true] {
-        let m = |channels| NativeBlock::Mux(Mux { channels, inputs: 3, clickless, ..Mux::default() });
-        assert_eq!(words(m(1)), words(m(4)));
-        assert_eq!(words(m(1)), 1 + 2 * clickless as usize);
-    }
-    let d = |channels| NativeBlock::Demux(Demux { channels, outputs: 3, ..Demux::default() });
-    assert_eq!((words(d(1)), words(d(3))), (1, 1));
-    let x = |channels| NativeBlock::Crossfade(Crossfade { channels, ..Crossfade::default() });
-    assert_eq!((words(x(1)), words(x(11))), (2, 2));
-    assert_eq!(words(NativeBlock::Mixer(mixer(4, 3, true))), 12);
-}
-
-/// The `spi_map` names are an API for MCU code and `retune`: `{Block}{ord}_{coeff}`.
-#[test]
-fn spi_map_names_are_stable() {
-    let mut ic = Ic::new();
-    let inp = ic.add_boundary("ICSigma100In", Boundary::In { in_channels: 2 });
-    let mx = ic.add_native(NativeBlock::Mixer(Mixer { inputs: 2, outputs: 2, ..Mixer::default() }));
-    let xf = ic.add_native(NativeBlock::Crossfade(Crossfade { channels: 2, ..Crossfade::default() }));
-    let mux = ic.add_native(NativeBlock::Mux(Mux { clickless: true, ..Mux::default() }));
-    let dmx = ic.add_native(NativeBlock::Demux(Demux::default()));
-    let mux2 = ic.add_native(NativeBlock::Mux(Mux::default()));
-    for p in 1..=2 {
-        ic.connect(PinRef { cell: inp, pin: p }, PinRef { cell: mx, pin: p });
-    }
-    for p in 1..=4 {
-        ic.connect(PinRef { cell: mx, pin: 3 + (p - 1) % 2 }, PinRef { cell: xf, pin: p });
-    }
-    ic.connect(PinRef { cell: xf, pin: 5 }, PinRef { cell: mux, pin: 1 });
-    ic.connect(PinRef { cell: xf, pin: 6 }, PinRef { cell: mux, pin: 2 });
-    ic.connect(PinRef { cell: mux, pin: 3 }, PinRef { cell: dmx, pin: 1 });
-    ic.connect(PinRef { cell: dmx, pin: 2 }, PinRef { cell: mux2, pin: 1 });
-    ic.connect(PinRef { cell: dmx, pin: 3 }, PinRef { cell: mux2, pin: 2 });
-    let o = ic.add_boundary("ICSigma100Out", Boundary::Out { digout: 8 });
-    ic.connect(PinRef { cell: mux2, pin: 3 }, PinRef { cell: o, pin: 1 });
-    let p = compile_ic(&ic).unwrap();
-    let got: Vec<&str> = p.spi_map.iter().map(|(n, _)| n.as_str()).collect();
-    assert_eq!(
-        got,
-        [
-            "Mixer1_gain_out1_in1",
-            "Mixer1_gain_out1_in2",
-            "Mixer1_gain_out2_in1",
-            "Mixer1_gain_out2_in2",
-            "Crossfade1_position",
-            "Crossfade1_step",
-            "Mux1_select",
-            "Mux1_step",
-            "Mux1_stepcomplement",
-            "Demux1_select",
-            "Mux2_select",
-        ]
-    );
-}
-
-/// Settings survive JSON and MessagePack round trips; missing fields take defaults, unknown ones
-/// are ignored.
-#[test]
-fn settings_round_trip_and_tolerate_other_versions() {
-    for b in every_block() {
-        let json = serde_json::to_string(&b).unwrap();
-        assert_eq!(serde_json::from_str::<NativeBlock>(&json).unwrap(), b, "{json}");
-        let mp = rmp_serde::to_vec_named(&b).unwrap();
-        assert_eq!(rmp_serde::from_slice::<NativeBlock>(&mp).unwrap(), b);
-    }
-    let m: NativeBlock =
-        serde_json::from_str(r#"{"Mixer": {"inputs": 3, "gains_db": [[-6.0, null]], "x": 1}}"#).unwrap();
-    let mut want = Mixer { inputs: 3, ..Mixer::default() };
-    want.set_gain_db(0, 0, Some(-6.0));
-    want.set_gain_db(0, 1, None);
-    assert_eq!(m, NativeBlock::Mixer(want.clone()));
-    assert_eq!(want.coeff_values(), [Mixer::linear(Some(-6.0)), 0.0, 1.0]);
-    for (json, block) in [
-        (r#"{"Mixer": {}}"#, NativeBlock::Mixer(Mixer::default())),
-        (r#"{"Crossfade": {}}"#, NativeBlock::Crossfade(Crossfade::default())),
-        (r#"{"Mux": {"channels": 2}}"#, NativeBlock::Mux(Mux { channels: 2, ..Mux::default() })),
-        (r#"{"Demux": {"later": true}}"#, NativeBlock::Demux(Demux::default())),
-    ] {
-        assert_eq!(serde_json::from_str::<NativeBlock>(json).unwrap(), block);
-    }
-}
-
-/// Compatible mode compiles the reference cells; Optimised compiles the generators.
-#[test]
-fn compatible_mode_lowers_to_sigmastudio_cells() {
-    for b in every_block() {
-        let key = b.generator().structure_key();
-        let r = rig(&b, 0.0);
-        let (compat, _) = optimise::compile(&r.ic, CompilerMode::Compatible).unwrap();
-        let low = lowered(&r.ic);
-        assert_eq!(compat.program, compile_ic(&low).unwrap().program, "{key}");
-        assert!(low.cells.iter().all(|c| !native::is_native(&c.cell_type)), "{key}");
-        let (opt, _) = optimise::compile(&r.ic, CompilerMode::Optimised).unwrap();
-        assert_eq!(opt.program, compile_ic(&r.ic).unwrap().program, "{key}");
-    }
-}
-
-/// Cost ratchet: never more instructions, data or parameter words than the reference cells. The
-/// savings are printed (`cargo test --test native_mix -- --nocapture`).
-#[test]
-fn mixing_blocks_cost_no_more_than_their_references() {
-    for b in every_block() {
-        let key = b.generator().structure_key();
-        let r = rig(&b, 0.0);
-        let (n, rf) = costs(&r);
-        assert!(n.0 <= rf.0 && n.1 <= rf.1 && n.2 <= rf.2, "{key}: {n:?} > {rf:?}");
-        println!("{key}: native {n:?} vs reference {rf:?} (instructions, data, parameters)");
-        match &b {
-            NativeBlock::Mux(m) if m.channels > 1 || !m.select_pin => assert!(n.0 < rf.0, "{key}"),
-            NativeBlock::Demux(d) if d.channels > 1 || !d.select_pin => assert!(n.0 < rf.0, "{key}"),
-            NativeBlock::Crossfade(x) if !x.position_pin => assert!(n.0 < rf.0, "{key}"),
-            _ => {}
-        }
-    }
-    // Against a gain per crosspoint plus an adder per output.
-    for (mi, k) in [(2, 1), (4, 1), (4, 2), (8, 8)] {
-        let m = mixer(mi, k, false);
-        let r = rig(&NativeBlock::Mixer(m.clone()), 0.0);
-        let n = compile_ic(&r.ic).unwrap();
-        let n = n.cell_cost.iter().find(|c| c.cell == r.cell).unwrap();
-        let (ga, cells) = gain_adder(&m);
-        let g = compile_ic(&ga).unwrap();
-        let (i, d): (u16, u16) = g
-            .cell_cost
-            .iter()
-            .filter(|c| cells.contains(&c.cell))
-            .fold((0, 0), |(i, d), c| (i + c.instructions, d + c.data));
-        assert!(n.instructions < i && n.data <= d);
-        println!(
-            "Mixer {mi}→{k}: {} instructions, {} data vs Gain1940AlgNS + AdderAlg: {i} instructions, {d} data",
-            n.instructions, n.data
-        );
-    }
-}
-
-/// Presets build their class and compile.
-#[test]
-fn presets_compile() {
-    let labels = ["Mixer 2→1", "Stereo mixer 4→2", "Crossfade", "Mux", "Mux (clickless)", "Demux"];
-    for label in labels {
-        let p = native::PRESETS.iter().find(|p| p.label == label).unwrap_or_else(|| panic!("{label}"));
-        for ch in [1, 2] {
-            let b = (p.build)(ch);
-            assert_eq!(b.class(), p.class);
-            compile(&rig(&b, 0.0).ic, label);
-        }
-    }
-}
-
-/// The generators' controls address declared coefficients.
-#[test]
-fn controls_address_declared_coefficients() {
-    for b in every_block() {
-        let key = b.generator().structure_key();
-        let r = rig(&b, 0.0);
-        let names = sigma100::compile::coeff_names(r.ic.cell(r.cell).unwrap()).unwrap();
-        let g = b.generator();
-        assert_eq!(g.coeff_values().len(), names.len(), "{key}");
-        for (k, c) in g.controls().iter().enumerate() {
-            assert!(c.coeffs.iter().all(|&i| i < names.len()), "{key}: {}", c.label);
-            assert!(g.control_value(k).is_some(), "{key}");
-        }
-        assert!(g.control_value(g.controls().len()).is_none(), "{key}");
-    }
-}
+// ---- SigmaStudio's other cells ----
 
 /// A SigmaStudio cell `class` at `repeat` units with `params`, wired as [`rig`] wires a block: a
 /// `DCInpAlg` holding `select` on its I0 (if given), serial channels on its other `ins` inputs, its
@@ -730,25 +600,21 @@ fn sigma_rig(class: &str, repeat: u16, params: Vec<f64>, ins: usize, outs: usize
     ic
 }
 
-/// A two-channel mux / demux is SigmaStudio's stereo index mux / demux (`DCinputmux_stereo_Alg`,
+/// A stereo Select / Route is SigmaStudio's stereo index mux / demux (`DCinputmux_stereo_Alg`,
 /// `StereoIndexDemuxAlg`, whose buffers interleave the channels and double the index) sample for
 /// sample, across a selection change.
 #[test]
-fn two_channel_mux_and_demux_match_sigmastudios_stereo_cells() {
+fn stereo_select_and_route_match_sigmastudios_stereo_cells() {
     for n in [2u16, 3, 4] {
-        let mux = Mux { channels: 2, inputs: n, select_pin: true, ..Mux::default() };
-        let demux = Demux { channels: 2, outputs: n, select_pin: true, ..Demux::default() };
         let cases = [
-            (NativeBlock::Mux(mux), "DCinputmux_stereo_Alg", 2 * n as usize, 2),
-            (NativeBlock::Demux(demux), "StereoIndexDemuxAlg", 2, 2 * n as usize),
+            (mux(2, n, false, true), "DCinputmux_stereo_Alg", 2 * n as usize, 2),
+            (demux(2, n, true), "StereoIndexDemuxAlg", 2, 2 * n as usize),
         ];
         for (block, class, ins, outs) in cases {
             let what = format!("{class}({n})");
             let (na, nb) = (rig(&block, index(n - 1)).ic, rig(&block, index(0)).ic);
-            let (sa, sb) = {
-                let sigma = |sel: u16| sigma_rig(class, n, vec![], ins, outs, Some(index(sel)));
-                (sigma(n - 1), sigma(0))
-            };
+            let sigma = |sel: u16| sigma_rig(class, n, vec![], ins, outs, Some(index(sel)));
+            let (sa, sb) = (sigma(n - 1), sigma(0));
             let (na, nb, sa, sb) =
                 (compile(&na, &what), compile(&nb, &what), compile(&sa, &what), compile(&sb, &what));
             let (mut x, mut y) = (Sim::new(&na), Sim::new(&sa));
@@ -788,11 +654,12 @@ fn one_row_mixer_matches_sigmastudios_mixers() {
         for (class, clickless, per_input, a, b) in cases {
             let what = format!("{class}({m})");
             let block = |g: &[f64]| {
-                let mut x = Mixer { inputs: m, outputs: 1, clickless, ..Mixer::default() };
+                let mut x = Mixer::mix(1, m, 1);
+                x.out_mut(0).clickless = clickless;
                 for (i, &d) in g.iter().enumerate() {
                     x.set_gain_db(0, i, Some(d));
                 }
-                compile(&rig(&NativeBlock::Mixer(x), 0.0).ic, &what)
+                compile(&rig(&x, 0.0).ic, &what)
             };
             let sigma = |g: &[f64]| {
                 let params = match class {
@@ -813,6 +680,314 @@ fn one_row_mixer_matches_sigmastudios_mixers() {
                 let v = feed.at(k);
                 assert_eq!(x.run(1, |_| v.clone()), y.run(1, |_| v.clone()), "{what}: sample {k}");
             }
+        }
+    }
+}
+
+// ---- Shared properties ----
+
+/// Tunables change only this block's parameter words; structural settings change the layout;
+/// equal structure keys ⇔ same layout.
+#[test]
+fn tunables_keep_the_layout_and_structure_is_keyed() {
+    let blocks = every_block();
+    let progs: Vec<CompiledProgram> = blocks.iter().map(|b| compile_ic(&rig(b, 0.0).ic).unwrap()).collect();
+    for (b, p) in blocks.iter().zip(&progs) {
+        let key = b.structure_key();
+        let q = compile_ic(&rig(&retune(b), 0.0).ic).unwrap();
+        assert!(q.same_layout(p), "{key}");
+        let diff = q.param_diff(p);
+        let prefix = native::spi_name(mixer::CLASS, 1, "");
+        let mine: Vec<u16> = p.spi_map.iter().filter(|(n, _)| n.starts_with(&prefix)).map(|e| e.1).collect();
+        assert!(!diff.is_empty() || p.params.iter().all(|(a, _)| !mine.contains(a)), "{key}");
+        assert!(diff.iter().all(|(a, _)| mine.contains(a)), "{key}: {diff:?}");
+        for (c, s) in blocks.iter().zip(&progs) {
+            let same = key == c.structure_key();
+            assert_eq!(same, p.same_layout(s), "{key} vs {}", c.structure_key());
+        }
+    }
+}
+
+/// Channels share one set of coefficients: a K-channel select, route or crossfade takes as many
+/// parameter words as a mono one, a multi-channel mix as many as a mono mix.
+#[test]
+fn channels_share_coefficients() {
+    let words = |m: Mixer| {
+        let r = rig(&m, 0.0);
+        let p = compile_ic(&r.ic).unwrap();
+        p.cell_cost.iter().find(|c| c.cell == r.cell).unwrap().coeffs as usize
+    };
+    for clickless in [false, true] {
+        assert_eq!(words(mux(1, 3, clickless, false)), words(mux(4, 3, clickless, false)));
+        assert_eq!(words(mux(1, 3, clickless, false)), 1 + 2 * clickless as usize);
+        assert_eq!(words(mixer(1, 4, 3, clickless)), words(mixer(3, 4, 3, clickless)));
+    }
+    assert_eq!((words(demux(1, 3, false)), words(demux(3, 3, false))), (1, 1));
+    assert_eq!((words(crossfade(1, false)), words(crossfade(8, false))), (2, 2));
+    assert_eq!(words(mixer(1, 4, 3, true)), 12);
+}
+
+/// The `spi_map` names are an API for MCU code and `retune`: `Mixer{ord}_{coeff}`, per output.
+#[test]
+fn spi_map_names_are_stable() {
+    let mut ic = Ic::new();
+    let inp = ic.add_boundary("ICSigma100In", Boundary::In { in_channels: 2 });
+    let mx = ic.add_native(NativeBlock::Mixer(mixed(1, false)));
+    let sel = ic.add_native(NativeBlock::Mixer(Mixer::select(1, 2, true)));
+    let xf = ic.add_native(NativeBlock::Mixer(Mixer::crossfade(1)));
+    for p in 1..=3 {
+        ic.connect(PinRef { cell: inp, pin: 1 + (p - 1) % 2 }, PinRef { cell: mx, pin: p });
+    }
+    for p in 1..=2 {
+        ic.connect(PinRef { cell: mx, pin: 3 + p }, PinRef { cell: sel, pin: p });
+        ic.connect(PinRef { cell: mx, pin: 5 + p }, PinRef { cell: xf, pin: p });
+    }
+    for (k, (cell, pin)) in [(mx, 8), (mx, 9), (sel, 3), (xf, 3)].into_iter().enumerate() {
+        let o = ic.add_boundary("ICSigma100Out", Boundary::Out { digout: k as u16 });
+        ic.connect(PinRef { cell, pin }, PinRef { cell: o, pin: 1 });
+    }
+    let p = compile_ic(&ic).unwrap();
+    let got: Vec<&str> = p.spi_map.iter().map(|(n, _)| n.as_str()).collect();
+    assert_eq!(
+        got,
+        [
+            "Mixer1_gain_out1_in1",
+            "Mixer1_gain_out1_in2",
+            "Mixer1_gain_out1_in3",
+            "Mixer1_select_out2",
+            "Mixer1_select_out3",
+            "Mixer1_step_out3",
+            "Mixer1_stepcomplement_out3",
+            "Mixer1_position_out4",
+            "Mixer1_step_out4",
+            "Mixer1_route",
+            "Mixer2_select_out1",
+            "Mixer2_step_out1",
+            "Mixer2_stepcomplement_out1",
+            "Mixer3_position_out1",
+            "Mixer3_step_out1",
+        ]
+    );
+}
+
+/// `Mixer::mix` with every output clickless or not, gains at 0 dB.
+fn mixer_all(inputs: u16, outputs: u16, clickless: bool) -> Mixer {
+    let mut m = Mixer::mix(1, inputs, outputs);
+    for o in 0..outputs as usize {
+        m.out_mut(o).clickless = clickless;
+    }
+    m
+}
+
+/// Settings survive JSON and MessagePack round trips; missing fields take defaults, unknown ones
+/// are ignored; the previous mixer's fields load.
+#[test]
+fn settings_round_trip_and_tolerate_other_versions() {
+    for b in every_block().into_iter().map(NativeBlock::Mixer) {
+        let json = serde_json::to_string(&b).unwrap();
+        assert_eq!(serde_json::from_str::<NativeBlock>(&json).unwrap(), b, "{json}");
+        let mp = rmp_serde::to_vec_named(&b).unwrap();
+        assert_eq!(rmp_serde::from_slice::<NativeBlock>(&mp).unwrap(), b);
+    }
+    let m: NativeBlock =
+        serde_json::from_str(r#"{"Mixer": {"inputs": 3, "gains_db": [[-6.0, null]], "x": 1}}"#).unwrap();
+    let mut want = Mixer { inputs: 3, ..Mixer::default() };
+    want.set_gain_db(0, 0, Some(-6.0));
+    want.set_gain_db(0, 1, None);
+    assert_eq!(m, NativeBlock::Mixer(want.clone()));
+    assert_eq!(want.coeff_values(), [Mixer::linear(Some(-6.0)), 0.0, 1.0]);
+    let old: NativeBlock =
+        serde_json::from_str(r#"{"Mixer": {"inputs": 2, "outputs": 2, "clickless": true}}"#).unwrap();
+    assert_eq!(old, NativeBlock::Mixer(mixer_all(2, 2, true)));
+    for (json, block) in [
+        (r#"{"Mixer": {}}"#, Mixer::default()),
+        (r#"{"Mixer": {"outs": [{"mode": "Select", "later": 1}]}}"#, Mixer::select(1, 2, false)),
+    ] {
+        assert_eq!(serde_json::from_str::<NativeBlock>(json).unwrap(), NativeBlock::Mixer(block));
+    }
+}
+
+/// The replaced blocks (`Native.Crossfade`, `Native.Mux`, `Native.Demux`, as stored) load as mixer
+/// settings with the same pins (their code is the mixer's for that shape, whose class A guarantees
+/// are checked above).
+#[test]
+fn replaced_blocks_migrate_to_the_mixer() {
+    let cases = [
+        (
+            r#"{"Crossfade": {"channels": 2, "position": 0.2, "slew": 9, "position_pin": false}}"#,
+            crossfade(2, false),
+        ),
+        (
+            r#"{"Mux": {"channels": 3, "inputs": 4, "clickless": true, "select_pin": true, "select": 1, "slew": 8}}"#,
+            mux(3, 4, true, true),
+        ),
+        (r#"{"Demux": {"channels": 2, "outputs": 3, "select_pin": true}}"#, demux(2, 3, true)),
+        (r#"{"Mux": {}}"#, Mixer::select(1, 2, false)),
+    ];
+    for (json, want) in cases {
+        let legacy: Legacy = serde_json::from_str(json).unwrap();
+        let class = legacy.class();
+        let m = legacy.clone().into_mixer();
+        assert_eq!(m.structure_key(), want.structure_key(), "{json}");
+        assert_eq!(m.pin_keys(), want.pin_keys(), "{json}");
+        assert_eq!(m.coeff_values(), want.coeff_values(), "{json}");
+        // MessagePack, as the project file holds it.
+        let value: serde_json::Value = serde_json::from_str(json).unwrap();
+        let mp = rmp_serde::to_vec_named(&value).unwrap();
+        assert_eq!(Legacy::from_msgpack(&mp), Some(legacy), "{json}");
+        assert!(mixer::legacy::CLASSES.contains(&class));
+        compile(&rig(&m, index(1)).ic, json);
+    }
+}
+
+/// Compatible mode compiles the reference cells; Optimised compiles the generators.
+#[test]
+fn compatible_mode_lowers_to_sigmastudio_cells() {
+    for b in every_block() {
+        let key = b.structure_key();
+        let r = rig(&b, 0.0);
+        let (compat, _) = optimise::compile(&r.ic, CompilerMode::Compatible).unwrap();
+        let low = lowered(&r.ic);
+        assert_eq!(compat.program, compile_ic(&low).unwrap().program, "{key}");
+        assert!(low.cells.iter().all(|c| !native::is_native(&c.cell_type)), "{key}");
+        let (opt, _) = optimise::compile(&r.ic, CompilerMode::Optimised).unwrap();
+        assert_eq!(opt.program, compile_ic(&r.ic).unwrap().program, "{key}");
+    }
+}
+
+/// Cost ratchet: never more instructions, data or parameter words than the reference cells, and
+/// fewer instructions where the code shares work the reference repeats. The savings are printed
+/// (`cargo test --test native_mix -- --nocapture`).
+#[test]
+fn mixer_costs_no_more_than_its_references() {
+    for b in every_block() {
+        let key = b.structure_key();
+        let r = rig(&b, 0.0);
+        let (n, rf) = costs(&r);
+        assert!(n.0 <= rf.0 && n.1 <= rf.1 && n.2 <= rf.2, "{key}: {n:?} > {rf:?}");
+        println!("{key}: native {n:?} vs reference {rf:?} (instructions, data, parameters)");
+        if b.outputs == 1 || b.routed().len() == b.outputs as usize {
+            let x = b.out(0);
+            let saves = match x.mode {
+                Mode::Select => b.inputs >= 2 && (b.channels > 1 || !x.pin),
+                Mode::Route => b.channels > 1 || !b.route.pin,
+                Mode::Crossfade => !x.pin,
+                Mode::Mix => b.channels > 1 && x.clickless,
+            };
+            assert!(!saves || n.0 < rf.0, "{key}: no instruction saved");
+        }
+    }
+    // Against a gain per crosspoint plus an adder per output.
+    for (mi, k) in [(2, 1), (4, 1), (4, 2), (8, 8)] {
+        let m = mixer(1, mi, k, false);
+        let r = rig(&m, 0.0);
+        let n = compile_ic(&r.ic).unwrap();
+        let n = n.cell_cost.iter().find(|c| c.cell == r.cell).unwrap();
+        let (ga, cells) = gain_adder(&m);
+        let g = compile_ic(&ga).unwrap();
+        let (i, d): (u16, u16) = g
+            .cell_cost
+            .iter()
+            .filter(|c| cells.contains(&c.cell))
+            .fold((0, 0), |(i, d), c| (i + c.instructions, d + c.data));
+        assert!(n.instructions < i && n.data <= d);
+        println!(
+            "Mixer {mi}→{k}: {} instructions, {} data vs Gain1940AlgNS + AdderAlg: {i} instructions, {d} data",
+            n.instructions, n.data
+        );
+    }
+}
+
+/// The instructions, data and parameter words of `m`'s cell.
+fn cost(m: &Mixer) -> (u16, u16, u16) {
+    let r = rig(m, 0.0);
+    let p = compile_ic(&r.ic).unwrap();
+    let c = p.cell_cost.iter().find(|c| c.cell == r.cell).unwrap();
+    (c.instructions, c.data, c.coeffs)
+}
+
+/// One block against the same routing as separate one-output blocks (each output alone, as the
+/// replaced Mixer / Mux / Crossfade blocks built it; a clickless multi-channel mix one channel at a
+/// time, as SigmaStudio's cell): never more, and less where outputs share work (a router's Select
+/// outputs read one copy of the inputs; a multi-channel clickless mix ramps once per crosspoint).
+/// Printed.
+#[test]
+fn one_block_costs_no_more_than_separate_blocks() {
+    let alone = |m: &Mixer, o: usize| {
+        let mut one = Mixer { outputs: 1, gains_db: vec![], outs: vec![m.out(o)], ..m.clone() };
+        for i in 0..m.inputs as usize {
+            one.set_gain_db(0, i, m.gain_db(o, i));
+        }
+        cost(&one)
+    };
+    let mut select_and_mix = mixer(1, 3, 2, false);
+    *select_and_mix.out_mut(0) = Output::new(Mode::Select);
+    let cases = [
+        ("4×4 router (Select per output)", router(1, 4, false), true),
+        ("stereo 4×4 router", router(2, 4, false), true),
+        ("mux + mixer (a Select and a Mix output)", select_and_mix, false),
+        ("stereo clickless 3→2 mix", mixer(2, 3, 2, true), true),
+    ];
+    for (what, m, saves) in cases {
+        let one = cost(&m);
+        let mut sep = (0, 0, 0);
+        for o in 0..m.outputs as usize {
+            let c = if m.mode(o) == Mode::Mix && m.channels > 1 && m.out(o).clickless {
+                let c = alone(&Mixer { channels: 1, ..m.clone() }, o);
+                (c.0 * m.channels, c.1 * m.channels, c.2)
+            } else {
+                alone(&m, o)
+            };
+            sep = (sep.0 + c.0, sep.1 + c.1, sep.2 + c.2);
+        }
+        assert!(one.0 <= sep.0 && one.1 <= sep.1 && one.2 <= sep.2, "{what}: {one:?} > {sep:?}");
+        assert_eq!(saves, one.0 < sep.0, "{what}: {one:?} vs {sep:?}");
+        println!("{what}: one Mixer {one:?} vs separate blocks {sep:?} (instructions, data, parameters)");
+    }
+    // A demux as Route outputs, against Mix outputs switched on / off from the same input: the mix
+    // takes fewer instructions and data words, the route one parameter word for the whole group.
+    for (channels, outputs) in [(1u16, 2u16), (2, 4), (1, 8)] {
+        let route = cost(&demux(channels, outputs, false));
+        let mut m = Mixer::mix(channels, 1, outputs);
+        for o in 1..outputs as usize {
+            m.set_gain_db(o, 0, None);
+        }
+        let mix = cost(&m);
+        println!("1→{outputs} ×{channels} demux: Route {route:?} vs Mix on/off {mix:?}");
+        assert!(mix.0 <= route.0 && mix.1 <= route.1 && route.2 <= mix.2);
+    }
+}
+
+/// Presets build the mixer and compile.
+#[test]
+fn presets_compile() {
+    let presets: Vec<_> = native::PRESETS.iter().filter(|p| p.class == mixer::CLASS).collect();
+    let labels: Vec<&str> = presets.iter().map(|p| p.label).collect();
+    assert_eq!(labels, ["Mixer", "Source select", "Crossfade", "Router"]);
+    for p in presets {
+        for ch in [1, 2] {
+            let NativeBlock::Mixer(m) = (p.build)(ch) else { panic!("{}", p.label) };
+            assert_eq!(m.channels, ch, "{}", p.label);
+            compile(&rig(&m, 0.0).ic, p.label);
+        }
+    }
+}
+
+/// The generators' controls and tunable settings address declared coefficients.
+#[test]
+fn controls_address_declared_coefficients() {
+    for b in every_block() {
+        let key = b.structure_key();
+        let r = rig(&b, 0.0);
+        let names = sigma100::compile::coeff_names(r.ic.cell(r.cell).unwrap()).unwrap();
+        assert_eq!(b.coeff_values().len(), names.len(), "{key}");
+        for (k, c) in b.controls().iter().enumerate() {
+            assert!(c.coeffs.iter().all(|&i| i < names.len()), "{key}: {}", c.label);
+            assert!(b.control_value(k).is_some(), "{key}");
+        }
+        assert!(b.control_value(b.controls().len()).is_none(), "{key}");
+        for s in b.settings() {
+            assert!(s.coeffs.iter().all(|&i| i < names.len()), "{key}: {}", s.label);
         }
     }
 }

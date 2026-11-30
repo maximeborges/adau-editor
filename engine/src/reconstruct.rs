@@ -849,29 +849,45 @@ fn native_families() -> Vec<Vec<NativeBlock>> {
         }
     }
     out.push(one(NativeBlock::Dc(Dc::default())));
+    // The mixer: matrix mixes by output count, and by channel count the shapes of the replaced
+    // blocks and the presets (one output selecting, crossfading, a demux, a router).
+    let mix = |channels: u16, inputs: u16, outputs: u16, clickless: bool| {
+        let mut m = Mixer::mix(channels, inputs, outputs);
+        if clickless {
+            m.outs = vec![mixer::Output { clickless: true, ..mixer::Output::default() }; outputs as usize];
+        }
+        NativeBlock::Mixer(m)
+    };
     for clickless in [false, true] {
         for inputs in 1..=NATIVE_MAX_SIZE {
-            out.push(sizes(1, &|outputs| {
-                NativeBlock::Mixer(Mixer { inputs, outputs, clickless, gains_db: vec![] })
-            }));
+            out.push(sizes(1, &|outputs| mix(1, inputs, outputs, clickless)));
+            out.push(sizes(2, &|channels| mix(channels, inputs, 1, clickless)));
         }
     }
-    for position_pin in [false, true] {
+    for pin in [false, true] {
         out.push(sizes(1, &|channels| {
-            NativeBlock::Crossfade(Crossfade { channels, position_pin, ..Crossfade::default() })
+            let mut m = Mixer::crossfade(channels);
+            m.out_mut(0).pin = pin;
+            NativeBlock::Mixer(m)
         }));
-    }
-    for select_pin in [false, true] {
         for inputs in 2..=NATIVE_MAX_SIZE {
             for clickless in [false, true] {
                 out.push(sizes(1, &|channels| {
-                    NativeBlock::Mux(Mux { channels, inputs, clickless, select_pin, ..Mux::default() })
+                    let mut m = Mixer::select(channels, inputs, clickless);
+                    m.out_mut(0).pin = pin;
+                    NativeBlock::Mixer(m)
                 }));
             }
             let outputs = inputs;
             out.push(sizes(1, &|channels| {
-                NativeBlock::Demux(Demux { channels, outputs, select_pin, ..Demux::default() })
+                NativeBlock::Mixer(Mixer {
+                    route: mixer::Route { pin, ..Default::default() },
+                    ..Mixer::demux(channels, outputs)
+                })
             }));
+            if !pin {
+                out.push(sizes(1, &|channels| NativeBlock::Mixer(Mixer::router(channels, inputs))));
+            }
         }
     }
     for detector in [Detector::Rms, Detector::Peak] {

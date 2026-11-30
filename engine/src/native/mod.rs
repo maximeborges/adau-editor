@@ -16,7 +16,6 @@ mod channels;
 pub mod clipper;
 pub mod compare;
 pub mod compressor;
-pub mod crossfade;
 pub mod crossover;
 pub mod dc;
 pub mod delay;
@@ -27,7 +26,6 @@ pub mod gain;
 pub mod gpio;
 pub mod minmax;
 pub mod mixer;
-pub mod mux;
 pub mod noise;
 pub mod oscillator;
 pub mod signal_detect;
@@ -39,7 +37,6 @@ pub use aux_adc::{AuxAdc, Taper};
 pub use clipper::Clipper;
 pub use compare::{Compare, CompareMode};
 pub use compressor::{Compressor, Detector};
-pub use crossfade::Crossfade;
 pub use crossover::Crossover;
 pub use dc::Dc;
 pub use delay::Delay;
@@ -50,7 +47,6 @@ pub use gain::Gain;
 pub use gpio::{GpioIn, GpioOut, GpioOutput};
 pub use minmax::{MinMax, MinMaxOp};
 pub use mixer::Mixer;
-pub use mux::{Demux, Mux};
 pub use noise::Noise;
 pub use oscillator::Oscillator;
 pub use signal_detect::{Combine, SignalDetect};
@@ -88,14 +84,9 @@ pub enum NativeBlock {
     /// [`Dc`]: a constant source.
     #[serde(rename = "DC")]
     Dc(Dc),
-    /// [`Mixer`]: M inputs × K outputs, a gain per crosspoint, optionally clickless.
+    /// [`Mixer`]: M inputs × K outputs of N channels, each output a mix, a selection, a crossfade
+    /// or a route (the mixers, crossfades, muxes and demuxes).
     Mixer(Mixer),
-    /// [`Crossfade`]: N channels crossfading from A to B along one shared ramp.
-    Crossfade(Crossfade),
-    /// [`Mux`]: one of N sources on K channels, by one index, optionally clickless.
-    Mux(Mux),
-    /// [`Demux`]: one input per channel routed to one of N destinations, by one index.
-    Demux(Demux),
     /// [`Delay`]: N-channel write-first whole-sample delay, one shared or N per-channel delays.
     Delay(Delay),
     /// [`Compressor`]: N-channel compressor / limiter / gate, RMS or peak, linked or per channel.
@@ -188,30 +179,12 @@ const REGISTRY: &[NativeInfo] = &[
     block(
         mixer::CLASS,
         "Mixer",
-        "Mixes 1 to 15 inputs into 1 to 16 outputs, one gain per crosspoint (off below -138 dB), \
-         optionally clickless (every gain ramps).",
+        "Mixes and routes 1 to 15 inputs to 1 to 16 outputs, each 1 to 8 channels wide (stereo pairs \
+         share one crosspoint). Each output mixes (a gain per input, optionally clickless), selects \
+         one input (optionally crossfading on a change), crossfades between two inputs, or routes: \
+         the Route outputs share one input and carry it to one of them (a demux). Selections and \
+         positions are set in the panel or read from a control pin.",
         mixer::REPLACES,
-    ),
-    block(
-        crossfade::CLASS,
-        "Crossfade",
-        "Crossfades 1 to 16 channels from input A to input B along one shared ramp, the position set in \
-         the panel or read from a pin.",
-        crossfade::REPLACES,
-    ),
-    block(
-        mux::MUX_CLASS,
-        "Mux",
-        "Picks one of 2 to 15 sources on 1 to 8 channels together, by one index (set in the panel or \
-         read from a pin), optionally crossfading on a change.",
-        mux::MUX_REPLACES,
-    ),
-    block(
-        mux::DEMUX_CLASS,
-        "Demux",
-        "Routes each of 1 to 8 channels to one of 2 to 16 outputs (the others are silent), by one index \
-         set in the panel or read from a pin.",
-        mux::DEMUX_REPLACES,
     ),
     block(
         delay::CLASS,
@@ -387,24 +360,34 @@ pub const PRESETS: &[Preset] = &[
         |c| NativeBlock::FirstOrder(FirstOrder::dc_blocker(c)),
     ),
     preset("DC", dc::CLASS, |_| NativeBlock::Dc(Dc::default())),
-    preset("Mixer 2→1", mixer::CLASS, |_| NativeBlock::Mixer(Mixer::default())),
     described(
-        "Stereo mixer 4→2",
+        "Mixer",
         mixer::CLASS,
-        "Two stereo pairs (inputs L1, R1, L2, R2) mixed into one stereo pair.",
-        |_| NativeBlock::Mixer(Mixer::stereo(2)),
+        "Two inputs mixed into one output at 0 dB, a gain per input (2 channels: two stereo pairs into \
+         one). Any output can also select, crossfade or route.",
+        |c| NativeBlock::Mixer(Mixer::mix(c, 2, 1)),
     ),
-    preset("Crossfade", crossfade::CLASS, |channels| {
-        NativeBlock::Crossfade(Crossfade { channels, ..Crossfade::default() })
-    }),
-    preset("Mux", mux::MUX_CLASS, |channels| NativeBlock::Mux(Mux { channels, ..Mux::default() })),
     described(
-        "Mux (clickless)",
-        mux::MUX_CLASS,
-        "A mux that crossfades to the newly selected source instead of switching at once.",
-        |channels| NativeBlock::Mux(Mux { channels, clickless: true, ..Mux::default() }),
+        "Source select",
+        mixer::CLASS,
+        "Picks one of two inputs, crossfading to a newly selected one (a clickless mux); the selection \
+         is live-tunable or read from a control pin.",
+        |c| NativeBlock::Mixer(Mixer::select(c, 2, true)),
     ),
-    preset("Demux", mux::DEMUX_CLASS, |channels| NativeBlock::Demux(Demux { channels, ..Demux::default() })),
+    described(
+        "Crossfade",
+        mixer::CLASS,
+        "Crossfades from input A to input B along a ramp; the position is live-tunable or read from a \
+         control pin.",
+        |c| NativeBlock::Mixer(Mixer::crossfade(c)),
+    ),
+    described(
+        "Router",
+        mixer::CLASS,
+        "A 4 × 4 router: every output selects one input (output k starts on input k). Switch an \
+         output to Mix, Crossfade or Route for other routings.",
+        |c| NativeBlock::Mixer(Mixer::router(c, 4)),
+    ),
     preset("Delay", delay::CLASS, |channels| NativeBlock::Delay(Delay { channels, ..Delay::default() })),
     preset("Compressor", compressor::CLASS, compressor::compressor_preset),
     described(
@@ -532,9 +515,6 @@ impl NativeBlock {
             NativeBlock::Clipper(g) => g,
             NativeBlock::Dc(g) => g,
             NativeBlock::Mixer(m) => m,
-            NativeBlock::Crossfade(x) => x,
-            NativeBlock::Mux(m) => m,
-            NativeBlock::Demux(d) => d,
             NativeBlock::Delay(g) => g,
             NativeBlock::Compressor(g) => g,
             NativeBlock::Crossover(x) => x,
@@ -561,9 +541,6 @@ impl NativeBlock {
             NativeBlock::Clipper(g) => g,
             NativeBlock::Dc(g) => g,
             NativeBlock::Mixer(m) => m,
-            NativeBlock::Crossfade(x) => x,
-            NativeBlock::Mux(m) => m,
-            NativeBlock::Demux(d) => d,
             NativeBlock::Delay(g) => g,
             NativeBlock::Compressor(g) => g,
             NativeBlock::Crossover(x) => x,

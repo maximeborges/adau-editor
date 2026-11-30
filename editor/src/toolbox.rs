@@ -872,7 +872,7 @@ fn compute_catalog() -> Vec<CatEntry> {
             member_of: None,
         });
     }
-    // A SigmaStudio cell or family named like a native preset (Delay, Demux, Clipper) says where it
+    // A SigmaStudio cell or family named like a native preset (Delay, Mixer, Clipper) says where it
     // comes from, so titles and folder labels stay unique.
     let taken = |t: &str| sigma100::native::PRESETS.iter().any(|p| p.label == t);
     for e in out.iter_mut().filter(|e| !e.native) {

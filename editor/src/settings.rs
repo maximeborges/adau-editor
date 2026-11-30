@@ -12,7 +12,7 @@ pub(crate) const DEFAULT_FAVORITES: &[&str] = &[
     MULTIBAND_EQ_CLASS,
     "native:Crossover 2-way",
     "MultAlg",
-    "native:Mixer 2→1",
+    "native:Mixer",
     "native:DC",
     "native:Volume (clickless)",
     "family:limiter",

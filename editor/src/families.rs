@@ -221,9 +221,9 @@ const STATIC_FAMILIES: &[StaticFamily] = &[
         "CrossoverFilter2WayAlgSP",
     ),
     (
-        // SigmaStudio's gains. The native Gain and Volume replace the slider ones (and take the
-        // titles "Gain" / "Volume"); what the toolbox still offers by default is the gain controlled
-        // by an input pin, the rest is under "Show SigmaStudio cells".
+        // SigmaStudio's gains. The native Gain replaces the slider ones (and takes the titles "Gain"
+        // / "Volume (clickless)"); what the toolbox still offers by default is the gain controlled by
+        // an input pin, the rest is under "Show SigmaStudio cells".
         "gain",
         "Gain (SigmaStudio)",
         CAT_GAIN,
@@ -236,7 +236,7 @@ const STATIC_FAMILIES: &[StaticFamily] = &[
         "Gain1940AlgNS",
     ),
     (
-        // Both replaced by the native Mute (which takes the title): hidden like its members.
+        // Both replaced by the native Gain (its Muted switch): hidden like its members.
         "mute",
         "Mute (SigmaStudio)",
         CAT_GAIN,
@@ -593,10 +593,7 @@ pub(crate) fn category(class: &str) -> &'static str {
     // Class-specific placements first (where SigmaStudio's folder is misleading).
     match c {
         // Native blocks (sigma100::native), by what they do.
-        sigma100::native::gain::CLASS
-        | sigma100::native::volume::CLASS
-        | sigma100::native::mute::CLASS
-        | sigma100::native::polarity::CLASS => return CAT_GAIN,
+        sigma100::native::gain::CLASS => return CAT_GAIN,
         sigma100::native::eq::CLASS | sigma100::native::first_order::CLASS => return CAT_FILTERS,
         sigma100::native::clipper::CLASS | sigma100::native::compressor::CLASS => return CAT_DYNAMICS,
         sigma100::native::mixer::CLASS

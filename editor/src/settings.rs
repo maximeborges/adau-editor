@@ -14,7 +14,7 @@ pub(crate) const DEFAULT_FAVORITES: &[&str] = &[
     "MultAlg",
     "native:Mixer 2→1",
     "native:DC",
-    "native:Mute",
+    "native:Volume (clickless)",
     "family:limiter",
 ];
 /// Path to the persisted UI preferences (`key=value` lines), alongside `favorites.txt`.
@@ -367,6 +367,9 @@ mod tests {
         // A native class saved by a build without presets becomes its default preset.
         let favs = favorites_from("Native.Gain\nnative:Gain\nNative.EQ\nnative:Tone\n");
         assert_eq!(favs, ["native:Gain", "native:Parametric EQ", "native:Tone"]);
+        // The blocks merged into Native.Gain become the Gain preset doing their job.
+        let favs = favorites_from("native:Volume\nnative:Mute\nNative.Polarity\nnative:Polarity\n");
+        assert_eq!(favs, ["native:Volume (clickless)", "native:Gain"]);
     }
 
     #[test]

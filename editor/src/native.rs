@@ -28,6 +28,34 @@ pub(crate) fn native_title(b: &NativeBlock) -> String {
     }
 }
 
+/// Convert a node saved as one of the native blocks merged into `Native.Gain`
+/// (`Native.Volume`, `Native.Mute`, `Native.Polarity`; `sigma100::native::gain::Legacy`): its
+/// class becomes `Native.Gain` and its settings the equivalent gain's, which compiles to the same
+/// output. This build no longer reads those settings as a native block, so they arrive verbatim
+/// (`NativeDoc::Unknown`). Settings that aren't the old block's load as its defaults, as a class
+/// mismatch always has; settings that can't be read are left alone (the node stays an unknown
+/// block, saved back unchanged).
+pub(crate) fn migrate_merged_block(class: &mut String, doc: &mut Option<project::NativeDoc>) {
+    use nat::gain::Legacy;
+    if !nat::gain::LEGACY_CLASSES.contains(&class.as_str()) {
+        return;
+    }
+    let legacy = match doc {
+        Some(project::NativeDoc::Unknown(raw)) => {
+            match rmp_serde::to_vec_named(raw).ok().and_then(|b| rmp_serde::from_slice::<Legacy>(&b).ok()) {
+                Some(l) if l.class() == class => Some(l),
+                Some(_) => Legacy::default_for(class),
+                None => None,
+            }
+        }
+        _ => Legacy::default_for(class),
+    };
+    if let Some(l) = legacy {
+        *class = nat::gain::CLASS.to_string();
+        *doc = Some(project::NativeDoc::Known(NativeBlock::Gain(l.into_gain())));
+    }
+}
+
 impl Node {
     /// A native-class node without settings this build can use (made by a newer version).
     pub(crate) fn is_native_placeholder(&self) -> bool {
@@ -745,6 +773,111 @@ mod tests {
         let _ = std::fs::remove_dir_all(cfg);
     }
 
+    /// A project saved with the native Volume, Mute and Polarity blocks (merged into Gain) opens with
+    /// each as the equivalent `Native.Gain`: wires kept, the same parameter words, and a file saved
+    /// with them for SigmaStudio's own classes or with unreadable settings left as it was.
+    #[test]
+    fn merged_blocks_load_as_gain() {
+        #[derive(serde::Serialize)]
+        struct Volume {
+            channels: u16,
+            gain_db: f64,
+            linked: bool,
+            channel_gains_db: Vec<f64>,
+            slew_step: f64,
+            muted: bool,
+        }
+        #[derive(serde::Serialize)]
+        struct Mute {
+            channels: u16,
+            muted: bool,
+            clickless: bool,
+        }
+        #[derive(serde::Serialize)]
+        struct Polarity {
+            channels: u16,
+            inverted: Vec<bool>,
+        }
+        #[derive(serde::Serialize)]
+        enum Old {
+            Volume(Volume),
+            Mute(Mute),
+            Polarity(Polarity),
+        }
+        let raw = |b: Old| -> project::NativeDoc {
+            rmp_serde::from_slice(&rmp_serde::to_vec_named(&b).unwrap()).unwrap()
+        };
+        let volume = Volume {
+            channels: 2,
+            gain_db: -6.0,
+            linked: false,
+            channel_gains_db: vec![-3.0, -9.0],
+            slew_step: 8.0,
+            muted: true,
+        };
+        let cases = [
+            (
+                "Native.Volume",
+                Some(raw(Old::Volume(volume))),
+                Gain {
+                    gain_db: -6.0,
+                    linked: false,
+                    channel_gains_db: vec![-3.0, -9.0],
+                    slew_step: 8.0,
+                    muted: true,
+                    ..Gain::volume(2)
+                },
+            ),
+            (
+                "Native.Mute",
+                Some(raw(Old::Mute(Mute { channels: 2, muted: true, clickless: false }))),
+                Gain { channels: 2, muted: true, slew_step: nat::gain::MUTE_SLEW_STEP, ..Gain::default() },
+            ),
+            (
+                "Native.Polarity",
+                Some(raw(Old::Polarity(Polarity { channels: 2, inverted: vec![false, true] }))),
+                Gain { channels: 2, linked: false, channel_invert: vec![false, true], ..Gain::default() },
+            ),
+            // No settings, or another block's: the old block's defaults.
+            ("Native.Mute", None, Gain { slew_step: nat::gain::MUTE_SLEW_STEP, ..Gain::volume(1) }),
+            (
+                "Native.Polarity",
+                Some(raw(Old::Mute(Mute { channels: 2, muted: true, clickless: true }))),
+                Gain { linked: false, ..Gain::default() },
+            ),
+        ];
+        let (mut app, cfg) = test_app("merged");
+        for (class, settings, expect) in cases {
+            let g = gain_doc(&mut app, 2, true);
+            let mut doc = app.to_doc();
+            doc.nodes[g].kind = project::KindDoc::Cell { class: class.into() };
+            doc.nodes[g].native = settings;
+            app.apply_doc(project::ProjectFile::from_bytes(&doc.to_bytes()).unwrap());
+            assert!(matches!(&app.nodes[g].kind, Kind::Cell(c) if c == nat::gain::CLASS), "{class}");
+            assert_eq!(gain_of(&app, g), &expect, "{class}");
+            assert_eq!(app.nodes[g].params, nat::NativeGen::coeff_values(&expect), "{class}");
+            let ch = expect.channels as usize;
+            assert_eq!(app.wires.len(), 2 * ch, "{class}: wires on kept pins");
+            sigma100::optimise::compile(&app.build_ic(), app.compiler).unwrap();
+            let saved = app.to_doc();
+            assert!(
+                matches!(&saved.nodes[g].kind, project::KindDoc::Cell { class } if class == nat::gain::CLASS)
+            );
+        }
+        // Unreadable settings: kept verbatim on the old class (an unknown block).
+        let g = gain_doc(&mut app, 1, true);
+        let mut doc = app.to_doc();
+        let junk: project::NativeDoc =
+            rmp_serde::from_slice(&rmp_serde::to_vec_named(&("x", 3)).unwrap()).unwrap();
+        doc.nodes[g].kind = project::KindDoc::Cell { class: "Native.Volume".into() };
+        doc.nodes[g].native = Some(junk.clone());
+        let bytes = doc.to_bytes();
+        app.apply_doc(project::ProjectFile::from_bytes(&bytes).unwrap());
+        assert!(app.nodes[g].is_native_placeholder());
+        assert_eq!(app.to_doc().to_bytes(), bytes);
+        let _ = std::fs::remove_dir_all(cfg);
+    }
+
     /// Fewer channels drop only the removed channels' wires; the others keep their pins.
     #[test]
     fn removing_channels_prunes_only_their_wires() {
@@ -1130,7 +1263,6 @@ mod tests {
         use sigma100::native::*;
         let (mut app, cfg) = test_app("all-repair");
         let broken = [
-            NativeBlock::Gain(Gain { channels: 500, gain_db: f64::NAN, ..Gain::default() }),
             NativeBlock::Eq(Equalizer {
                 channels: 0,
                 bands: Vec::new(),
@@ -1138,14 +1270,14 @@ mod tests {
                 ..Equalizer::default()
             }),
             NativeBlock::FirstOrder(FirstOrder { channels: 99, freq_hz: f64::NAN, ..FirstOrder::default() }),
-            NativeBlock::Volume(Volume {
+            NativeBlock::Gain(Gain {
                 channels: 0,
                 gain_db: f64::NAN,
                 slew_step: f64::NAN,
-                ..Volume::default()
+                linked: false,
+                channel_invert: vec![true; 20],
+                ..Gain::volume(1)
             }),
-            NativeBlock::Mute(Mute { channels: 200, ..Mute::default() }),
-            NativeBlock::Polarity(Polarity { channels: 9, inverted: vec![true; 20] }),
             NativeBlock::Clipper(Clipper { channels: 0, threshold_db: f64::NEG_INFINITY }),
             NativeBlock::Dc(Dc { value: f64::NAN }),
             NativeBlock::Mixer(Mixer {

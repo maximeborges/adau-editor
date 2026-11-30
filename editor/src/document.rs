@@ -28,11 +28,14 @@ pub(crate) const SC_SAVE_AS: egui::KeyboardShortcut =
 pub(crate) fn node_from_doc(mut d: project::NodeDoc) -> Node {
     use project::KindDoc;
     fold_mux_doc(&mut d);
-    let native = d.native.take();
+    let mut native = d.native.take();
     let kind = match d.kind {
         KindDoc::Input => Kind::In { mode: InMode::I2s },
         KindDoc::Output { digout } => Kind::Out { digout },
-        KindDoc::Cell { class } => Kind::Cell(class),
+        KindDoc::Cell { mut class } => {
+            crate::native::migrate_merged_block(&mut class, &mut native);
+            Kind::Cell(class)
+        }
         KindDoc::Group => Kind::Group,
         KindDoc::PortIn { slot } => Kind::PortIn { slot },
         KindDoc::PortOut { slot } => Kind::PortOut { slot },

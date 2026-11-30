@@ -823,16 +823,15 @@ fn native_families() -> Vec<Vec<NativeBlock>> {
     let one = |b: NativeBlock| vec![b];
     let mut out = vec![];
     for linked in [true, false] {
-        out.push(sizes(1, &|channels| NativeBlock::Gain(Gain { channels, linked, ..Gain::default() })));
-        out.push(sizes(1, &|channels| NativeBlock::Volume(Volume { channels, linked, ..Volume::default() })));
+        for clickless in [false, true] {
+            out.push(sizes(1, &|channels| {
+                NativeBlock::Gain(Gain { channels, linked, clickless, ..Gain::default() })
+            }));
+        }
         out.push(sizes(1, &|channels| {
             NativeBlock::Delay(Delay { channels, linked, max_delay: NATIVE_PROBE_DELAY, ..Delay::default() })
         }));
     }
-    for clickless in [true, false] {
-        out.push(sizes(1, &|channels| NativeBlock::Mute(Mute { channels, clickless, ..Mute::default() })));
-    }
-    out.push(sizes(1, &|channels| NativeBlock::Polarity(Polarity { channels, ..Polarity::default() })));
     out.push(sizes(1, &|channels| NativeBlock::Clipper(Clipper { channels, ..Clipper::default() })));
     out.push(sizes(1, &|channels| NativeBlock::FirstOrder(FirstOrder { channels, ..FirstOrder::default() })));
     out.push(sizes(1, &|channels| NativeBlock::FirstOrder(FirstOrder::dc_blocker(channels))));

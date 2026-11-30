@@ -27,16 +27,13 @@ pub mod gain;
 pub mod gpio;
 pub mod minmax;
 pub mod mixer;
-pub mod mute;
 pub mod mux;
 pub mod noise;
 pub mod oscillator;
-pub mod polarity;
 pub mod signal_detect;
 pub mod sine;
 mod source;
 pub mod sweep;
-pub mod volume;
 
 pub use aux_adc::{AuxAdc, Taper};
 pub use clipper::Clipper;
@@ -53,15 +50,12 @@ pub use gain::Gain;
 pub use gpio::{GpioIn, GpioOut, GpioOutput};
 pub use minmax::{MinMax, MinMaxOp};
 pub use mixer::Mixer;
-pub use mute::Mute;
 pub use mux::{Demux, Mux};
 pub use noise::Noise;
 pub use oscillator::Oscillator;
-pub use polarity::Polarity;
 pub use signal_detect::{Combine, SignalDetect};
 pub use sine::Sine;
 pub use sweep::Sweep;
-pub use volume::Volume;
 
 use crate::schematic::{CellInstance, Ic, Net, PinRef};
 use serde::{Deserialize, Serialize};
@@ -81,19 +75,14 @@ pub fn is_native(class: &str) -> bool {
 /// from older files and unknown fields from newer ones are ignored.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub enum NativeBlock {
-    /// [`Gain`]: N channels, one shared or N per-channel gain coefficients.
+    /// [`Gain`]: N channels, linked or per channel, optionally clickless; mute and polarity folded
+    /// into the gain words.
     Gain(Gain),
     /// [`Equalizer`]: N-channel parametric EQ, single or double precision, shared coefficients.
     #[serde(rename = "EQ")]
     Eq(Equalizer),
     /// [`FirstOrder`]: N-channel first-order filter or DC blocker, shared coefficients.
     FirstOrder(FirstOrder),
-    /// [`Volume`]: clickless N-channel volume, one shared ramp or one per channel, mute folded in.
-    Volume(Volume),
-    /// [`Mute`]: N-channel mute, clickless or instant.
-    Mute(Mute),
-    /// [`Polarity`]: per-channel polarity inversion.
-    Polarity(Polarity),
     /// [`Clipper`]: N-channel hard clip with one shared threshold.
     Clipper(Clipper),
     /// [`Dc`]: a constant source.
@@ -169,8 +158,9 @@ const REGISTRY: &[NativeInfo] = &[
     block(
         gain::CLASS,
         "Gain",
-        "A gain on 1 to 8 channels, one shared (linked) or one per-channel setting. The same code as \
-         SigmaStudio's Gain (no slew) per channel; linked, it takes one parameter word.",
+        "A gain, volume, mute or polarity inverter on 1 to 8 channels: one gain for all channels \
+         (linked) or one per channel, optionally clickless (ramps to every change). Mute and invert \
+         are folded into the gain word, so they cost nothing.",
         gain::REPLACES,
     ),
     block(
@@ -187,25 +177,6 @@ const REGISTRY: &[NativeInfo] = &[
         "A first-order low/high-pass, shelf or all-pass, or a DC blocker, on 1 to 8 channels in double \
          precision, one coefficient set for every channel.",
         first_order::REPLACES,
-    ),
-    block(
-        volume::CLASS,
-        "Volume",
-        "A clickless volume on 1 to 8 channels: the gain ramps to its target, one shared ramp (linked) \
-         or one per channel; mute ramps down and back up.",
-        volume::REPLACES,
-    ),
-    block(
-        mute::CLASS,
-        "Mute",
-        "Mutes 1 to 8 channels together, clickless (a short ramp) or instantly.",
-        mute::REPLACES,
-    ),
-    block(
-        polarity::CLASS,
-        "Polarity",
-        "Inverts the polarity of the selected channels (1 to 8).",
-        polarity::REPLACES,
     ),
     block(
         clipper::CLASS,
@@ -382,11 +353,13 @@ const fn described(
 /// Every preset, in toolbox order. Each class's first preset is its default.
 pub const PRESETS: &[Preset] = &[
     preset("Gain", gain::CLASS, |channels| NativeBlock::Gain(Gain { channels, ..Gain::default() })),
-    preset("Volume", volume::CLASS, |channels| NativeBlock::Volume(Volume { channels, ..Volume::default() })),
-    preset("Mute", mute::CLASS, |channels| NativeBlock::Mute(Mute { channels, ..Mute::default() })),
-    preset("Polarity", polarity::CLASS, |channels| {
-        NativeBlock::Polarity(Polarity { channels, ..Polarity::default() })
-    }),
+    described(
+        "Volume (clickless)",
+        gain::CLASS,
+        "A gain that ramps to every new setting, mute and polarity (SigmaStudio's RC slew), one ramp \
+         for all channels.",
+        |c| NativeBlock::Gain(Gain::volume(c)),
+    ),
     preset("Clipper", clipper::CLASS, |channels| {
         NativeBlock::Clipper(Clipper { channels, ..Clipper::default() })
     }),
@@ -556,9 +529,6 @@ impl NativeBlock {
             NativeBlock::Gain(g) => g,
             NativeBlock::Eq(e) => e,
             NativeBlock::FirstOrder(f) => f,
-            NativeBlock::Volume(g) => g,
-            NativeBlock::Mute(g) => g,
-            NativeBlock::Polarity(g) => g,
             NativeBlock::Clipper(g) => g,
             NativeBlock::Dc(g) => g,
             NativeBlock::Mixer(m) => m,
@@ -588,9 +558,6 @@ impl NativeBlock {
             NativeBlock::Gain(g) => g,
             NativeBlock::Eq(e) => e,
             NativeBlock::FirstOrder(f) => f,
-            NativeBlock::Volume(g) => g,
-            NativeBlock::Mute(g) => g,
-            NativeBlock::Polarity(g) => g,
             NativeBlock::Clipper(g) => g,
             NativeBlock::Dc(g) => g,
             NativeBlock::Mixer(m) => m,
@@ -952,7 +919,7 @@ mod tests {
                 assert_eq!(replaced_by(r).map(|x| x.class), Some(i.class));
             }
         }
-        assert_eq!(replaced_by("SWGain1940DBAlg").map(|i| i.class), Some(volume::CLASS));
+        assert_eq!(replaced_by("SWGain1940DBAlg").map(|i| i.class), Some(gain::CLASS));
         assert!(replaced_by("ExtSWGainDB").is_none(), "an externally controlled gain is not a volume");
     }
 

@@ -41,7 +41,7 @@ Status markers: ✅ done · 🚧 in progress · ⏳ not started.
 - **Editor**: `Kind::Cell("Native.X")` plus `Node.native` / `NodeDoc.native` (additive, serde
   default); a generic controls panel driven by the block's controls, reusing the existing EQ,
   crossover and curve editors; a native toolbox tree, with "Show SigmaStudio cells" replacing
-  "Show legacy & unsupported". Later: **Convert to native**, simulator-verified, never automatic.
+  "Show legacy & unsupported". (A **Convert to native** command was planned, C1, and dropped.)
   The toolbox migrates gradually: each block names the SigmaStudio classes it fully replaces
   (`NativeInfo::replaces`), and only those are hidden by default.
 - **Later idea**: user-assigned coefficient names (a block named "Woofer trim" exporting
@@ -57,7 +57,7 @@ Status markers: ✅ done · 🚧 in progress · ⏳ not started.
 | Group | Blocks |
 |---|---|
 | I/O | Input, Output (trim / mute / polarity folded), Aux ADC / pot (taper), GPIO in, GPIO out, Meter tap (0 instructions) |
-| Gain | Gain (N-ch, shared coefficient), Volume (clickless, shared ramp, mute folded), Mute, Polarity, Clipper |
+| Gain | Gain (N-ch, linked or per channel, optionally clickless; mute and polarity folded into the gain words: one block for SigmaStudio's gain, volume, mute and invert cells), Clipper |
 | Mixing | Mixer (M×K matrix), Crossfade, Mux / selector (shared slew), Demux |
 | Filters | Parametric EQ (N-ch, SP/DP, shared coefficients), Filter, First-order, DC blocker, Tone, Crossover (✅ multi-channel, shared coefficients) |
 | Delay | Delay (write-first, per-channel), Fractional delay |
@@ -78,7 +78,7 @@ native versions exist).
 | H1 | Pipeline-hazard checker (`engine/src/hazard.rs`), corpus ratchet, NOP-mutation snapshot, `dis` annotations | – | ✅ |
 | N1 | Engine framework (`native/`, `NativeGen`, hooks, `reference()` lowering) + first block: Gain ([NATIVE.md](NATIVE.md)) | M0 | ✅ |
 | N2 | Editor framework (node / project fields, generic panel, native toolbox + checkbox, `build_ic`) ([NATIVE.md](NATIVE.md#editor-side-editorsrcnativers)) | N1 | ✅ |
-| N3 | Gain family: Volume, Mute, Polarity, DC, Clipper ([NATIVE.md](NATIVE.md#gain-family-n3)), Output trim | N2 | engine ✅ · editor ✅ (Output trim ⏳) |
+| N3 | Gain family: Gain with Volume, Mute and Polarity merged in as options ([NATIVE.md](NATIVE.md#gain-nativegain-nativegainrs)), DC, Clipper ([NATIVE.md](NATIVE.md#gain-family-n3)), Output trim | N2 | engine ✅ · editor ✅ (Output trim ⏳) |
 | N4 | EQ family: Parametric EQ, Filter, First-order, DC blocker, Tone (`Native.EQ` + presets, `Native.FirstOrder`) | N2 | engine ✅ / editor ✅ (band editor, first-order plot) |
 | N5 | Crossover as a native block (`Native.Crossover`: explicit `channels`, polarity folding, no input taps; [NATIVE.md](NATIVE.md#crossover-nativecrossover-nativecrossoverrs)) | N2 | engine ✅ / editor ✅ (the crossover designer) |
 | N6 | Mixer, Crossfade, Mux, Demux (`Native.Mixer`, `Native.Crossfade`, `Native.Mux`, `Native.Demux`) | N2 | engine ✅ / editor ✅ (generic panel; a matrix view ⏳) |
@@ -91,7 +91,7 @@ native versions exist).
 | S2 | Cross-block folding (gain / polarity / DC / trim into neighbours) | N3, N4, N6 | ⏳ |
 | S3 | Optional simulator hazard model (stale reads) | H1 | ⏳ |
 | R1 | Analyze / Monitor support for native blocks ([RECOVERY.md](../RECOVERY.md#native-blocks)) | N3–N10 | engine ✅ (Monitor needs nothing; editor display of native readings ⏳) |
-| C1 | Convert to native | N3–N7 | ⏳ |
+| C1 | Convert to native | N3–N7 | dropped (user decision: SigmaStudio cells stay as they are; native blocks are placed from the toolbox) |
 
 ## Risks
 
@@ -100,6 +100,6 @@ native versions exist).
   [NATIVE.md](NATIVE.md#coefficient-names-spi_map)).
 - Folding changes rounding: Optimised only, with stated tolerances.
 - SigmaStudio crossover cells keep their channel count in `repeat`; `Native.Crossover` has an
-  explicit `channels`. Existing projects are not converted on load; "convert to native" (C1) maps
-  them (`native::Crossover::from_design`).
+  explicit `channels`. Existing projects are not converted (C1 was dropped);
+  `native::Crossover::from_design` maps a design if needed.
 - Meters on hardware are blocked on [LIVE-READBACK-PLAN.md](LIVE-READBACK-PLAN.md).

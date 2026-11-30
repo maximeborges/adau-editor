@@ -132,13 +132,13 @@ fn every_preset_is_recognised() {
 /// every native coefficient named as the compiler names it.
 #[test]
 fn mixed_native_design_round_trips() {
-    use native::{Compressor, Crossover, Delay, Equalizer, Gain, Mixer, Sine, Volume};
+    use native::{Compressor, Crossover, Delay, Equalizer, Gain, Mixer, Sine};
     let mut ic = Ic::new();
     let input = ic.add_boundary("ICSigma100In", Boundary::In { in_channels: 4 });
     let blocks: Vec<NativeBlock> = vec![
         NativeBlock::Eq(Equalizer::parametric(2, 5)),
         NativeBlock::Crossover(Crossover::two_way(2)),
-        NativeBlock::Volume(Volume { channels: 4, ..Volume::default() }),
+        NativeBlock::Gain(Gain::volume(4)),
         NativeBlock::Delay(Delay { channels: 4, linked: false, max_delay: 100, ..Delay::default() }),
         NativeBlock::Compressor(Compressor { channels: 4, ..Compressor::default() }),
         NativeBlock::Mixer(Mixer::default()),

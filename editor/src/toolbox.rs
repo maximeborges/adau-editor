@@ -386,8 +386,15 @@ pub(crate) fn entry_for(class: &str) -> Option<&'static CatEntry> {
 
 /// The toolbox key that leads to `class`: its family's entry for a family variant, a native class's
 /// default preset, else itself. Also maps a key saved by an older build: a native class name
-/// (`Native.Gain`) becomes its default preset's key.
+/// (`Native.Gain`) becomes its default preset's key, and a block merged into `Native.Gain`
+/// (`Native.Volume`, `Native.Mute`, `Native.Polarity`, by class or preset key) the Gain preset
+/// that does its job.
 pub(crate) fn toolbox_key(class: &str) -> String {
+    match class.strip_prefix(NATIVE_KEY).or_else(|| class.strip_prefix(sigma100::native::PREFIX)) {
+        Some("Volume" | "Mute") => return format!("{NATIVE_KEY}Volume (clickless)"),
+        Some("Polarity") => return format!("{NATIVE_KEY}Gain"),
+        _ => {}
+    }
     if let Some(p) = default_preset(class) {
         return preset_key(p);
     }

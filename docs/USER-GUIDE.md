@@ -62,7 +62,7 @@ The Toolbox mixes two kinds of blocks:
   | Filters | **Parametric EQ** (5 bands), **Filter** (one band), **Tone** (bass and treble shelves), **First-order filter**, **DC blocker** |
   | Crossovers | **Crossover 2-way**, **Crossover 3-way** (1 to 8 channels sharing one design) |
   | Dynamics | **Compressor**, **Limiter**, **Noise gate**, **Clipper** |
-  | Gain & Mute | **Gain**, **Volume** (clickless), **Mute**, **Polarity** |
+  | Gain & Mute | **Gain**, **Volume (clickless)**: one block that is also the mute (**Muted**) and the polarity inverter (**Invert**), at no extra cost |
   | Mixing & Routing | **Mixer 2→1**, **Stereo mixer 4→2**, **Crossfade**, **Mux**, **Mux (clickless)**, **Demux** |
   | Delay | **Delay** |
   | Generators | **DC**, **Sine**, **Quadrature sine**, **Square**, **Triangle**, **Saw**, **Pulse**, **White noise**, **Pink noise**, **Sweep** |
@@ -71,8 +71,13 @@ The Toolbox mixes two kinds of blocks:
   | Inputs & Outputs | **Aux ADC**, **Volume pot**, **GPIO input**, **GPIO code**, **GPIO output** (its pin must be a GPIO output in the hardware settings; the panel says if it isn't) |
 
   Several entries are the same block with different starting settings (Parametric EQ, Filter and
-  Tone are all parametric EQs; Limiter and Noise gate are compressors), so a Filter can grow more
-  bands later. Properties show the block's settings, then its sliders: counts and choices
+  Tone are all parametric EQs; Limiter and Noise gate are compressors; Volume (clickless) is a
+  Gain with Clickless ticked), so a Filter can grow more bands later. A **Gain** has one gain for
+  every channel (**Linked**) or one per channel; **Clickless** makes every change ramp (gain,
+  mute, polarity) instead of switching at once; **Muted** and **Invert** are folded into the gain
+  itself, so they cost nothing (a linked gain has one Invert for all channels: untick Linked to
+  invert channels separately). Projects saved with the earlier separate Volume, Mute and Polarity
+  blocks open with each as the equivalent Gain. Properties show the block's settings, then its sliders: counts and choices
   (Channels, Bands, Precision, Detector, a mux's selected input) as menus, on / off settings
   (Linked, Clickless, Muted, Invert, Soft knee, On) as checkboxes. Sources start at -20 dB, and
   noise and sweeps start off: tick **On**. Settings that change the program

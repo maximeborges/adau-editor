@@ -51,12 +51,9 @@ and milestones are in [NATIVE-PLAN.md](NATIVE-PLAN.md).
 
 | Class | Presets | Settings: structural | Settings: tunable | Replaces |
 |---|---|---|---|---|
-| `Native.Gain` | Gain | Channels, Linked | – | `Gain1940AlgNS` |
+| `Native.Gain` | Gain, Volume (clickless) | Channels, Linked, Clickless | Muted, Invert (one, or per channel) | `Gain1940AlgNS`, `SWGain1940DBAlg`, `MuteSWSlewAlg`, `MuteNoSlewAlg`, `EQ1940Invert` |
 | `Native.EQ` | Parametric EQ, Filter, Tone | Channels, Precision, Bands (1..32), Output gain | – (bands: the band editor) | `EQ1940Single…Hexa`, `EQ1940Single…HexaS` |
 | `Native.FirstOrder` | First-order filter, DC blocker | Channels, Type (to / from DC blocker rebuilds) | – | `FistOrderSingle`, `DCBlockAlgDoublePrec` |
-| `Native.Volume` | Volume | Channels, Linked | Muted | `SWGain1940DBAlg` |
-| `Native.Mute` | Mute | Channels, Clickless | Muted | `MuteSWSlewAlg`, `MuteNoSlewAlg` |
-| `Native.Polarity` | Polarity | Channels | Invert (per channel) | `EQ1940Invert` |
 | `Native.Clipper` | Clipper | Channels | – | `HardClipNewAlg`, `HardClipAlg`, `ClipAlg` |
 | `Native.DC` | DC | – | – | `DCInpAlg` |
 | `Native.Mixer` | Mixer 2→1, Stereo mixer 4→2 | Inputs, Outputs, Clickless | – | `NxNMixer1940Alg`, `MultCtrlMixer1940Alg`, `MultCtrlMixerSlewAlg`, `SingleCtrlMixer1940`, `SingleCtrlMixerNEW1940`, `SingleCtrlMixerSLEW`, `AdderAlg` |
@@ -232,29 +229,87 @@ Every block is compared with `reference()` in the simulator:
 
 ## Gain (`Native.Gain`, `native/gain.rs`)
 
+One block for SigmaStudio's plain gain, clickless volume, mute and polarity cells (it replaced the
+separate `Native.Volume`, `Native.Mute` and `Native.Polarity`; see *Merged blocks* below). Presets:
+**Gain** (plain) and **Volume (clickless)**. A mute is the Muted switch, a polarity inverter the
+Invert switch(es) of either.
+
 | Setting | Kind | Meaning |
 |---|---|---|
 | `channels` (1..=8) | structural | inputs = outputs = channels |
-| `linked` | structural | one coefficient `gain` for every channel, or `gain_ch1..N` |
+| `linked` | structural | one gain word for every channel, or one per channel |
+| `clickless` | structural | ramp to every change (`SWGain1940DBAlg`'s RC slew), or switch at once |
 | `gain_db` | tunable | the gain when linked; the default for channels without their own entry |
 | `channel_gains_db` | tunable | per-channel gains when not linked |
+| `slew_step` (1..23) | tunable | clickless: the gain moves `2^-step` of the remaining distance per sample (time constant ≈ `2^step` samples); SigmaStudio's Step |
+| `muted` | tunable | every gain word 0 |
+| `invert` | tunable | linked: every channel's polarity (the default for channels without their own entry) |
+| `channel_invert` | tunable | per-channel polarity when not linked |
 
-- **Body**: per channel, `Gain1940AlgNS`'s code verbatim: `accum0 = 0 + coeff[g]*data[I_in];
-  data[O_out] = accum0; nop;`. The NOP stays until the hazard checker (H1) says which can go.
-  Pins are declared in, out per channel, as N reference cells declare them, so an unlinked gain's
-  program is word-for-word the reference's.
-- **Coefficient value**: SigmaStudio's own `Gain1940AlgNS` control formula (`params::apply`:
-  `db_to_lin`, clamped just under +24.08 dB), so the 5.23 words are the reference cell's.
-- **Reference**: one `Gain1940AlgNS` per channel (the catalog has it as a single-channel cell, with no grown
-  form), each with its channel's gain.
-- **Cost**: same instructions and data; parameter words 1 (linked) instead of N.
-- **Tests** (`engine/tests/native_gain.rs`): class A at 1, 2 and 8 channels, linked and unlinked,
-  over noise and steps (with +dB gains that saturate), including a mid-run gain change written as a
-  `param_diff`; one parameter word when linked; tunables keep `same_layout` and only touch the
-  block's words, equal structure keys ⇔ same layout; the `spi_map` snapshot; JSON and MessagePack
-  round trips, missing and unknown fields, cells saved before `native` existed; Compatible lowering
-  = the hand-built SigmaStudio design (program, parameter RAM, `spi_map`); cost ratchet; `support`
-  lookups; control metadata.
+- **Mute and polarity cost nothing**: they fold into the gain words (muted: 0; inverted: the word
+  negated), so they are parameter writes on the same program. A linked block has one word, so one
+  Invert for all channels; inverting channels separately needs per-channel words (untick Linked).
+  Clickless, a mute or polarity flip ramps too (through zero for a flip).
+- **Body**, the cheapest code for the structural options, each SigmaStudio's own code:
+  - plain: `accum0 = 0 + coeff[g]*data[I_in]; data[O_out] = accum0;` per channel (2 instructions;
+    `Gain1940AlgNS` without its trailing NOP, which none of SigmaStudio's pipeline rules needs:
+    `EQ1940Invert` and the grown `MuteNoSlewAlg` are the same two lines), one shared or one
+    per-channel word;
+  - clickless, linked: the grown `SWGain1940DBAlg` verbatim (one ramp: a double-precision one-pole
+    step of the state towards the target, left in `yreg`; then `coeff[yreg]*data[in]` per channel);
+  - clickless, unlinked: one ramp per channel, as N single `SWGain1940DBAlg`, sharing one `step`.
+  Pins are declared in, out per channel, as N reference cells declare them.
+- **Coefficient values**: the reference cell's own control formula (`params::apply`: `db_to_lin`,
+  clamped just under +24.08 dB; `2^-step`), then the folds.
+- **Reference** (and Compatible mode): SigmaStudio's cells with the folded words: one
+  `Gain1940AlgNS` per channel (the catalog has no grown form; linked, each gets the shared word);
+  clickless, one grown `SWGain1940DBAlg` (linked) or one per channel. Their sliders can't reach 0 or
+  a negative word, but the words hold them. The reference's shape depends only on structural
+  settings, so Live tuning stays a safeload in Compatible mode too.
+- **Exactness of the folds** against SigmaStudio's chains of separate cells (a store floors to
+  5.23): mute is exact against Gain → Mute. The folded invert is exact against Polarity → Gain
+  (`floor(g·(−x)) = floor(−g·x)`; only a full-scale negative input differs, which the invert cell
+  saturates) and 0 or 1 LSB below Gain → Polarity (`floor(−p) = −floor(p) − 1` when `p` isn't a
+  whole LSB; at 0 dB it is, so a pure polarity block equals `EQ1940Invert` exactly). Clickless, the
+  same holds once the ramp has settled; while it ramps towards a negated target it tracks the
+  negated ramp to within 2 LSBs of output (Polarity → Volume) or 3 (Volume → Polarity), measured,
+  from the low word's floors. A clickless mute is one ramp to 0, not a ramp times a ramp (Volume →
+  clickless Mute).
+- **Coefficient names** (`spi_map`): `{Gain}{ord}_gain` (linked) or `_gain_ch1..N`, the word to
+  write for the gain (the ramp target when clickless), then `_step` when clickless.
+- **Cost**: plain saves one NOP per channel against `Gain1940AlgNS`, and linked takes one word
+  instead of N; clickless linked equals the grown cell; clickless unlinked takes N + 1 words where
+  N cells take 2N. Against the chains it replaces (printed by the cost test):
+
+  | Chain of SigmaStudio cells (= the old separate blocks) | Merged | 2 ch: chain → merged (instructions, data, parameters) | 8 ch |
+  |---|---|---|---|
+  | Gain → Mute → Polarity (per channel) | one plain unlinked Gain | (14, 6, 5) → (4, 2, 2) | (56, 24, 17) → (16, 8, 8) |
+  | Volume → clickless Mute → Polarity (shared) | one clickless linked Gain | (32, 16, 6) → (13, 7, 2) | (68, 34, 12) → (25, 13, 2) |
+  | Volume (per channel) → Polarity (per channel) | one clickless unlinked Gain | (26, 14, 6) → (22, 12, 3) | (104, 56, 24) → (88, 48, 9) |
+  | Volume (linked) → Polarity (per channel) | clickless linked Gain → plain unlinked Gain | (17, 9, 4) → (17, 9, 4) | (41, 21, 10) → (41, 21, 10) |
+
+  A shared ramp can't carry per-channel signs, so a linked clickless volume with per-channel
+  polarity stays two blocks (and costs what the two cells did).
+- **Merged blocks**: older files with `Native.Volume`, `Native.Mute` or `Native.Polarity` open as
+  the equivalent Gain (`gain::Legacy`, converted on load by the editor's
+  `native::migrate_merged_block`): Volume → clickless; Mute → linked 0 dB, clickless with
+  `slew_step` 10 (`MuteSWSlewAlg`'s step at 48 kHz, `2^-10`) or plain; Polarity → unlinked 0 dB
+  with the same flags. Each gives the same output words as the old block's SigmaStudio cells
+  (tested). Their `spi_map` names change
+  (`Volume1_target` → `Gain1_gain`, `Mute1_mute` → `Gain1_gain`, `Polarity1_sign_ch2` →
+  `Gain1_gain_ch2`, and the ordinals now count every Gain), and a converted clickless Mute drops
+  `MuteSWSlewAlg`'s two NOPs. Old toolbox favourites map to the preset doing the job.
+- **Tests** (`engine/tests/native_gain.rs`): class A for every option at 1, 2 and 8 channels
+  across three Live edits each (mute; unmute and flip every polarity; new gains and slew) written
+  as `param_diff`s; class A of the converted old blocks against their own SigmaStudio cells across
+  their edits; the folds against the Gain / Mute / Polarity and Volume / Polarity chains (bounds
+  above, reached); a functional ramp check (rise, mute, unmute, a clickless polarity flip through
+  zero); hazard-clean chains of every option after every other; coefficient sharing; tunables and
+  every control keep `same_layout` and only touch the block's words, equal structure keys ⇔ same
+  layout; the `spi_map` snapshot; serde round trips, an old `Gain` file, the old blocks' encodings;
+  Compatible lowering = the hand-built SigmaStudio design; both cost ratchets; `support` lookups and
+  channel limits; control metadata. The editor's `native::tests::merged_blocks_load_as_gain` opens
+  a project with the old blocks.
 
 ## Parametric EQ (`Native.EQ`, `native/eq.rs`)
 
@@ -435,49 +490,28 @@ folded.
 
 ## Gain family (N3)
 
-`native/volume.rs`, `mute.rs`, `polarity.rs`, `clipper.rs`, `dc.rs`; shared helpers (channel
+`native/gain.rs` (above), `clipper.rs`, `dc.rs`; shared helpers (channel
 checks, pin labels and layouts, SigmaStudio's control formulas) in `native/channels.rs`. All class
 A. Channel counts are 1..=8; coefficient values come from the reference cell's own control formula
 (`params::apply`, at the default sample rate), so native and reference words match.
 
 | Block | Settings (S = structural, T = tunable) | Coefficients | Replaces |
 |---|---|---|---|
-| `Native.Volume` | `channels` S, `linked` S, `gain_db` T, `channel_gains_db` T, `slew_step` T (1..23), `muted` T | `target` or `target_ch1..N`, then `step` | `SWGain1940DBAlg` (grown) |
-| `Native.Mute` | `channels` S, `clickless` S, `muted` T | `mute` (+ `step` when clickless) | `MuteSWSlewAlg`, `MuteNoSlewAlg` (grown) |
-| `Native.Polarity` | `channels` S, `inverted` T (per channel) | `sign_ch1..N` (±1) | `EQ1940Invert` |
 | `Native.Clipper` | `channels` S, `threshold_db` T | `threshold` | `HardClipNewAlg` (grown); same code as `HardClipAlg`, `ClipAlg` |
 | `Native.DC` | `value` T (no channels) | `value` | `DCInpAlg` |
 
-- **Volume**: SigmaStudio's grown `SWGain1940DBAlg` already shares one ramp (one `target`, one
-  `step`, one ramp state, then `coeff[yreg]*data[in]` per channel), so a linked volume is its code
-  verbatim. Unlinked, each channel has its own ramp (as N single cells) but one shared `step`:
-  N + 1 parameter words instead of 2N. **Mute folds into the targets**: muted, every target word is
-  0, so the volume ramps down and back up along the same RC curve with no extra cell and the same
-  program (SigmaStudio's slider stops at -100 dB but the word holds 0, so the reference is still
-  `SWGain1940DBAlg` alone). `slew_step` is SigmaStudio's Step: the gain moves `2^-step` of the
-  remaining distance per sample (time constant ≈ `2^step` samples). Controls: Volume (1 or N),
-  Slew; Muted is a tunable flag setting.
-- **Mute**: the grown `MuteSWSlewAlg` / `MuteNoSlewAlg` code verbatim (they already share their
-  coefficients), NOPs included. The clickless `step` is SigmaStudio's sample-rate-derived
-  `2^-(floor(log2 fs) - 5)` (2^-10 at 48 kHz), not a control.
-- **Polarity**: `EQ1940Invert`'s code per channel, one ±1 word each; word-for-word the reference.
-  Unset channels pass, like a freshly placed `EQ1940Invert`.
 - **Clipper**: the grown `HardClipNewAlg` code verbatim (one shared `up` word, here `threshold`,
   the linear level of `threshold_db`). How the core compares the latched accumulators is not
   confirmed on hardware (the simulator models a signed compare, an upper clip); the code is
   SigmaStudio's, so the block clips as `HardClipNewAlg` does.
 - **DC**: `DCInpAlg`'s code; default 1.0 as SigmaStudio sets a dropped `DCInpAlg`. Serialized as
   `{"DC": {...}}`.
-- **NOPs**: SigmaStudio's placement is kept (Mute clickless and Clipper have them, the others none)
-  until the hazard checker (H1) says which can go.
-- **Cost**: equal to the reference everywhere except unlinked Volume (N − 1 fewer parameter
-  words). Except for unlinked Volume, the Optimised program and parameter RAM are word-for-word
-  the reference's.
-- **Tests** (`engine/tests/native_gain_family.rs`): class A at 1, 2 and 8 channels for every
-  structural variant, over noise and steps (clipping), across three Live edits each written as a
-  `param_diff` (Volume: mute, unmute, new gains and slew); a functional ramp check (a DC level
-  through a volume rises, ramps to silence on mute and back on unmute, monotonically, reference
-  identical); coefficient words; tunables and every control keep `same_layout` and only touch the
+- **NOPs**: SigmaStudio's placement is kept (the Clipper has them).
+- **Cost**: equal to the reference; the Optimised program and parameter RAM are word-for-word the
+  reference's.
+- **Tests** (`engine/tests/native_gain_family.rs`): class A at 1, 2 and 8 channels, over noise and
+  steps (clipping), across three Live edits each written as a `param_diff`; coefficient words;
+  tunables and every control keep `same_layout` and only touch the
   block's words, equal structure keys ⇔ same layout; the `spi_map` snapshot; JSON / MessagePack
   round trips and missing / unknown fields; Compatible lowering = the hand-built SigmaStudio design;
   cost ratchet; `support` lookups and channel limits; control metadata.

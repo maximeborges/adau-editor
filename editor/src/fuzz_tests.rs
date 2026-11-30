@@ -133,27 +133,102 @@ fn rich_doc() -> project::ProjectFile {
     app.to_doc()
 }
 
-/// Load `doc`, then check the document is usable: it re-serialises, compiles (Ok or Err), and a
-/// headless frame renders the canvas, toolbox and each node's properties.
-fn load_and_render(app: &mut App, ctx: &egui::Context, doc: project::ProjectFile) {
+/// Which nodes' properties panels a fuzz case renders.
+enum Panels {
+    /// Every node's, each in a full frame (canvas and toolbox included, with it selected).
+    AllFull,
+    /// These nodes' (out-of-range indices are skipped), each in a properties-only frame.
+    Only(Vec<usize>),
+}
+
+/// Load `doc`, then check the document is usable: it re-serialises, compiles with both compilers
+/// (Ok or Err), a headless frame renders the canvas, toolbox and nothing-selected properties, and
+/// the properties of the nodes `panels` names render too.
+fn load_and_render(app: &mut App, ctx: &egui::Context, doc: project::ProjectFile, panels: Panels) {
+    // Loading compiles with the document's compiler; Compatible is that same `compile_ic`.
     app.apply_doc(doc);
     let bytes = app.to_doc().to_bytes();
     project::ProjectFile::from_bytes(&bytes).expect("a loaded document must re-serialise loadably");
-    let _ = compile::compile_ic(&app.build_ic());
-    for sel in std::iter::once(None).chain((0..app.nodes.len()).map(Some)) {
-        app.sel_nodes = sel.into_iter().collect();
-        let input = RawInput {
-            screen_rect: Some(Rect::from_min_size(Pos2::ZERO, Vec2::new(1200.0, 800.0))),
-            ..Default::default()
-        };
-        // Headless: no renderer consumes the frame's texture updates, so drop them explicitly.
-        let mut out = ctx.run_ui(input, |root| {
-            app.toolbox_panel(root);
-            app.properties_panel(root);
-            egui::CentralPanel::default().show(root, |ui| app.draw_canvas(ui));
-        });
-        out.textures_delta.clear();
+    if app.compiler != CompilerMode::Compatible {
+        let _ = compile::compile_ic(&app.build_ic());
     }
+    match panels {
+        Panels::AllFull => {
+            for sel in std::iter::once(None).chain((0..app.nodes.len()).map(Some)) {
+                app.sel_nodes = sel.into_iter().collect();
+                render(app, ctx, true);
+            }
+        }
+        Panels::Only(nodes) => {
+            app.sel_nodes.clear();
+            render(app, ctx, true);
+            let n = app.nodes.len();
+            for i in nodes.into_iter().filter(|&i| i < n) {
+                app.sel_nodes = vec![i];
+                render(app, ctx, false);
+            }
+        }
+    }
+}
+
+/// One headless frame: the properties panel, plus the toolbox and canvas when `full`.
+fn render(app: &mut App, ctx: &egui::Context, full: bool) {
+    let input = RawInput {
+        screen_rect: Some(Rect::from_min_size(Pos2::ZERO, Vec2::new(1200.0, 800.0))),
+        ..Default::default()
+    };
+    // Headless: no renderer consumes the frame's texture updates, so drop them explicitly.
+    let mut out = ctx.run_ui(input, |root| {
+        if full {
+            app.toolbox_panel(root);
+        }
+        app.properties_panel(root);
+        if full {
+            egui::CentralPanel::default().show(root, |ui| app.draw_canvas(ui));
+        }
+    });
+    out.textures_delta.clear();
+}
+
+/// The nodes of `doc` (by index; loading keeps the order) whose panels a corruption of `orig` can
+/// change: nodes whose stored form differs, the endpoints of changed wires, and the containers and
+/// children of changed nodes. `None` when the corruption reaches beyond nodes and wires (node
+/// count, hardware, compiler), where any panel may change.
+fn touched_nodes(orig: &project::ProjectFile, doc: &project::ProjectFile) -> Option<Vec<usize>> {
+    let rest = |d: &project::ProjectFile| {
+        let mut d = d.clone();
+        d.nodes.clear();
+        d.wires.clear();
+        d.to_bytes()
+    };
+    if orig.nodes.len() != doc.nodes.len() || rest(orig) != rest(doc) {
+        return None;
+    }
+    let mut ids: Vec<u32> = vec![];
+    for (a, b) in orig.nodes.iter().zip(&doc.nodes) {
+        if enc(a) != enc(b) {
+            ids.extend([a.id, b.id]);
+            ids.extend(a.parent.into_iter().chain(b.parent));
+        }
+    }
+    let changed_ids = ids.clone();
+    for k in 0..orig.wires.len().max(doc.wires.len()) {
+        let (a, b) = (orig.wires.get(k), doc.wires.get(k));
+        if a.map(enc) != b.map(enc) {
+            ids.extend(a.into_iter().chain(b).flat_map(|w| [w.from.node, w.to.node]));
+        }
+    }
+    let touched = (0..doc.nodes.len()).filter(|&i| {
+        let (a, b) = (&orig.nodes[i], &doc.nodes[i]);
+        [a.id, b.id].iter().any(|id| ids.contains(id))
+            || [a.parent, b.parent].iter().flatten().any(|p| changed_ids.contains(p))
+    });
+    Some(touched.collect())
+}
+
+/// MessagePack bytes of one stored item, to compare documents field for field (NaN-safe).
+fn enc<T: serde::Serialize>(v: &T) -> Vec<u8> {
+    rmp_serde::to_vec_named(v).expect("project items always serialise")
 }
 
 fn panic_text(p: Box<dyn std::any::Any + Send>) -> String {
@@ -185,11 +260,24 @@ fn random_and_corrupted_bytes_never_panic() {
     }
 }
 
+/// The undamaged rich document renders every node's panel in a full frame (canvas and toolbox
+/// with that node selected), so every block's panel is drawn headlessly at least once.
+#[test]
+fn rich_document_renders_every_panel() {
+    let mut app = test_app("rich-render");
+    let ctx = egui::Context::default();
+    load_and_render(&mut app, &ctx, rich_doc(), Panels::AllFull);
+    assert!(app.nodes.iter().filter(|n| n.native.is_some()).count() >= sigma100::native::PRESETS.len());
+}
+
 /// Bit-flipped projects that still decode carry arbitrary values in every field (designs
-/// included); loading and rendering them must not panic.
+/// included); loading and rendering them must not panic. Each case renders the canvas, the
+/// toolbox and the panels the flip can reach (see [`touched_nodes`]), plus a rotating few more so
+/// that every node's panel is drawn over many corrupted documents.
 #[test]
 fn decodable_corrupted_projects_load_and_render() {
-    let valid = rich_doc().to_bytes();
+    let base = rich_doc();
+    let valid = base.to_bytes();
     let mut app = test_app("flip");
     let ctx = egui::Context::default();
     let (mut r, mut decoded, mut panics) = (Rng::new(11), 0, vec![]);
@@ -201,7 +289,12 @@ fn decodable_corrupted_projects_load_and_render() {
         }
         let Ok(doc) = project::ProjectFile::from_bytes(&b) else { continue };
         decoded += 1;
-        if let Err(p) = catch_unwind(AssertUnwindSafe(|| load_and_render(&mut app, &ctx, doc))) {
+        let n = doc.nodes.len();
+        let mut nodes = touched_nodes(&base, &doc).unwrap_or_else(|| (0..n).collect());
+        nodes.extend((0..ROTATE).map(|k| (decoded * ROTATE + k) % n.max(1)));
+        if let Err(p) =
+            catch_unwind(AssertUnwindSafe(|| load_and_render(&mut app, &ctx, doc, Panels::Only(nodes))))
+        {
             panics.push(format!("seed {seed}: {}", panic_text(p)));
             app = test_app("flip");
         }
@@ -209,6 +302,9 @@ fn decodable_corrupted_projects_load_and_render() {
     assert!(panics.is_empty(), "{} panics:\n{}", panics.len(), panics.join("\n"));
     assert!(decoded > 100, "only {decoded} mutated projects decoded; the fuzz is not reaching apply_doc");
 }
+
+/// Untouched nodes whose panels each corrupted case renders as well, cycling through the document.
+const ROTATE: usize = 2;
 
 /// Structurally valid documents with hostile contents: duplicate / extreme ids, unknown classes,
 /// absurd repeat counts, wrong param/control lengths, non-finite positions and values, wires to
@@ -274,11 +370,12 @@ fn hostile_documents_load_and_render() {
                 .registers
                 .push(project::RegisterDoc { addr: r.next() as u16, value: r.next() as u32 });
         }
+        let all = Panels::Only((0..doc.nodes.len()).collect());
         match only {
-            Some(s) if s == seed => load_and_render(&mut app, &ctx, doc),
+            Some(s) if s == seed => load_and_render(&mut app, &ctx, doc, all),
             Some(_) => {}
             None => {
-                if let Err(p) = catch_unwind(AssertUnwindSafe(|| load_and_render(&mut app, &ctx, doc))) {
+                if let Err(p) = catch_unwind(AssertUnwindSafe(|| load_and_render(&mut app, &ctx, doc, all))) {
                     panics.push(format!("seed {seed}: {}", panic_text(p)));
                     app = test_app("hostile");
                 }

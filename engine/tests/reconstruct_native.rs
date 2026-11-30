@@ -172,23 +172,110 @@ fn mixed_native_design_round_trips() {
         ic.connect(pin(b, false, k), PinRef { cell: out, pin: 1 });
     }
 
-    let p = optimised(&ic);
+    // These share coefficients across channels in a way no SigmaStudio cell does (a 4-channel
+    // linked volume is SigmaStudio's 4-unit `SWGain1940DBAlg`, so it reads as that).
+    round_trips(&ic, input, &ids, &blocks, &[0, 1, 3, 4]);
+}
+
+/// A design with phase-aligned crossovers between other native blocks round-trips: In 1/2 → EQ
+/// → stereo 4-way aligned crossover → 8-channel volume → DIG0..7, In 3 → mono 3-way aligned
+/// crossover (splits of different orders) → DAC0..2.
+#[test]
+fn mixed_design_with_aligned_crossovers_round_trips() {
+    use native::{Crossover, Equalizer, Gain};
+    use sigma100::filter::CrossoverType::*;
+    use sigma100::native::eq::Precision;
+    let mut ic = Ic::new();
+    let input = ic.add_boundary("ICSigma100In", Boundary::In { in_channels: 3 });
+    let mut four = Crossover { phase_aligned: true, ..Crossover::with_ways(2, 4) };
+    four.precision = Precision::Double;
+    let mut three = Crossover { phase_aligned: true, ..Crossover::with_ways(1, 3) };
+    three.precision = Precision::Single;
+    for (s, ty) in three.splits.iter_mut().zip([LinkwitzRiley12, LinkwitzRiley48]) {
+        s.low_pass.ty = ty;
+        s.high_pass.ty = ty;
+    }
+    assert!(four.aligned() && three.aligned());
+    let blocks: Vec<NativeBlock> = vec![
+        NativeBlock::Eq(Equalizer::parametric(2, 3)),
+        NativeBlock::Crossover(four),
+        NativeBlock::Gain(Gain::volume(8)),
+        NativeBlock::Crossover(three),
+    ];
+    let ids: Vec<u32> = blocks.iter().map(|b| ic.add_native(b.clone())).collect();
+    let pin = |b: usize, input: bool, k: usize| {
+        let ins = blocks[b].generator().pins().0.len();
+        PinRef { cell: ids[b], pin: (if input { k } else { ins + k }) as u16 + 1 }
+    };
+    for k in 0..2 {
+        ic.connect(PinRef { cell: input, pin: k as u16 + 1 }, pin(0, true, k));
+        ic.connect(pin(0, false, k), pin(1, true, k));
+    }
+    for k in 0..8 {
+        ic.connect(pin(1, false, k), pin(2, true, k));
+        let out = ic.add_boundary("ICSigma100Out", Boundary::Out { digout: k as u16 });
+        ic.connect(pin(2, false, k), PinRef { cell: out, pin: 1 });
+    }
+    ic.connect(PinRef { cell: input, pin: 3 }, pin(3, true, 0));
+    for k in 0..3 {
+        let out = ic.add_boundary("ICSigma100Out", Boundary::Out { digout: 8 + k as u16 });
+        ic.connect(pin(3, false, k), PinRef { cell: out, pin: 1 });
+    }
+    round_trips(&ic, input, &ids, &blocks, &[0, 1, 3]);
+}
+
+/// Programs whose NOPs were removed (Optimised mode's opt-in NOP elision) aren't required to be
+/// recognised, but Analyze reads them without failing. A crossover's NOPs are all needed (each
+/// separates a section's last MAC from the store of its result), so its runs stay intact and the
+/// aligned crossover is still found.
+#[test]
+fn nop_elided_programs_read_without_failing() {
+    use native::{Crossover, Gain, Mixer};
+    let blocks = [
+        NativeBlock::Crossover(Crossover { phase_aligned: true, ..Crossover::with_ways(2, 5) }),
+        NativeBlock::Gain(Gain::volume(4)),
+        NativeBlock::Mixer(Mixer::mix(1, 4, 2)),
+    ];
+    let opts = optimise::Options { elide_nops: true };
+    let mut partial = false;
+    for block in blocks {
+        let key = block.generator().structure_key();
+        let (p, report) =
+            optimise::compile_with(&design(&block), CompilerMode::Optimised, opts).expect("compiles");
+        let r = reconstruct(&p.program);
+        eprintln!(
+            "{key}: {} NOPs removed, {}/{} words",
+            report.nops_removed, r.matched_words, r.total_nonnop_words
+        );
+        assert!(r.matched_words <= r.total_nonnop_words, "{key}");
+        partial |= report.nops_removed > 0 && r.matched_words < r.total_nonnop_words;
+        if matches!(block, NativeBlock::Crossover(_)) {
+            assert_eq!(identified(&r, &blocks_of(&r), &block), Some("native"), "{key}");
+        }
+    }
+    assert!(partial, "no NOP-elided program left words unexplained");
+}
+
+/// `ic` (IC input `input`, native `blocks` placed as `ids`) round-trips through Analyze: every
+/// word explained, every block identified in order (`native`: those that must read as native
+/// cells), the wiring between the IC boundaries and the blocks read as native cells recovered,
+/// and every native coefficient named as the compiler names it.
+fn round_trips(ic: &Ic, input: u32, ids: &[u32], blocks: &[NativeBlock], native: &[usize]) {
+    let p = optimised(ic);
     let r = reconstruct(&p.program);
     assert_eq!(r.matched_words, r.total_nonnop_words, "every word explained");
     let found = blocks_of(&r);
     let names: Vec<String> = found.iter().map(|&k| r.cells[k].name()).collect();
     assert_eq!(found.len(), blocks.len(), "{names:?}");
     let mut native_at = vec![None; r.cells.len()];
-    for (b, (&k, block)) in found.iter().zip(&blocks).enumerate() {
+    for (b, (&k, block)) in found.iter().zip(blocks).enumerate() {
         let how = identified(&r, &[k], block);
         assert!(how.is_some(), "block {b} ({}) read as {}", block.generator().structure_key(), names[b]);
         if how == Some("native") {
             native_at[k] = Some(b);
         }
     }
-    // These share coefficients across channels in a way no SigmaStudio cell does (a 4-channel
-    // linked volume is SigmaStudio's 4-unit `SWGain1940DBAlg`, so it reads as that).
-    assert!([0, 1, 3, 4].iter().all(|&b| native_at[found[b]].is_some()), "{names:?}");
+    assert!(native.iter().all(|&b| native_at[found[b]].is_some()), "{names:?}");
     names_match(&r, &p).unwrap();
 
     // Wiring between the IC boundaries and the blocks read as native cells.
@@ -311,5 +398,84 @@ fn crossovers_of_every_way_count_are_recognised() {
             }
         }
     }
+    assert!(failures.is_empty(), "{} failures:\n{}", failures.len(), failures.join("\n"));
+}
+
+/// Phase-aligned crossovers (chained splits plus all-passes) of 3..=6 ways, Linkwitz-Riley 12 / 24
+/// / 48, both precisions, 1 and 2 channels, read back as one phase-aligned `Native.Crossover`.
+#[test]
+fn phase_aligned_crossovers_are_recognised() {
+    use sigma100::filter::CrossoverType::{self, *};
+    use sigma100::native::eq::Precision;
+    use sigma100::native::Crossover;
+    let mut failures = vec![];
+    let (mut checked, mut skipped) = (0, 0);
+    let started = std::time::Instant::now();
+    let aligned = |channels: u16, ways: usize, precision: Precision, types: &[CrossoverType]| {
+        let mut x = Crossover { precision, phase_aligned: true, ..Crossover::with_ways(channels, ways) };
+        for (k, s) in x.splits.iter_mut().enumerate() {
+            s.low_pass.ty = types[k % types.len()];
+            s.high_pass.ty = types[k % types.len()];
+        }
+        assert!(x.aligned());
+        x
+    };
+    let mut designs = vec![];
+    for ways in 3..=native::crossover::MAX_WAYS {
+        for channels in [1u16, 2] {
+            for precision in [Precision::Single, Precision::Double] {
+                for ty in [LinkwitzRiley12, LinkwitzRiley24, LinkwitzRiley48] {
+                    designs.push(aligned(channels, ways, precision, &[ty]));
+                }
+                // Splits of different orders.
+                designs.push(aligned(
+                    channels,
+                    ways,
+                    precision,
+                    &[LinkwitzRiley48, LinkwitzRiley12, LinkwitzRiley36],
+                ));
+            }
+        }
+    }
+    for x in designs {
+        let block = NativeBlock::Crossover(x.clone());
+        let tag = block.generator().structure_key();
+        // The steepest stereo designs don't fit the program memory.
+        let Ok((p, _)) = optimise::compile(&design(&block), CompilerMode::Optimised) else {
+            skipped += 1;
+            continue;
+        };
+        let r = reconstruct(&p.program);
+        checked += 1;
+        if r.matched_words != r.total_nonnop_words {
+            failures.push(format!("{tag}: {}/{} words", r.matched_words, r.total_nonnop_words));
+            continue;
+        }
+        let found = blocks_of(&r);
+        let names: Vec<String> = found.iter().map(|&k| r.cells[k].name()).collect();
+        if identified(&r, &found, &block) != Some("native") {
+            failures.push(format!("{tag}: read as {names:?}"));
+            continue;
+        }
+        let Some(NativeBlock::Crossover(got)) = &r.cells[found[0]].native else { unreachable!() };
+        if !got.phase_aligned
+            || got.ways() != x.ways()
+            || got.channels != x.channels
+            || got.precision != x.precision
+            || got
+                .splits
+                .iter()
+                .zip(&x.splits)
+                .any(|(a, b)| a.low_pass.ty != b.low_pass.ty || a.high_pass.ty != b.high_pass.ty)
+        {
+            failures.push(format!("{tag}: read as {got:?}"));
+            continue;
+        }
+        if let Err(e) = names_match(&r, &p) {
+            failures.push(format!("{tag}: {e}"));
+        }
+    }
+    eprintln!("{checked} phase-aligned crossovers in {:?} ({skipped} too large)", started.elapsed());
+    assert!(skipped < checked / 4, "{skipped} designs don't compile");
     assert!(failures.is_empty(), "{} failures:\n{}", failures.len(), failures.join("\n"));
 }

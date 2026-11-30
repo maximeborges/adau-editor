@@ -20,7 +20,8 @@ Analyze disassembles the program and matches every cell body the compiler can pr
 modulo address renaming: all catalog cells, every unit count of growable cells, oscillators,
 multi-band EQs, aux-ADC inputs and crossover bands (single and double precision). A match needs the
 same instruction fields, the same ROM constants and a one-to-one address mapping; wiring is
-recovered from the data addresses cells share. Bands regroup into 2- and 3-way crossovers.
+recovered from the data addresses cells share. Bands regroup into 2- and 3-way crossovers (and
+native crossovers of up to 6 ways, see below).
 
 The result lists the identified cells, the words it couldn't explain, and **Controllable params**:
 for each parameter-RAM address, the cell and coefficient it drives. That last list is what a
@@ -40,6 +41,19 @@ as **one node** (`Native.EQ [channels=2 precision=Double bands=5 …]`) with its
 the tunables (gains, frequencies) are in parameter RAM, at the addresses listed. The GPIO pins and
 aux-ADC channel a block uses and a delay's maximum length are read from the program as well.
 
+- **Crossovers.** A `Native.Crossover` of 2 to 6 ways comes back as one node with its way count,
+  channels, precision and each edge's section structure (edge types with the same sections, such
+  as Linkwitz-Riley 24 and Butterworth 24, compile to the same code; their coefficients tell them
+  apart). Its bands are matched one by one, every section structure in both precisions, and
+  regrouped: a channel's bands follow each other and every channel reuses the first one's
+  coefficients. **Phase-aligned** crossovers (3 ways and more, see
+  [CROSSOVER.md §6](internals/CROSSOVER.md#6-n-way-crossovers-native-block-no-sigmastudio-equivalent))
+  are recognised too and come back with `phase_aligned` on and each split's Linkwitz-Riley type.
+  Their splits are chained (each split runs on the previous split's high-pass) and every band
+  carries the all-passes of the splits above it, so a band's code depends on every split type
+  above it: these bands aren't probed ahead but generated for the section runs the program holds,
+  then regrouped by how each reads the previous one's high-pass.
+
 - **SigmaStudio first.** Many native blocks compile, at one channel, to exactly a SigmaStudio cell's
   code (a native gain *is* `Gain1940AlgNS`, a 4-channel linked volume *is* a 4-unit
   `SWGain1940DBAlg`). A program SigmaStudio could have compiled reads as SigmaStudio cells, and the
@@ -54,7 +68,9 @@ aux-ADC channel a block uses and a delay's maximum length are read from the prog
   block shares as that block.
 - **Limits.** EQs of more than 10 bands read as several native readings of up to 10 bands;
   mixers, muxes and demuxes beyond 8 × 8 only as SigmaStudio cells where their code coincides.
-  Programs whose NOPs were removed (Optimised mode's opt-in NOP elision) aren't recognised.
+  Programs whose NOPs were removed (Optimised mode's opt-in NOP elision) aren't recognised where
+  NOPs went: those words are listed as unexplained. A crossover keeps all its NOPs (each one
+  separates a section's MACs from its result's store), so crossovers still read back.
 
 Monitor needs nothing special for native blocks: a multi-channel block declares each coefficient
 once for all its channels, so an EQ band or crossover section is one biquad run whatever the

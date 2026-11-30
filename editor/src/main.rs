@@ -743,7 +743,8 @@ impl App {
                 // all other cells (incl. EQ + first-order, whose coeffs are already baked into
                 // params) use add.
                 Kind::Cell(n) => match &node.xover {
-                    Some(x) => Some(ic.add_crossover(n, x.to_engine())),
+                    // `repeat` is the channel count sharing the design (0 = SigmaStudio's mono cell).
+                    Some(x) => Some(ic.add_crossover_channels(n, x.to_engine(), node.repeat)),
                     // Growable "repeater" cells: pass the repeat-unit count so the engine generates
                     // the grown body (fan-in/out/paired channels). `Ic::add_repeated` treats
                     // `repeat < 2` as the base cell, so a cell left at its min still compiles as add.

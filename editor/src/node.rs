@@ -108,11 +108,13 @@ pub(crate) struct Node {
     pub(crate) gcurve: Option<sigma100::curves::GeneralCurve>,
     /// Edit `gcurve` as free-form breakpoints instead of threshold / ratio / knee.
     pub(crate) curve_breakpoints: bool,
-    /// Repeat-unit count for a growable "repeater" cell (`catalog::repeat(class).is_some()`), else
-    /// 0 (not applicable). Seeded to `Repeat::min` on creation. The node's `ins`/`outs` are derived
-    /// from this via `apply_repeat`, per the cell's `RepeatDir` (Inputs grow ins, Outputs grow outs,
-    /// Channels grow both). Add/Remove controls in the Properties panel adjust it (clamped to
-    /// `[min, max]`), re-deriving pins and pruning wires to now-removed pins.
+    /// Repeat-unit count for a growable "repeater" cell (`catalog::repeat(class).is_some()`); for a
+    /// crossover the number of channels sharing its design (0 = mono, else 2..=8, see
+    /// [`App::set_crossover_channels`]); else 0 (not applicable). Seeded to `Repeat::min` on
+    /// creation. The node's `ins`/`outs` are derived from this via `apply_repeat`, per the cell's
+    /// `RepeatDir` (Inputs grow ins, Outputs grow outs, Channels grow both). Add/Remove controls in
+    /// the Properties panel adjust it (clamped to `[min, max]`), re-deriving pins and pruning wires
+    /// to now-removed pins.
     pub(crate) repeat: u16,
     /// Id of the sub-diagram container this node lives in (`None` = the top-level diagram).
     pub(crate) parent: Option<u32>,
@@ -863,6 +865,17 @@ impl Node {
                 let labels = if is_input { ins } else { outs };
                 // real pin label from ADICtrls PinNameAtt where available, else P<n>
                 let label = labels.get(p).filter(|s| !s.is_empty()).map(|s| s.to_string());
+                // A multi-channel crossover repeats the mono cell's pins per channel (inputs, then
+                // each channel's bands): its band label plus the channel number.
+                if is_crossover(n) && self.repeat >= 2 && !labels.is_empty() {
+                    let (ch, base) =
+                        if is_input { (p, labels[0]) } else { (p / labels.len(), labels[p % labels.len()]) };
+                    // The full band name: `short_pin` would cut "Mid-Band Out" to a bare "Out".
+                    return (
+                        format!("{base} {}", ch + 1),
+                        format!("{n} {side}: {base}, channel {} (P{pn})", ch + 1),
+                    );
+                }
                 // Growable cells fan out beyond their single template pin label: number the grown
                 // side "In N"/"Out N" (reusing the base label where the catalog names just one pin).
                 let grows_here = grow_info(n).is_some_and(|r| match r.dir {
@@ -1072,6 +1085,24 @@ impl App {
         self.sel_nodes = vec![self.nodes.len() - 1];
         self.sel_wires.clear();
         self.next_id += 1;
+    }
+
+    /// Set crossover node `i`'s channel count to `channels` (clamped to 1 ..=
+    /// [`filter::CROSSOVER_MAX_CHANNELS`]; 1 = SigmaStudio's mono cell, stored as repeat 0). The
+    /// channels share the node's one design. Inputs are one per channel and outputs are grouped by
+    /// channel, so a remaining channel's pins keep their index: only wires to dropped channels go.
+    pub(crate) fn set_crossover_channels(&mut self, i: usize, channels: u16) {
+        let Some(Kind::Cell(class)) = self.nodes.get(i).map(|n| n.kind.clone()) else { return };
+        if self.nodes[i].xover.is_none() {
+            return;
+        }
+        let channels = channels.clamp(1, filter::CROSSOVER_MAX_CHANNELS);
+        let repeat = if channels >= 2 { channels } else { 0 };
+        let (ins, outs) = sigma100::support::pin_counts(&class, repeat);
+        let n = &mut self.nodes[i];
+        (n.repeat, n.ins, n.outs) = (repeat, ins, outs);
+        self.wires.retain(|w| !((w.to.0 == i && w.to.1 >= ins) || (w.from.0 == i && w.from.1 >= outs)));
+        self.sel_wires.clear();
     }
 
     /// Set node `i`'s repeat count to `new` (clamped to the cell's `[min, max]`), re-derive its

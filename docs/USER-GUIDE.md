@@ -259,7 +259,11 @@ buttons to change their number of inputs, outputs or channels.
 - **Crossovers** (2-way and 3-way): each edge has its own type (Linkwitz-Riley 12/24/36/48,
   Butterworth 12/18/24, Bessel 12/18/24), corner frequency and gain, plus Invert where SigmaStudio
   offers it. **Link Enable** ties neighbouring corners together. Drag the dot on the plot to move a
-  corner.
+  corner. **Channels** (1–8) splits several signals, e.g. left and right, with one crossover block:
+  all channels share its settings and use one set of coefficients on the DSP. The block then has
+  one input per channel and its outputs grouped by channel (stereo 2-way: Low Pass Out 1, High Pass
+  Out 1, Low Pass Out 2, High Pass Out 2). SigmaStudio has no such cell; 1 channel is SigmaStudio's
+  own crossover.
 - **EQ cells** and the **Parametric EQ (multi-band)**: per band choose peaking, shelves, low/high
   pass, band pass or notch, then set frequency, gain and Q (or drag the band's handle on the plot).
 - **Limiter**: threshold (dB), RMS time constant (dB/s) and decay, with the transfer curve.

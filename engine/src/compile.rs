@@ -422,11 +422,23 @@ struct Template {
 /// way from an in-memory IR string.
 fn cell_template(cell: &crate::schematic::CellInstance) -> Result<Template, String> {
     if let Some(d) = &cell.design {
-        let lines = if cell.cell_type.ends_with("AlgDP") {
-            crate::filter::crossover_ir_body_dp(d)
-        } else {
-            crate::filter::crossover_ir_body(d)
-        };
+        let dp = cell.cell_type.ends_with("AlgDP");
+        // A multi-channel crossover (`repeat` = channel count) reads the same `_in` once per band
+        // and channel, so its pins are named (`I{ch}_in` / `O{k}_out`) rather than positional.
+        if cell.repeat >= 2 {
+            if cell.repeat > crate::filter::CROSSOVER_MAX_CHANNELS {
+                return Err(format!(
+                    "{}: {} channels exceeds the maximum of {}",
+                    cell.cell_type,
+                    cell.repeat,
+                    crate::filter::CROSSOVER_MAX_CHANNELS
+                ));
+            }
+            let (lines, layout) = crate::filter::crossover_ir_body_channels(d, dp, cell.repeat);
+            return parse_named(lines.iter().map(|s| s.as_str()), &layout);
+        }
+        let lines =
+            if dp { crate::filter::crossover_ir_body_dp(d) } else { crate::filter::crossover_ir_body(d) };
         return parse_template_lines(lines.iter().map(|s| s.as_str()));
     }
     if let Some(bands) = &cell.eq_design {

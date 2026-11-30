@@ -169,7 +169,7 @@ fn add_cell(ic: &mut Ic, class: &str, repeat: u16) -> u32 {
             design.fc_low = 250.0;
             design.fc_high = 3000.0;
         }
-        ic.add_crossover(class, design)
+        ic.add_crossover_channels(class, design, repeat)
     } else if repeat >= 2 {
         ic.add_repeated(class, vec![0.5; base_params * repeat as usize], repeat)
     } else {

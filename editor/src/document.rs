@@ -58,6 +58,11 @@ pub(crate) fn node_from_doc(mut d: project::NodeDoc) -> Node {
     let lim = (cell && is_limiter(class)).then(|| d.limiter.unwrap_or_else(LimiterDesign::new));
     let repeat = match grow_info(class) {
         Some(r) if cell && !is_multiband_eq(class) => d.repeat.clamp(r.min, r.max),
+        // A crossover's channel count (0 = mono); a file without one is a mono crossover.
+        _ if xover.is_some() => match d.repeat.min(filter::CROSSOVER_MAX_CHANNELS) {
+            r if r >= 2 => r,
+            _ => 0,
+        },
         _ => 0,
     };
     let finite = |v: f32| if v.is_finite() { v } else { 0.0 };
@@ -671,6 +676,7 @@ mod tests {
 
         let mut app = App::new();
         app.add_node_at(Kind::Cell("CrossoverFilter3WayAlgSP".into()), Pos2::new(10.0, 20.0));
+        app.set_crossover_channels(0, 3);
         app.add_node_at(Kind::Cell(MULTIBAND_EQ_CLASS.into()), Pos2::new(30.0, 40.0));
         app.add_node_at(Kind::Cell("AdderAlg".into()), Pos2::new(50.0, 60.0));
         let adder = app.nodes.len() - 1;
@@ -691,6 +697,9 @@ mod tests {
         assert_eq!(dropped, 0);
         assert_eq!(loaded.to_doc().to_bytes(), bytes);
         assert_eq!(loaded.nodes[adder].ins, app.nodes[adder].ins);
+        // The crossover's channel count (and so its pins) survives.
+        let xo = &loaded.nodes[0];
+        assert_eq!((xo.repeat, xo.ins, xo.outs), (3, 3, 9));
         assert_eq!(loaded.next_id, app.next_id);
         assert_eq!(loaded.hw.emit_registers, app.hw.emit_registers);
         let _ = std::fs::remove_dir_all(cfg);

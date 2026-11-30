@@ -69,6 +69,8 @@ fn rich_doc() -> project::ProjectFile {
     for (k, c) in classes.iter().enumerate() {
         app.add_node_at(Kind::Cell(c.to_string()), Pos2::new(40.0 * k as f32, 30.0 * k as f32));
     }
+    // A stereo crossover (channel count stored in `repeat`).
+    app.set_crossover_channels(0, 2);
     app.add_node_at(Kind::In { mode: InMode::I2s }, Pos2::ZERO);
     app.add_node_at(Kind::Out { digout: 8 }, Pos2::ZERO);
     let last = app.nodes.len();

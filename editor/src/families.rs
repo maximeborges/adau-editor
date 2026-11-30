@@ -765,6 +765,10 @@ impl App {
                     new.relayout(l);
                 }
             }
+        } else if old.xover.is_some() && new.xover.is_some() && old.repeat >= 2 {
+            // A multi-channel crossover keeps its channel count across ways / precision.
+            new.repeat = old.repeat;
+            (new.ins, new.outs) = sigma100::support::pin_counts(class, new.repeat);
         }
         // Controls with the same label (and unit) keep their values, clamped to the new range.
         if let (Some(ol), Some(nl)) = (old.layout(), new.layout()) {
@@ -900,8 +904,8 @@ impl App {
         (!lost.is_empty()).then(|| format!("Not carried over: {}.", lost.join("; ")))
     }
 
-    /// The variant selectors of node `i`'s family, shown at the top of its panel. True when the node
-    /// was just switched to another variant.
+    /// The variant selectors of node `i`'s family, shown at the top of its panel (plus a crossover's
+    /// channel count). True when the node was just switched to another variant or channel count.
     pub(crate) fn family_selectors(&mut self, ui: &mut egui::Ui, i: usize, class: &str) -> bool {
         let Some(fam) = family_of(class) else { return false };
         let Some(current) = fam.attrs_of(class).map(|v| v.to_vec()) else { return false };
@@ -986,7 +990,37 @@ impl App {
                 });
             }
         });
+        // A crossover's channel count is not a class but the node's repeat count: N channels share
+        // the one design and its coefficients (see `App::set_crossover_channels`).
+        let mut channels_pick = None;
+        if self.nodes[i].xover.is_some() {
+            let cur = self.nodes[i].repeat.max(1);
+            ui.horizontal(|ui| {
+                ui.add_sized(
+                    [label_w, ui.spacing().interact_size.y],
+                    egui::Label::new("Channels").truncate(),
+                )
+                .on_hover_text("Signals split by this one design, sharing its coefficients");
+                egui::ComboBox::from_id_salt(("xover_channels", self.nodes[i].id))
+                    .selected_text(cur.to_string())
+                    .width(ctl_w)
+                    .show_ui(ui, |ui| {
+                        for v in 1..=filter::CROSSOVER_MAX_CHANNELS {
+                            if ui.add(egui::Button::selectable(cur == v, v.to_string())).clicked() && v != cur
+                            {
+                                channels_pick = Some(v);
+                            }
+                        }
+                    });
+            });
+        }
         ui.separator();
+        if let Some(v) = channels_pick {
+            self.set_crossover_channels(i, v);
+            let what = if v == 1 { "1 channel".to_string() } else { format!("{v} channels") };
+            self.set_status(format!("Crossover now splits {what} with one shared design."));
+            return true;
+        }
         let Some((c, _)) = target else { return false };
         let note = self.swap_class(i, &c);
         let title = cell_title(&c);
@@ -1137,6 +1171,66 @@ mod tests {
                 }
             }
         }
+        let _ = std::fs::remove_dir_all(cfg);
+    }
+
+    /// A stereo crossover is one node: one design, one coefficient set, pins by channel; its channel
+    /// count survives a 2-way ↔ 3-way swap (wires follow their band by label) and lowering it drops
+    /// only the removed channel's wires.
+    #[test]
+    fn multi_channel_crossover_shares_one_design() {
+        let cfg = std::env::temp_dir().join(format!("adau-editor-test-xoch-{}", std::process::id()));
+        std::env::set_var("XDG_CONFIG_HOME", &cfg);
+        let mut app = App::new();
+        app.add_node_at(Kind::In { mode: InMode::I2s }, Pos2::ZERO);
+        app.add_node_at(Kind::Cell("CrossoverFilter2WayAlgDP".into()), Pos2::new(200.0, 0.0));
+        for k in 0..4 {
+            app.add_node_at(Kind::Out { digout: 8 + k }, Pos2::new(400.0, 60.0 * k as f32));
+        }
+        app.set_crossover_channels(1, 2);
+        let labels = |app: &App, input: bool| -> Vec<String> {
+            let n = &app.nodes[1];
+            (0..if input { n.ins } else { n.outs }).map(|p| n.pin_meta(input, p).0).collect()
+        };
+        assert_eq!(labels(&app, true), ["Input Signal 1", "Input Signal 2"]);
+        assert_eq!(
+            labels(&app, false),
+            ["Low Pass Out 1", "High Pass Out 1", "Low Pass Out 2", "High Pass Out 2"]
+        );
+        let wire = |from, to| Wire { from, to, elbow: false, bend: None, route: Vec::new() };
+        app.wires.push(wire((0, 0), (1, 0)));
+        app.wires.push(wire((0, 1), (1, 1)));
+        for k in 0..4 {
+            app.wires.push(wire((1, k), (2 + k, 0)));
+        }
+
+        let ic = app.build_ic();
+        let xo: Vec<_> = ic.cells.iter().filter(|c| c.design.is_some()).collect();
+        assert_eq!(xo.len(), 1, "one crossover cell");
+        assert_eq!(xo[0].repeat, 2);
+        let prog = compile::compile_ic(&ic).expect("stereo crossover compiles");
+        let one_set = app.nodes[1].xover.as_ref().unwrap().to_engine().coeff_layout(None).len();
+        assert_eq!(prog.spi_map.len(), one_set, "one coefficient set in parameter RAM");
+        // Left only: the left bands (DAC0/1) carry it, the right bands (DAC2/3) stay silent.
+        let mut sim = sigma100::sim::Sim::new(&prog);
+        let out = sim.run(500, |n| vec![if n % 50 < 25 { 1 << 20 } else { -(1 << 20) }, 0]);
+        let heard = |d: usize| out.iter().any(|o| o[d] != 0);
+        assert!(heard(8) && heard(9) && !heard(10) && !heard(11));
+
+        app.swap_class(1, "CrossoverFilter3WayAlgDP");
+        assert_eq!((app.nodes[1].repeat, app.nodes[1].ins, app.nodes[1].outs), (2, 2, 6));
+        assert_eq!(labels(&app, false)[1], "Mid-Band Out 1");
+        let mut outs: Vec<(usize, usize)> =
+            app.wires.iter().filter(|w| w.from.0 == 1).map(|w| (w.from.1, w.to.0)).collect();
+        outs.sort();
+        assert_eq!(outs, [(0, 2), (2, 3), (3, 4), (5, 5)], "each band wire kept on its band");
+        compile::compile_ic(&app.build_ic()).expect("stereo 3-way compiles");
+
+        app.set_crossover_channels(1, 1);
+        assert_eq!((app.nodes[1].repeat, app.nodes[1].ins, app.nodes[1].outs), (0, 1, 3));
+        assert_eq!(labels(&app, false)[0], "Low Pass Out", "mono pins are the SigmaStudio cell's");
+        assert_eq!(app.wires.len(), 3, "channel 0's input, low and high wires kept");
+        compile::compile_ic(&app.build_ic()).expect("mono compiles");
         let _ = std::fs::remove_dir_all(cfg);
     }
 

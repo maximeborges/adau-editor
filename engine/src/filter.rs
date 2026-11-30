@@ -1019,42 +1019,103 @@ fn crossover_body(x: &Crossover, dp: bool) -> Vec<String> {
     for _ in 0..bands.len() {
         lines.push("#define_data _out auto".to_string());
     }
+    crossover_invert_coeffs(x, &mut lines);
+    let outs = vec!["_out".to_string(); bands.len()];
+    crossover_channel(x, &bands, dp, "_in", &outs, "", true, &mut lines);
+    lines
+}
+
+/// Most channels one multi-channel crossover cell carries (`CellInstance::repeat`).
+pub const CROSSOVER_MAX_CHANNELS: u16 = 8;
+
+/// The body of a `channels`-channel crossover cell (2 ≤ `channels` ≤ [`CROSSOVER_MAX_CHANNELS`]):
+/// one mono `crossover_body` per channel, all reading the ONE coefficient set declared by
+/// channel 0, so the channels share a design and its parameter RAM (SigmaStudio has no such cell;
+/// it is the stereo / multi-channel form of its crossover, validated functionally in the
+/// simulator). Returns the IR lines and the named-pin layout for `compile::parse_named`: inputs
+/// `I{ch}_in` first, then outputs by channel, `O{ch·bands + band}_out` (LOW, MID if 3-way, HIGH per channel).
+///
+/// Channel 0's state keeps the mono names; channel `c ≥ 1` tags each state name `_c{c}` so every
+/// data slot stays unique within the cell. Coefficient names (and so the `spi_map`) are the mono
+/// cell's, in the same order, so the design's [`Crossover::coeff_layout`] still fills them.
+pub fn crossover_ir_body_channels(x: &Crossover, dp: bool, channels: u16) -> (Vec<String>, String) {
+    let bands = x.bands();
+    let nb = bands.len();
+    let ch_n = channels as usize;
+    let mut lines = vec!["START_CELL".to_string()];
+    let mut layout: Vec<String> = Vec::new();
+    for ch in 0..ch_n {
+        lines.push(format!("#define_data I{ch}_in auto"));
+        layout.push(format!("I{ch}"));
+    }
+    for o in 0..ch_n * nb {
+        lines.push(format!("#define_data O{o}_out auto"));
+        layout.push(format!("O{o}"));
+    }
+    crossover_invert_coeffs(x, &mut lines);
+    for ch in 0..ch_n {
+        let outs: Vec<String> = (0..nb).map(|b| format!("O{}_out", ch * nb + b)).collect();
+        let tag = if ch == 0 { String::new() } else { format!("_c{ch}") };
+        crossover_channel(x, &bands, dp, &format!("I{ch}_in"), &outs, &tag, ch == 0, &mut lines);
+    }
+    (lines, layout.join(" "))
+}
+
+/// The polarity coefficients every crossover declares ahead of its sections.
+fn crossover_invert_coeffs(x: &Crossover, lines: &mut Vec<String>) {
     lines.push("#define_spi_coeff LowInvert_@inst @auto_coeff".to_string());
     if x.ways == Ways::Three {
         lines.push("#define_spi_coeff HighInvert_@inst @auto_coeff".to_string());
     }
+}
 
+/// One channel of a crossover body (see [`crossover_body`]): reads `input`, writes band `b` to
+/// `outs[b]`, names its state with `tag` after the section number, and declares the section
+/// coefficients only when `coeffs` (the first channel; the others read the same ones).
+#[allow(clippy::too_many_arguments)]
+fn crossover_channel(
+    x: &Crossover,
+    bands: &[Vec<Biquad>],
+    dp: bool,
+    input: &str,
+    outs: &[String],
+    tag: &str,
+    coeffs: bool,
+    lines: &mut Vec<String>,
+) {
     let mut num = 0usize;
     for (band_i, band) in bands.iter().enumerate() {
         let first = num;
         for (i, bq) in band.iter().enumerate() {
             let fo = is_first_order_section(bq);
-            for k in ["B0", "B1", "A1"] {
-                lines.push(format!("#define_spi_coeff {k}_{num}_@inst @auto_coeff"));
-            }
-            if !fo {
-                for k in ["B2", "A2"] {
+            if coeffs {
+                for k in ["B0", "B1", "A1"] {
                     lines.push(format!("#define_spi_coeff {k}_{num}_@inst @auto_coeff"));
+                }
+                if !fo {
+                    for k in ["B2", "A2"] {
+                        lines.push(format!("#define_spi_coeff {k}_{num}_@inst @auto_coeff"));
+                    }
                 }
             }
             if i == 0 {
                 if !fo {
-                    lines.push(format!("#define_data biquad_in_zm2_{num}_@inst auto"));
+                    lines.push(format!("#define_data biquad_in_zm2_{num}{tag}_@inst auto"));
                 }
-                lines.push(format!("#define_data biquad_in_zm1_{num}_@inst auto"));
-                lines.push(format!("#define_data biquad_in_zm0_{num}_@inst auto"));
+                lines.push(format!("#define_data biquad_in_zm1_{num}{tag}_@inst auto"));
+                lines.push(format!("#define_data biquad_in_zm0_{num}{tag}_@inst auto"));
             }
             lines.push("#set_shiftreg_len 2".to_string());
             for z in [2, 1, 0] {
-                lines.push(format!("#define_data biquad_zm{z}_{num}_@inst auto"));
+                lines.push(format!("#define_data biquad_zm{z}_{num}{tag}_@inst auto"));
             }
             lines.push("#end_set_shiftreg".to_string());
             if dp {
                 if !fo {
-                    lines.push(format!("#define_data biquad_zm2_lo_{num}_@inst auto"));
+                    lines.push(format!("#define_data biquad_zm2_lo_{num}{tag}_@inst auto"));
                 }
-                lines.push(format!("#define_data biquad_zm1_lo_{num}_@inst auto"));
-                lines.push(format!("#define_data biquad_zm0_lo_{num}_@inst auto"));
+                lines.push(format!("#define_data biquad_zm1_lo_{num}{tag}_@inst auto"));
+                lines.push(format!("#define_data biquad_zm0_lo_{num}{tag}_@inst auto"));
             }
             num += 1;
         }
@@ -1064,28 +1125,30 @@ fn crossover_body(x: &Crossover, dp: bool) -> Vec<String> {
             (Ways::Three, 2) => "HighInvert_@inst",
             _ => "2_POW_P0",
         };
-        lines.push(format!("accum0 = 0 + coeff[{tap}] * data[_in];"));
+        lines.push(format!("accum0 = 0 + coeff[{tap}] * data[{input}];"));
         lines.push("nop".to_string());
-        lines.push(format!("data[biquad_in_zm0_{first}_@inst] = accum0"));
+        lines.push(format!("data[biquad_in_zm0_{first}{tag}_@inst] = accum0"));
 
         for (j, bq) in band.iter().enumerate() {
             let fo = is_first_order_section(bq);
             let n = first + j;
             if dp {
-                lines.push(format!("accum0 = 0 + coeff[A1_{n}_@inst] * data[biquad_zm1_lo_{n}_@inst];"));
+                lines.push(format!("accum0 = 0 + coeff[A1_{n}_@inst] * data[biquad_zm1_lo_{n}{tag}_@inst];"));
                 if !fo {
                     lines.push(format!(
-                        "accum0 = accum0 + coeff[A2_{n}_@inst] * data[biquad_zm2_lo_{n}_@inst];"
+                        "accum0 = accum0 + coeff[A2_{n}_@inst] * data[biquad_zm2_lo_{n}{tag}_@inst];"
                     ));
                 }
                 lines.push(format!(
-                    "accum0 = accum0_shiftright23 + coeff[A1_{n}_@inst] * data[biquad_zm1_{n}_@inst];"
+                    "accum0 = accum0_shiftright23 + coeff[A1_{n}_@inst] * data[biquad_zm1_{n}{tag}_@inst];"
                 ));
             } else {
-                lines.push(format!("accum0 = 0 + coeff[A1_{n}_@inst] * data[biquad_zm1_{n}_@inst];"));
+                lines.push(format!("accum0 = 0 + coeff[A1_{n}_@inst] * data[biquad_zm1_{n}{tag}_@inst];"));
             }
             if !fo {
-                lines.push(format!("accum0 = accum0 + coeff[A2_{n}_@inst] * data[biquad_zm2_{n}_@inst];"));
+                lines.push(format!(
+                    "accum0 = accum0 + coeff[A2_{n}_@inst] * data[biquad_zm2_{n}{tag}_@inst];"
+                ));
             }
             let (x0, x1, x2) = if j == 0 {
                 (format!("biquad_in_zm0_{n}"), format!("biquad_in_zm1_{n}"), format!("biquad_in_zm2_{n}"))
@@ -1096,22 +1159,21 @@ fn crossover_body(x: &Crossover, dp: bool) -> Vec<String> {
                     format!("biquad_zm2_{}", n - 1),
                 )
             };
-            lines.push(format!("accum0 = accum0 + coeff[B0_{n}_@inst]*data[{x0}_@inst];"));
-            lines.push(format!("accum0 = accum0 + coeff[B1_{n}_@inst]*data[{x1}_@inst];"));
+            lines.push(format!("accum0 = accum0 + coeff[B0_{n}_@inst]*data[{x0}{tag}_@inst];"));
+            lines.push(format!("accum0 = accum0 + coeff[B1_{n}_@inst]*data[{x1}{tag}_@inst];"));
             if !fo {
-                lines.push(format!("accum0 = accum0 + coeff[B2_{n}_@inst]*data[{x2}_@inst];"));
+                lines.push(format!("accum0 = accum0 + coeff[B2_{n}_@inst]*data[{x2}{tag}_@inst];"));
             }
             lines.push("nop".to_string());
-            lines.push(format!("data[biquad_zm0_{n}_@inst] = accum0;"));
+            lines.push(format!("data[biquad_zm0_{n}{tag}_@inst] = accum0;"));
             if j == band.len() - 1 {
-                lines.push("data[_out] = accum0;".to_string());
+                lines.push(format!("data[{}] = accum0;", outs[band_i]));
             }
             if dp {
-                lines.push(format!("data[biquad_zm0_lo_{n}_@inst] = accum0_shiftleft23;"));
+                lines.push(format!("data[biquad_zm0_lo_{n}{tag}_@inst] = accum0_shiftleft23;"));
             }
         }
     }
-    lines
 }
 
 /// Append one biquad section's IR (state delay lines + a direct-form-I MAC block) using the

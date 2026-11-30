@@ -41,7 +41,9 @@ pub struct CellInstance {
     /// Repeat-unit count for a "repeater" cell (adders/mixers grow inputs, splitters grow outputs,
     /// per-channel gain/mute/delay grow channels). `0` (or `1`) means the base/un-grown cell — the
     /// static catalog template as-is. `>= 2` grows the body to N repeat units; see
-    /// `compile::cell_template` and `catalog::repeat`. Ignored for non-repeater cells.
+    /// `compile::cell_template` and `catalog::repeat`. For a crossover cell (`design` set) it is the
+    /// channel count sharing the design (`< 2` = SigmaStudio's mono cell). Ignored for other
+    /// non-repeater cells.
     pub repeat: u16,
     /// Contents of the cell's reserved coefficient blocks (`#increment_autocoeff N` in its
     /// template), in template order: the tail of a multi-word table (e.g. the 32 words of a
@@ -144,6 +146,20 @@ impl Ic {
     /// coefficients are generated from `design`; returns its id. `params` is left empty — the
     /// coeff values come from `design.coeff_layout()` at compile time.
     pub fn add_crossover(&mut self, cell_type: &str, design: impl Into<crate::filter::Crossover>) -> u32 {
+        self.add_crossover_channels(cell_type, design, 1)
+    }
+
+    /// Add a crossover cell splitting `channels` signals with ONE design: inputs P1..P`channels`,
+    /// then the outputs by channel (channel 0's LOW, MID if 3-way and HIGH, then channel 1's, …). Every
+    /// channel reads the same coefficients, so the cell takes one set of parameter RAM. `channels`
+    /// ≤ 1 is SigmaStudio's mono cell, exactly as [`Ic::add_crossover`]. See
+    /// [`crate::filter::crossover_ir_body_channels`].
+    pub fn add_crossover_channels(
+        &mut self,
+        cell_type: &str,
+        design: impl Into<crate::filter::Crossover>,
+        channels: u16,
+    ) -> u32 {
         let id = self.cells.len() as u32;
         self.cells.push(CellInstance {
             id,
@@ -152,7 +168,7 @@ impl Ic {
             boundary: None,
             design: Some(design.into()),
             eq_design: None,
-            repeat: 0,
+            repeat: if channels >= 2 { channels } else { 0 },
             ..Default::default()
         });
         id

@@ -301,3 +301,8 @@ and `spi_map`. The editor side (`multi_channel_crossover_shares_one_design` in
 count surviving a 2-way ↔ 3-way swap (wires follow their band) and a save/load round trip.
 
 The `.dspproj` import only meets mono cells, which it imports unchanged.
+
+The native block `Native.Crossover` ([NATIVE.md](NATIVE.md#crossover-nativecrossover-nativecrossoverrs))
+wraps this body with an explicit channel count and, by default, folds each band's polarity into its
+first section so the per-band input taps go (`filter::crossover_ir_body_folded`); the SigmaStudio
+cells above compile unchanged.

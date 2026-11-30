@@ -15,6 +15,7 @@ mod channels;
 pub mod clipper;
 pub mod compressor;
 pub mod crossfade;
+pub mod crossover;
 pub mod dc;
 pub mod delay;
 pub mod eq;
@@ -29,6 +30,7 @@ pub mod volume;
 pub use clipper::Clipper;
 pub use compressor::{Compressor, Detector};
 pub use crossfade::Crossfade;
+pub use crossover::Crossover;
 pub use dc::Dc;
 pub use delay::Delay;
 pub use eq::Equalizer;
@@ -88,6 +90,8 @@ pub enum NativeBlock {
     Delay(Delay),
     /// [`Compressor`]: N-channel compressor / limiter / gate, RMS or peak, linked or per channel.
     Compressor(Compressor),
+    /// [`Crossover`]: N-channel 2- or 3-way crossover, SP/DP, one shared design.
+    Crossover(Crossover),
 }
 
 /// Default settings of a block with the given channel count.
@@ -111,6 +115,7 @@ const REGISTRY: &[(&str, DefaultFn)] = &[
     (mux::DEMUX_CLASS, |channels| NativeBlock::Demux(Demux { channels, ..Demux::default() })),
     (delay::CLASS, |channels| NativeBlock::Delay(Delay { channels, ..Delay::default() })),
     (compressor::CLASS, compressor::compressor_preset),
+    (crossover::CLASS, |channels| NativeBlock::Crossover(Crossover::two_way(channels))),
 ];
 
 /// A toolbox entry that places a registered class with preset settings. Several entries can share
@@ -164,6 +169,12 @@ pub const PRESETS: &[Preset] = &[
     Preset { label: "Compressor", class: compressor::CLASS, build: compressor::compressor_preset },
     Preset { label: "Limiter", class: compressor::CLASS, build: compressor::limiter_preset },
     Preset { label: "Noise gate", class: compressor::CLASS, build: compressor::gate_preset },
+    Preset { label: "Crossover 2-way", class: crossover::CLASS, build: REGISTRY[14].1 },
+    Preset {
+        label: "Crossover 3-way",
+        class: crossover::CLASS,
+        build: |c| NativeBlock::Crossover(Crossover::three_way(c)),
+    },
 ];
 
 /// Every registered native class, in toolbox order.
@@ -195,6 +206,7 @@ impl NativeBlock {
             NativeBlock::Demux(d) => d,
             NativeBlock::Delay(g) => g,
             NativeBlock::Compressor(g) => g,
+            NativeBlock::Crossover(x) => x,
         }
     }
 
@@ -215,6 +227,7 @@ impl NativeBlock {
             NativeBlock::Demux(d) => d,
             NativeBlock::Delay(g) => g,
             NativeBlock::Compressor(g) => g,
+            NativeBlock::Crossover(x) => x,
         }
     }
 

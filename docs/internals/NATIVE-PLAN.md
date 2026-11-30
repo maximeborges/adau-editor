@@ -75,7 +75,7 @@ native versions exist).
 | N2 | Editor framework (node / project fields, generic panel, native toolbox + checkbox, `build_ic`) | N1 | ⏳ |
 | N3 | Gain family: Volume, Mute, Polarity, DC, Clipper ([NATIVE.md](NATIVE.md#gain-family-n3)), Output trim | N2 | engine ✅ (Output trim ⏳) · editor ⏳ |
 | N4 | EQ family: Parametric EQ, Filter, First-order, DC blocker, Tone (`Native.EQ` + presets, `Native.FirstOrder`) | N2 | engine ✅ / editor ⏳ |
-| N5 | Crossover as a native block (explicit `channels`, band-gain folding) | N2 | ⏳ |
+| N5 | Crossover as a native block (`Native.Crossover`: explicit `channels`, polarity folding, no input taps; [NATIVE.md](NATIVE.md#crossover-nativecrossover-nativecrossoverrs)) | N2 | engine ✅ / editor ⏳ |
 | N6 | Mixer, Crossfade, Mux, Demux (`Native.Mixer`, `Native.Crossfade`, `Native.Mux`, `Native.Demux`) | N2 | engine ✅ / editor ⏳ |
 | N7 | Delay ([NATIVE.md](NATIVE.md#delay-nativedelay-nativedelayrs)), Fractional delay | N2 | Delay: engine ✅ / editor ⏳ · Fractional delay ⏳ (control semantics unconfirmed) |
 | N8 | Sources | N2 | ⏳ |
@@ -94,6 +94,7 @@ native versions exist).
 - Coefficient naming and addresses become an API: frozen in N1 (`{Block}{ord}_{coeff}`, see
   [NATIVE.md](NATIVE.md#coefficient-names-spi_map)).
 - Folding changes rounding: Optimised only, with stated tolerances.
-- The crossover currently stores its channel count in `repeat`; N5 moves it to `channels`,
-  converting on load.
+- SigmaStudio crossover cells keep their channel count in `repeat`; `Native.Crossover` has an
+  explicit `channels`. Existing projects are not converted on load; "convert to native" (C1) maps
+  them (`native::Crossover::from_design`).
 - Meters on hardware are blocked on [LIVE-READBACK-PLAN.md](LIVE-READBACK-PLAN.md).

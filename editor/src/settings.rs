@@ -370,6 +370,19 @@ mod tests {
         // The blocks merged into Native.Gain become the Gain preset doing their job.
         let favs = favorites_from("native:Volume\nnative:Mute\nNative.Polarity\nnative:Polarity\n");
         assert_eq!(favs, ["native:Volume (clickless)", "native:Gain"]);
+        // The blocks and presets merged into Native.Mixer become the mixer preset doing their job.
+        let favs = favorites_from(
+            "native:Mixer 2→1\nnative:Stereo mixer 4→2\nnative:Mux\nNative.Mux\nnative:Mux (clickless)\n\
+             native:Demux\nNative.Demux\nNative.Crossfade\nnative:Crossfade\n",
+        );
+        assert_eq!(favs, ["native:Mixer", "native:Source select", "native:Router", "native:Crossfade"]);
+        // Every key the old favorites map to is a toolbox entry.
+        let keys: Vec<String> = catalog_entries().iter().map(|e| e.key()).collect();
+        for k in
+            favorites_from("native:Volume\nNative.Polarity\nnative:Mux\nNative.Demux\nnative:Mixer 2→1\n")
+        {
+            assert!(keys.contains(&k), "{k}");
+        }
     }
 
     #[test]

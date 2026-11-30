@@ -386,13 +386,20 @@ pub(crate) fn entry_for(class: &str) -> Option<&'static CatEntry> {
 
 /// The toolbox key that leads to `class`: its family's entry for a family variant, a native class's
 /// default preset, else itself. Also maps a key saved by an older build: a native class name
-/// (`Native.Gain`) becomes its default preset's key, and a block merged into `Native.Gain`
+/// (`Native.Gain`) becomes its default preset's key, a block merged into `Native.Gain`
 /// (`Native.Volume`, `Native.Mute`, `Native.Polarity`, by class or preset key) the Gain preset
-/// that does its job.
+/// that does its job, and a block or preset merged into `Native.Mixer` (`Native.Mux`,
+/// `Native.Demux`, `Native.Crossfade`; the presets "Mixer 2→1", "Stereo mixer 4→2", "Mux",
+/// "Mux (clickless)", "Demux") the mixer preset that does its job.
 pub(crate) fn toolbox_key(class: &str) -> String {
+    let preset = |label: &str| format!("{NATIVE_KEY}{label}");
     match class.strip_prefix(NATIVE_KEY).or_else(|| class.strip_prefix(sigma100::native::PREFIX)) {
-        Some("Volume" | "Mute") => return format!("{NATIVE_KEY}Volume (clickless)"),
-        Some("Polarity") => return format!("{NATIVE_KEY}Gain"),
+        Some("Volume" | "Mute") => return preset("Volume (clickless)"),
+        Some("Polarity") => return preset("Gain"),
+        Some("Mixer 2→1" | "Stereo mixer 4→2") => return preset("Mixer"),
+        Some("Mux" | "Mux (clickless)") => return preset("Source select"),
+        Some("Demux") => return preset("Router"),
+        Some("Crossfade") => return preset("Crossfade"),
         _ => {}
     }
     if let Some(p) = default_preset(class) {

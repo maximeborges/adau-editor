@@ -104,6 +104,97 @@ impl Biquad {
         let (re, im) = self.response_complex(freq, fs);
         10.0 * (re * re + im * im).log10()
     }
+
+    /// Complex frequency response at `freq` Hz for sample rate `fs`.
+    pub fn response(&self, freq: f64, fs: f64) -> Complex {
+        let (re, im) = self.response_complex(freq, fs);
+        Complex { re, im }
+    }
+
+    /// The section as the core runs it: every stored coefficient (`B0, B1, A1, B2, A2`) rounded to
+    /// 5.23 as parameter RAM holds it.
+    pub fn quantised(&self) -> Biquad {
+        let q = |v: f64| crate::Q5_23::from_f64(v).to_f64();
+        Biquad::from_adau(self.to_adau().map(q))
+    }
+
+    /// The all-pass with this section's poles: `(a2 + a1 z⁻¹ + z⁻²) / (1 + a1 z⁻¹ + a2 z⁻²)`, or
+    /// `(a1 + z⁻¹) / (1 + a1 z⁻¹)` for a first-order section (`b2 == a2 == 0`). Unity gain at DC.
+    pub fn allpass_of(&self) -> Biquad {
+        if is_first_order_section(self) {
+            Biquad { b0: self.a1, b1: 1.0, b2: 0.0, a1: self.a1, a2: 0.0 }
+        } else {
+            Biquad { b0: self.a2, b1: self.a1, b2: 1.0, a1: self.a1, a2: self.a2 }
+        }
+    }
+}
+
+/// A complex number: a frequency response value.
+#[derive(Copy, Clone, Debug, PartialEq, Default)]
+pub struct Complex {
+    pub re: f64,
+    pub im: f64,
+}
+
+impl Complex {
+    /// 0.
+    pub const ZERO: Complex = Complex { re: 0.0, im: 0.0 };
+    /// 1.
+    pub const ONE: Complex = Complex { re: 1.0, im: 0.0 };
+
+    /// `|z|`.
+    pub fn abs(self) -> f64 {
+        self.re.hypot(self.im)
+    }
+
+    /// `20·log10 |z|` (dB).
+    pub fn db(self) -> f64 {
+        10.0 * (self.re * self.re + self.im * self.im).log10()
+    }
+
+    /// The phase, in degrees (−180..=180).
+    pub fn phase_deg(self) -> f64 {
+        self.im.atan2(self.re).to_degrees()
+    }
+}
+
+impl core::ops::Add for Complex {
+    type Output = Complex;
+    fn add(self, o: Complex) -> Complex {
+        Complex { re: self.re + o.re, im: self.im + o.im }
+    }
+}
+
+impl core::ops::Sub for Complex {
+    type Output = Complex;
+    fn sub(self, o: Complex) -> Complex {
+        Complex { re: self.re - o.re, im: self.im - o.im }
+    }
+}
+
+impl core::ops::Mul for Complex {
+    type Output = Complex;
+    fn mul(self, o: Complex) -> Complex {
+        Complex { re: self.re * o.re - self.im * o.im, im: self.re * o.im + self.im * o.re }
+    }
+}
+
+impl core::ops::Mul<f64> for Complex {
+    type Output = Complex;
+    fn mul(self, k: f64) -> Complex {
+        Complex { re: self.re * k, im: self.im * k }
+    }
+}
+
+impl core::iter::Sum for Complex {
+    fn sum<I: Iterator<Item = Complex>>(it: I) -> Complex {
+        it.fold(Complex::ZERO, |a, b| a + b)
+    }
+}
+
+/// Complex response of a whole cascade at `freq` Hz.
+pub fn cascade_response(cascade: &[Biquad], freq: f64, fs: f64) -> Complex {
+    cascade.iter().fold(Complex::ONE, |acc, b| acc * b.response(freq, fs))
 }
 
 /// Low-pass or high-pass selection.
@@ -230,6 +321,34 @@ impl CrossoverType {
             LinkwitzRiley36 | LinkwitzRiley48 => 4,
         }
     }
+
+    /// Whether this is a Linkwitz-Riley type: a Butterworth response twice over, so a low-pass and
+    /// a high-pass of this type at one corner add up to an all-pass ([`linkwitz_riley_allpass`]).
+    pub fn is_linkwitz_riley(self) -> bool {
+        use CrossoverType::*;
+        matches!(self, LinkwitzRiley12 | LinkwitzRiley24 | LinkwitzRiley36 | LinkwitzRiley48)
+    }
+
+    /// Whether the all-pass of a Linkwitz-Riley split of this type is the low-pass *minus* the
+    /// high-pass (Linkwitz-Riley 12 and 36, built on odd-order Butterworths, whose bands are in
+    /// opposite phase at the corner) rather than their sum.
+    pub fn allpass_is_difference(self) -> bool {
+        matches!(self, CrossoverType::LinkwitzRiley12 | CrossoverType::LinkwitzRiley36)
+    }
+}
+
+/// The all-pass a Linkwitz-Riley split of type `ty` at `freq` adds up to: with the Butterworth
+/// denominator `B` its low-pass `1/B²` and high-pass `sⁿ·sⁿ/B²` share, `LP ± HP = B(−s)/B(s)` (sum
+/// for an even Butterworth order, difference for odd, [`CrossoverType::allpass_is_difference`]).
+/// The bilinear transform keeps the identity, so digitally it is one all-pass section per distinct
+/// Butterworth section ([`Biquad::allpass_of`]): the first half of the edge's sections. `None` for
+/// any other type.
+pub fn linkwitz_riley_allpass(ty: CrossoverType, freq: f64, fs: f64) -> Option<Vec<Biquad>> {
+    if !ty.is_linkwitz_riley() {
+        return None;
+    }
+    let s = crossover_sections(ty, Pass::Low, freq, 0.0, fs);
+    Some(s[..s.len() / 2].iter().map(Biquad::allpass_of).collect())
 }
 
 impl Default for CrossoverType {
@@ -1020,8 +1139,10 @@ fn crossover_body(x: &Crossover, dp: bool) -> Vec<String> {
         lines.push("#define_data _out auto".to_string());
     }
     crossover_invert_coeffs(x, &mut lines);
-    let outs = vec!["_out".to_string(); bands.len()];
-    crossover_channel(x.ways, &bands, dp, &BandInput::Tap("_in".to_string()), &outs, "", true, &mut lines);
+    let outs = vec![Some("_out".to_string()); bands.len()];
+    let from = vec![None; bands.len()];
+    let input = BandInput::Tap("_in".to_string());
+    crossover_channel(x.ways, &bands, &from, dp, &input, &outs, "", true, &mut lines);
     lines
 }
 
@@ -1039,7 +1160,7 @@ pub const CROSSOVER_MAX_CHANNELS: u16 = 8;
 /// data slot stays unique within the cell. Coefficient names (and so the `spi_map`) are the mono
 /// cell's, in the same order, so the design's [`Crossover::coeff_layout`] still fills them.
 pub fn crossover_ir_body_channels(x: &Crossover, dp: bool, channels: u16) -> (Vec<String>, String) {
-    crossover_channels_body(&x.bands(), Some(x), dp, channels)
+    crossover_channels_body(&parallel_chains(&x.bands(), &[]), Some(x), dp, channels)
 }
 
 /// [`crossover_ir_body_channels`] without the per-band input taps: every band's first section reads
@@ -1061,22 +1182,103 @@ pub fn crossover_bands_ir_body_folded(
     dp: bool,
     channels: u16,
 ) -> (Vec<String>, String) {
-    crossover_channels_body(bands, None, dp, channels)
+    crossover_chains_ir_body(&parallel_chains(bands, &[]), dp, channels)
 }
 
-/// The channels body: SigmaStudio's tapped bands for crossover `tapped`, else (`None`) the folded
-/// bands reading the input history directly.
+/// One cascade of sections in a folded crossover body ([`crossover_chains_ir_body`]): it reads the
+/// channel's input (`from: None`) or the output of an earlier chain (`Some(c)`, `c` below this
+/// chain's index), and drives output band `band` when it has one (a chain without a band only feeds
+/// later chains). `sign` (±1) is the polarity folded into its first section's B coefficients.
+///
+/// A parallel crossover is one chain per band, each reading the input ([`parallel_chains`]); a
+/// chained one splits the high side of each split again, so a high-pass runs once for every band
+/// above it.
+#[derive(Clone, Debug, PartialEq)]
+pub struct XoChain {
+    /// The sections, in order (gain on the first, as the design puts it).
+    pub sections: Vec<Biquad>,
+    /// The input: the channel's (`None`) or chain `c`'s output (`Some(c)`).
+    pub from: Option<usize>,
+    /// The output band this chain drives, if any.
+    pub band: Option<usize>,
+    /// Polarity (±1) folded into the first section's B coefficients.
+    pub sign: f64,
+}
+
+/// The chains of a parallel crossover: band `b` is chain `b`, reading the input, with polarity
+/// `signs[b]` (missing = +1).
+pub fn parallel_chains(bands: &[Vec<Biquad>], signs: &[f64]) -> Vec<XoChain> {
+    bands
+        .iter()
+        .enumerate()
+        .map(|(b, s)| XoChain {
+            sections: s.clone(),
+            from: None,
+            band: Some(b),
+            sign: signs.get(b).copied().unwrap_or(1.0),
+        })
+        .collect()
+}
+
+/// The number of output bands `chains` drive (one past the highest band).
+fn chain_band_count(chains: &[XoChain]) -> usize {
+    chains.iter().filter_map(|c| c.band).max().map_or(0, |b| b + 1)
+}
+
+/// [`crossover_bands_ir_body_folded`] for any chain graph ([`XoChain`]): chains are emitted in
+/// order, sections numbered across them, and a chain reading another reads that chain's last
+/// section's output history directly (as a band's next section does), so a shared high-pass is
+/// computed once. Outputs are `O{ch·bands + band}_out` as for parallel bands.
+pub fn crossover_chains_ir_body(chains: &[XoChain], dp: bool, channels: u16) -> (Vec<String>, String) {
+    crossover_channels_body(chains, None, dp, channels)
+}
+
+/// Every output band's complex response at `freq` Hz for `chains` as the core runs them: each
+/// section's coefficients rounded to 5.23 (with the polarity folded in), a chain's response the
+/// product of its input's and its own sections'.
+pub fn crossover_chain_responses(chains: &[XoChain], freq: f64, fs: f64) -> Vec<Complex> {
+    let mut at: Vec<Complex> = Vec::with_capacity(chains.len());
+    let mut bands = vec![Complex::ZERO; chain_band_count(chains)];
+    for (c, chain) in chains.iter().enumerate() {
+        let input = chain.from.filter(|&f| f < c).map_or(Complex::ONE, |f| at[f]);
+        let h = signed_sections(chain).iter().fold(input, |acc, s| acc * s.quantised().response(freq, fs));
+        if let Some(b) = chain.band {
+            bands[b] = h;
+        }
+        at.push(h);
+    }
+    bands
+}
+
+/// A chain's sections with its polarity multiplied into the first section's B coefficients.
+fn signed_sections(chain: &XoChain) -> Vec<Biquad> {
+    let mut s = chain.sections.clone();
+    if let Some(first) = s.first_mut() {
+        first.b0 *= chain.sign;
+        first.b1 *= chain.sign;
+        first.b2 *= chain.sign;
+    }
+    s
+}
+
+/// The channels body: SigmaStudio's tapped bands for crossover `tapped` (`chains` are then its
+/// parallel bands), else (`None`) the folded chains reading the input history directly.
 fn crossover_channels_body(
-    bands: &[Vec<Biquad>],
+    chains: &[XoChain],
     tapped: Option<&Crossover>,
     dp: bool,
     channels: u16,
 ) -> (Vec<String>, String) {
     let direct = tapped.is_none();
-    let nb = bands.len();
+    let nb = chain_band_count(chains);
     let ch_n = channels as usize;
-    // The input history the first sections read: zm2 only if some band starts 2nd order.
-    let zm2 = bands.iter().any(|b| b.first().is_some_and(|s| !is_first_order_section(s)));
+    let bands: Vec<Vec<Biquad>> = chains.iter().map(|c| c.sections.clone()).collect();
+    let from: Vec<Option<usize>> = chains.iter().map(|c| c.from).collect();
+    // The input history the first sections read: zm2 only if some chain reading it starts 2nd
+    // order.
+    let zm2 = chains
+        .iter()
+        .any(|c| c.from.is_none() && c.sections.first().is_some_and(|s| !is_first_order_section(s)));
     let mut lines = vec!["START_CELL".to_string()];
     let mut layout: Vec<String> = Vec::new();
     for ch in 0..ch_n {
@@ -1102,7 +1304,8 @@ fn crossover_channels_body(
     }
     let ways = tapped.map_or(Ways::Two, |x| x.ways);
     for ch in 0..ch_n {
-        let outs: Vec<String> = (0..nb).map(|b| format!("O{}_out", ch * nb + b)).collect();
+        let outs: Vec<Option<String>> =
+            chains.iter().map(|c| c.band.map(|b| format!("O{}_out", ch * nb + b))).collect();
         let tag = if ch == 0 { String::new() } else { format!("_c{ch}") };
         let input = if direct {
             BandInput::Direct([
@@ -1113,7 +1316,7 @@ fn crossover_channels_body(
         } else {
             BandInput::Tap(format!("I{ch}_in"))
         };
-        crossover_channel(ways, bands, dp, &input, &outs, &tag, ch == 0, &mut lines);
+        crossover_channel(ways, &bands, &from, dp, &input, &outs, &tag, ch == 0, &mut lines);
     }
     (lines, layout.join(" "))
 }
@@ -1135,21 +1338,31 @@ enum BandInput {
     Direct([String; 3]),
 }
 
-/// One channel of a crossover body (see [`crossover_body`]): reads `input`, writes band `b` to
-/// `outs[b]`, names its state with `tag` after the section number, and declares the section
-/// coefficients only when `coeffs` (the first channel; the others read the same ones). `ways`
-/// picks the polarity taps of a tapped input.
+/// One channel of a crossover body (see [`crossover_body`]): band (chain) `b` reads `input`, or
+/// chain `from[b]`'s output history, and writes `outs[b]` when it has one; state is named with
+/// `tag` after the section number, and the section coefficients are declared only when `coeffs`
+/// (the first channel; the others read the same ones). `ways` picks the polarity taps of a tapped
+/// input.
 #[allow(clippy::too_many_arguments)]
 fn crossover_channel(
     ways: Ways,
     bands: &[Vec<Biquad>],
+    from: &[Option<usize>],
     dp: bool,
     input: &BandInput,
-    outs: &[String],
+    outs: &[Option<String>],
     tag: &str,
     coeffs: bool,
     lines: &mut Vec<String>,
 ) {
+    // Each chain's last section, whose output history a later chain reads.
+    let last: Vec<usize> = bands
+        .iter()
+        .scan(0usize, |n, b| {
+            *n += b.len();
+            Some(n.saturating_sub(1))
+        })
+        .collect();
     let mut num = 0usize;
     for (band_i, band) in bands.iter().enumerate() {
         let first = num;
@@ -1165,7 +1378,7 @@ fn crossover_channel(
                     }
                 }
             }
-            if i == 0 && matches!(input, BandInput::Tap(_)) {
+            if i == 0 && from[band_i].is_none() && matches!(input, BandInput::Tap(_)) {
                 if !fo {
                     lines.push(format!("#define_data biquad_in_zm2_{num}{tag}_@inst auto"));
                 }
@@ -1187,7 +1400,7 @@ fn crossover_channel(
             num += 1;
         }
 
-        if let BandInput::Tap(input) = input {
+        if let (BandInput::Tap(input), None) = (input, from[band_i]) {
             let tap = match (ways, band_i) {
                 (_, 0) => "LowInvert_@inst",
                 (Ways::Three, 2) => "HighInvert_@inst",
@@ -1219,9 +1432,10 @@ fn crossover_channel(
                     "accum0 = accum0 + coeff[A2_{n}_@inst] * data[biquad_zm2_{n}{tag}_@inst];"
                 ));
             }
-            let [x0, x1, x2] = match (j, input) {
-                (0, BandInput::Direct(h)) => h.clone(),
-                (0, BandInput::Tap(_)) => [0, 1, 2].map(|z| format!("biquad_in_zm{z}_{n}{tag}_@inst")),
+            let [x0, x1, x2] = match (j, input, from[band_i]) {
+                (0, _, Some(c)) => [0, 1, 2].map(|z| format!("biquad_zm{z}_{}{tag}_@inst", last[c])),
+                (0, BandInput::Direct(h), None) => h.clone(),
+                (0, BandInput::Tap(_), None) => [0, 1, 2].map(|z| format!("biquad_in_zm{z}_{n}{tag}_@inst")),
                 _ => [0, 1, 2].map(|z| format!("biquad_zm{z}_{}{tag}_@inst", n - 1)),
             };
             lines.push(format!("accum0 = accum0 + coeff[B0_{n}_@inst]*data[{x0}];"));
@@ -1231,8 +1445,8 @@ fn crossover_channel(
             }
             lines.push("nop".to_string());
             lines.push(format!("data[biquad_zm0_{n}{tag}_@inst] = accum0;"));
-            if j == band.len() - 1 {
-                lines.push(format!("data[{}] = accum0;", outs[band_i]));
+            if let (true, Some(out)) = (j == band.len() - 1, &outs[band_i]) {
+                lines.push(format!("data[{out}] = accum0;"));
             }
             if dp {
                 lines.push(format!("data[biquad_zm0_lo_{n}{tag}_@inst] = accum0_shiftleft23;"));
@@ -1394,6 +1608,17 @@ impl Crossover {
         response_db(&self.bands()[band], freq, self.fs)
     }
 
+    /// Every output band's complex response at `freq` Hz as the cell runs it (5.23 coefficients,
+    /// band gain and polarity: `LowInvert`, and `HighInvert` on a 3-way), LOW first.
+    pub fn band_responses(&self, freq: f64) -> Vec<Complex> {
+        let sign = |inverted: bool| if inverted { -1.0 } else { 1.0 };
+        let signs = match self.ways {
+            Ways::Two => vec![sign(self.low_invert), 1.0],
+            Ways::Three => vec![sign(self.low_invert), 1.0, sign(self.high_invert)],
+        };
+        crossover_chain_responses(&parallel_chains(&self.bands(), &signs), freq, self.fs)
+    }
+
     /// The complete ordered coefficient list as written to param RAM, matching the SigmaStudio
     /// `spi_map` naming/order: `LowInvert` [, `HighInvert`], then every section's
     /// `B0_n, B1_n, A1_n [, B2_n, A2_n]` with `n` counted across bands (LOW, MID, HIGH). A 1st-order
@@ -1445,11 +1670,19 @@ impl Crossover {
 
 /// [`Crossover::coeff_layout_folded`] for any list of bands ([`crossover_bands_ir_body_folded`]).
 pub fn crossover_coeff_layout_folded(bands: &[Vec<Biquad>], signs: &[f64]) -> Vec<(String, f64)> {
+    crossover_chains_coeff_layout(&parallel_chains(bands, signs))
+}
+
+/// The coefficients of [`crossover_chains_ir_body`], in its declaration order: every chain's
+/// sections `B0_n, B1_n, A1_n [, B2_n, A2_n]`, numbered across the chains, each chain's polarity
+/// multiplied into its first section's B coefficients (exact, see
+/// [`Crossover::coeff_layout_folded`]).
+pub fn crossover_chains_coeff_layout(chains: &[XoChain]) -> Vec<(String, f64)> {
     let mut out = Vec::new();
     let mut sec = 0usize;
-    for (b, band) in bands.iter().enumerate() {
-        let sign = signs.get(b).copied().unwrap_or(1.0);
-        for (j, bq) in band.iter().enumerate() {
+    for chain in chains {
+        let sign = chain.sign;
+        for (j, bq) in chain.sections.iter().enumerate() {
             let a = bq.to_adau(); // [B0, B1, A1, B2, A2]
             let g = if j == 0 { sign } else { 1.0 };
             out.push((format!("B0_{sec}"), g * a[0]));
@@ -2222,5 +2455,60 @@ mod tests {
                 assert!((q_to_octaves(f, q, 48000.0) - bw).abs() < 1e-9);
             }
         }
+    }
+
+    /// A Linkwitz-Riley split's low-pass plus (Linkwitz-Riley 12 / 36: minus) its high-pass is the
+    /// all-pass `linkwitz_riley_allpass` builds, at any corner and frequency, for every order; no
+    /// other type has one.
+    #[test]
+    fn linkwitz_riley_splits_add_up_to_their_allpass() {
+        for ty in CrossoverType::ALL {
+            let Some(_) = linkwitz_riley_allpass(ty, 1000.0, FS_DEFAULT) else {
+                assert!(!ty.is_linkwitz_riley());
+                continue;
+            };
+            let sign = if ty.allpass_is_difference() { -1.0 } else { 1.0 };
+            for fc in [20.0, 250.0, 3000.0, 18_000.0] {
+                let ap = linkwitz_riley_allpass(ty, fc, FS_DEFAULT).unwrap();
+                assert_eq!(ap.len() * 2, ty.num_sections(), "{ty:?}: one all-pass per Butterworth section");
+                let lp = crossover_sections(ty, Pass::Low, fc, 0.0, FS_DEFAULT);
+                let hp = crossover_sections(ty, Pass::High, fc, 0.0, FS_DEFAULT);
+                let mut f = 5.0;
+                while f < FS_DEFAULT / 2.0 {
+                    let sum =
+                        cascade_response(&lp, f, FS_DEFAULT) + cascade_response(&hp, f, FS_DEFAULT) * sign;
+                    let a = cascade_response(&ap, f, FS_DEFAULT);
+                    assert!((sum - a).abs() < 1e-9, "{ty:?} at {fc} Hz, {f} Hz: {sum:?} vs {a:?}");
+                    assert!((a.abs() - 1.0).abs() < 1e-9);
+                    f *= 1.07;
+                }
+            }
+        }
+    }
+
+    /// A chain reading another multiplies its response; parallel chains are the bands' cascades
+    /// with their polarity; a 5.23 coefficient set is what the response is computed from.
+    #[test]
+    fn chain_responses_follow_the_graph() {
+        let lp = crossover_sections(CrossoverType::LinkwitzRiley24, Pass::Low, 500.0, -2.0, FS_DEFAULT);
+        let hp = crossover_sections(CrossoverType::LinkwitzRiley24, Pass::High, 500.0, 0.0, FS_DEFAULT);
+        let chains = vec![
+            XoChain { sections: lp.clone(), from: None, band: Some(0), sign: -1.0 },
+            XoChain { sections: hp.clone(), from: None, band: None, sign: 1.0 },
+            XoChain { sections: lp.clone(), from: Some(1), band: Some(1), sign: 1.0 },
+        ];
+        let q = |c: &[Biquad]| c.iter().map(Biquad::quantised).collect::<Vec<_>>();
+        for f in [50.0, 500.0, 5000.0] {
+            let h = crossover_chain_responses(&chains, f, FS_DEFAULT);
+            assert_eq!(h.len(), 2);
+            assert!((h[0] + cascade_response(&q(&lp), f, FS_DEFAULT)).abs() < 1e-15);
+            let want = cascade_response(&q(&hp), f, FS_DEFAULT) * cascade_response(&q(&lp), f, FS_DEFAULT);
+            assert!((h[1] - want).abs() < 1e-15);
+        }
+        let x =
+            Crossover { low_invert: true, ..Crossover::two_way(CrossoverType::Bessel24, 900.0, FS_DEFAULT) };
+        let h = x.band_responses(900.0);
+        assert!((h[0] + cascade_response(&q(&x.bands()[0]), 900.0, FS_DEFAULT)).abs() < 1e-15);
+        assert!((h[1].db() - x.band_response_db(1, 900.0)).abs() < 1e-3);
     }
 }

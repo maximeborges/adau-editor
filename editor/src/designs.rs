@@ -532,6 +532,18 @@ impl EqDesign {
     pub(crate) fn mag_db(&self, f: f64) -> f64 {
         self.bands.iter().map(|b| eq_band_db(b, f)).sum()
     }
+
+    /// Complex response of the whole cascade at `f` Hz as it runs (5.23 coefficients; a bypassed
+    /// band is 1).
+    pub(crate) fn response(&self, f: f64) -> filter::Complex {
+        let sections: Vec<filter::Biquad> = self.bands.iter().map(|b| tf_biquad(eq_biquad(b))).collect();
+        filter::quantised_cascade_response(&sections, f, FS)
+    }
+}
+
+/// A transfer-function `[b0, b1, b2, a1, a2]` as the engine's [`filter::Biquad`].
+fn tf_biquad([b0, b1, b2, a1, a2]: [f64; 5]) -> filter::Biquad {
+    filter::Biquad { b0, b1, b2, a1, a2 }
 }
 
 /// Whether two EQ band lists are field-for-field equal (to detect control edits so we only write
@@ -668,6 +680,11 @@ impl FoDesign {
         let d = den_re * den_re + den_im * den_im;
         let mag2 = (num_re * num_re + num_im * num_im) / d;
         10.0 * mag2.log10()
+    }
+
+    /// Complex response at `f` Hz as the cell runs it (5.23 coefficients).
+    pub(crate) fn response(&self, f: f64) -> filter::Complex {
+        tf_biquad(fo_biquad(self)).quantised().response(f, FS)
     }
 }
 

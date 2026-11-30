@@ -114,12 +114,14 @@ impl App {
         }
         let mut edited = x.clone();
         let chains = x.chains();
+        let show_phase = self.phase_toggle(ui, None);
         if let Some((h, hz)) = crossover_plot(
             ui,
             ("native_xover_handle", id),
             &bands,
             &|f| filter::crossover_chain_responses(&chains, f, FS_DEFAULT),
             &handles,
+            show_phase,
         ) {
             let (k, high) = handle_of[h];
             edited.set_corner(k, high, hz);

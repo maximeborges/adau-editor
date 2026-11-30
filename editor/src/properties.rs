@@ -1315,7 +1315,7 @@ impl App {
     /// a gain, LOW (and 3-way HIGH) invert, and Link Enable. The plotted curves are the exact
     /// sections that compile.
     pub(crate) fn crossover_editor(&mut self, ui: &mut egui::Ui, i: usize) {
-        ui.label(egui::RichText::new("Crossover filter design").strong());
+        let show_phase = self.phase_toggle(ui, Some("Crossover filter design"));
 
         let design = self.nodes[i].xover.as_ref().unwrap().clone();
         let nb = design.xo.band_count();
@@ -1334,6 +1334,7 @@ impl App {
             &bands,
             &|f| design.xo.band_responses(f),
             &handles,
+            show_phase,
         )
         .map(|(k, hz)| (corners[k].0, hz));
         let mut edited = design.clone();
@@ -1480,7 +1481,7 @@ impl App {
     /// crossover editor's plot-drawing style. Every edit recomputes biquads and writes them into
     /// the node's `params` (see `write_eq_params`), so the tuned response compiles live.
     pub(crate) fn eq_editor(&mut self, ui: &mut egui::Ui, i: usize) {
-        ui.label(egui::RichText::new("Second-order filter").strong());
+        let show_phase = self.phase_toggle(ui, Some("Second-order filter"));
         // These EQ1940 cells are multi-CHANNEL, not multi-band: N in/out channels all run the same
         // single biquad (one shared coefficient set). Make that explicit.
         let channels = self.nodes[i].ins.max(1);
@@ -1509,6 +1510,7 @@ impl App {
             &handles,
             &|bi, f| eq_band_db(&design.bands[bi], f),
             &|f| design.mag_db(f),
+            show_phase.then_some(&|f| design.response(f)),
         );
         if !edits.is_empty() {
             let d = self.nodes[i].eq.as_mut().unwrap();
@@ -1553,7 +1555,7 @@ impl App {
         const DB_MAX: f64 = 24.0;
         let curve_col = Color32::from_rgb(90, 170, 255);
 
-        ui.label(egui::RichText::new("First-order filter").strong());
+        let show_phase = self.phase_toggle(ui, Some("First-order filter"));
         ui.label(egui::RichText::new("Live — coefficients written to param RAM").weak().small());
 
         let avail_w = ui.available_width();
@@ -1656,6 +1658,9 @@ impl App {
                 let d = d.clone();
                 Self::write_fo_params(&mut self.nodes[i].params, &d);
             }
+        }
+        if show_phase {
+            phase_plot_of(ui, (F_MIN, F_MAX), "Phase", curve_col, &|f| design.response(f));
         }
 
         ui.add_space(4.0);
@@ -1949,7 +1954,7 @@ impl App {
         const DB_MIN: f64 = -24.0;
         const DB_MAX: f64 = 24.0;
 
-        ui.label(egui::RichText::new("Parametric EQ (multi-band)").strong());
+        let show_phase = self.phase_toggle(ui, Some("Parametric EQ (multi-band)"));
         ui.label(egui::RichText::new("Live — N cascaded biquads generated at compile").weak().small());
 
         // ---- Add / Remove band ----
@@ -2094,6 +2099,9 @@ impl App {
                 }
             }
         }
+        if show_phase {
+            phase_plot_of(ui, (F_MIN, F_MAX), "Phase", EQ_TOTAL_COLOR, &|f| design.response(f));
+        }
         if !edits.is_empty() {
             let d = self.nodes[i].mbeq.as_mut().unwrap();
             for (bi, f, g) in edits {
@@ -2131,7 +2139,8 @@ pub(crate) struct PlotHandle {
 
 /// The EQ editors' response plot (log frequency 20 Hz–20 kHz, ±24 dB): one dashed curve per band
 /// (`band_db(band, f)`), the combined response (`total_db(f)`) and one
-/// draggable point per handle. Returns the dragged points' new (band, frequency, gain); a band
+/// draggable point per handle; below it, given the whole block's complex response `phase`, its
+/// phase ([`phase_plot`]). Returns the dragged points' new (band, frequency, gain); a band
 /// without gain keeps its gain. `salt` (a name and the node id) keeps the points' ids apart.
 pub(crate) fn response_plot(
     ui: &mut egui::Ui,
@@ -2139,6 +2148,7 @@ pub(crate) fn response_plot(
     handles: &[PlotHandle],
     band_db: &dyn Fn(usize, f64) -> f64,
     total_db: &dyn Fn(f64) -> f64,
+    phase: Option<&dyn Fn(f64) -> filter::Complex>,
 ) -> Vec<(usize, f64, f64)> {
     // Frequency axis (log, 20 Hz–20 kHz) and dB axis, mirroring the crossover view.
     const F_MIN: f64 = 20.0;
@@ -2269,8 +2279,14 @@ pub(crate) fn response_plot(
             }
         }
     }
+    if let Some(resp) = phase {
+        phase_plot_of(ui, (F_MIN, F_MAX), "Phase", EQ_TOTAL_COLOR, resp);
+    }
     edits
 }
+
+/// The colour of an EQ plot's combined response.
+const EQ_TOTAL_COLOR: Color32 = Color32::from_rgb(230, 230, 240);
 
 /// Colour of EQ band `bi` (plot curve, handle and column header).
 fn eq_band_col(bi: usize) -> Color32 {
@@ -2656,14 +2672,15 @@ const XO_SUM_COLOR: Color32 = Color32::from_gray(235);
 /// A crossover's response plot: log frequency (10 Hz..20 kHz) by dB (−30..+20), each band's
 /// shaded passband and magnitude, the bands' sum (from their complex responses, so gains,
 /// polarity and phase all show), and the corner `handles` (frequency, colour) on the 0 dB line;
-/// below it, the sum's phase. `resp(f)` gives every band's complex response at `f` Hz. Returns
-/// the handle being dragged and the frequency it is dragged to.
+/// below it, when `show_phase`, the sum's phase ([`phase_plot`]). `resp(f)` gives every band's
+/// complex response at `f` Hz. Returns the handle being dragged and the frequency it is dragged to.
 pub(crate) fn crossover_plot(
     ui: &mut egui::Ui,
     id: impl std::hash::Hash + std::fmt::Debug + Copy,
     bands: &[XoPlotBand],
     resp: &dyn Fn(f64) -> Vec<filter::Complex>,
     handles: &[(f64, Color32)],
+    show_phase: bool,
 ) -> Option<(usize, f64)> {
     // Frequency axis (log) and dB axis bounds, matching SigmaStudio's crossover view.
     const F_MIN: f64 = 10.0;
@@ -2671,14 +2688,11 @@ pub(crate) fn crossover_plot(
     const DB_MIN: f64 = -30.0;
     const DB_MAX: f64 = 20.0;
     const SAMPLES: usize = 220;
-    // Reserve the magnitude and phase areas and paint into them.
+    // Reserve the magnitude area and paint into it.
     let avail_w = ui.available_width();
     let (rect, _resp) = ui.allocate_exact_size(Vec2::new(avail_w, 180.0), Sense::hover());
-    let (phase_rect, _) = ui.allocate_exact_size(Vec2::new(avail_w, 64.0), Sense::hover());
     let p = ui.painter_at(rect);
-    let pp = ui.painter_at(phase_rect);
-    p.rect_filled(rect, 3.0, Color32::from_rgb(24, 26, 32));
-    pp.rect_filled(phase_rect, 3.0, Color32::from_rgb(24, 26, 32));
+    p.rect_filled(rect, 3.0, PLOT_BG);
 
     // log-frequency X mapping and dB Y mapping over the plot rect.
     let lf_min = F_MIN.log10();
@@ -2695,9 +2709,6 @@ pub(crate) fn crossover_plot(
         let t = (db - DB_MIN) / (DB_MAX - DB_MIN);
         rect.bottom() - t as f32 * rect.height()
     };
-    let py_of = |deg: f64| -> f32 {
-        phase_rect.center().y - (deg / 180.0) as f32 * (phase_rect.height() / 2.0 - 3.0)
-    };
 
     let grid = Color32::from_gray(60);
     let grid_lbl = Color32::from_gray(130);
@@ -2708,10 +2719,6 @@ pub(crate) fn crossover_plot(
     for &f in &[10.0, 20.0, 50.0, 100.0, 200.0, 500.0, 1000.0, 2000.0, 5000.0, 10000.0, 20000.0] {
         let x = x_of(f);
         p.line_segment([Pos2::new(x, rect.top()), Pos2::new(x, rect.bottom())], Stroke::new(1.0_f32, grid));
-        pp.line_segment(
-            [Pos2::new(x, phase_rect.top()), Pos2::new(x, phase_rect.bottom())],
-            Stroke::new(1.0_f32, grid),
-        );
         let lbl = if f >= 1000.0 { format!("{}k", (f / 1000.0) as i32) } else { format!("{}", f as i32) };
         label(&p, Pos2::new(x + 1.0, rect.bottom() - 1.0), egui::Align2::LEFT_BOTTOM, lbl, grid_lbl);
     }
@@ -2733,31 +2740,6 @@ pub(crate) fn crossover_plot(
         }
         db += 10.0;
     }
-    // Phase grid: 0 and ±90°, labelled; ±180° are the edges.
-    for deg in [-90.0, 0.0, 90.0] {
-        let y = py_of(deg);
-        let col = if deg == 0.0 { Color32::from_gray(90) } else { grid };
-        pp.line_segment(
-            [Pos2::new(phase_rect.left(), y), Pos2::new(phase_rect.right(), y)],
-            Stroke::new(1.0_f32, col),
-        );
-        label(
-            &pp,
-            Pos2::new(phase_rect.left() + 2.0, y - 1.0),
-            egui::Align2::LEFT_BOTTOM,
-            format!("{deg:+}°").replace("+0", "0"),
-            grid_lbl,
-        );
-    }
-    // Drawn last over the phase curve, on a backing so the curve never hides it.
-    let phase_title = |pp: &egui::Painter| {
-        let galley = pp.layout_no_wrap("Phase of the sum".into(), egui::FontId::proportional(10.0), grid_lbl);
-        let pos = Pos2::new(phase_rect.right() - 5.0 - galley.size().x, phase_rect.top() + 2.0);
-        let back = Color32::from_rgba_unmultiplied(24, 26, 32, 230);
-        pp.rect_filled(Rect::from_min_size(pos, galley.size()).expand(2.0), 2.0, back);
-        pp.galley(pos, galley, grid_lbl);
-    };
-
     // Every band's response at each plotted frequency, once.
     let freqs: Vec<f64> =
         (0..=SAMPLES).map(|s| 10f64.powf(lf_min + s as f64 / SAMPLES as f64 * (lf_max - lf_min))).collect();
@@ -2781,25 +2763,11 @@ pub(crate) fn crossover_plot(
             .collect();
         p.add(egui::Shape::line(pts, Stroke::new(1.6_f32, col)));
     }
-    // The sum, over the bands, and its phase (wrapped to ±180°, the line broken at each wrap).
+    // The sum, over the bands.
     let sums: Vec<filter::Complex> = resps.iter().map(|r| r.iter().copied().sum()).collect();
     let pts: Vec<Pos2> =
         freqs.iter().zip(&sums).map(|(&f, h)| Pos2::new(x_of(f), y_of(clamp_db(h.db())))).collect();
     p.add(egui::Shape::line(pts, Stroke::new(2.0_f32, XO_SUM_COLOR)));
-    let mut run: Vec<Pos2> = Vec::new();
-    let mut last = None;
-    for (&f, h) in freqs.iter().zip(&sums) {
-        let deg = h.phase_deg();
-        if last.is_some_and(|l: f64| (deg - l).abs() > 180.0) {
-            pp.add(egui::Shape::line(std::mem::take(&mut run), Stroke::new(1.6_f32, XO_SUM_COLOR)));
-        }
-        if h.abs() > 1e-6 {
-            run.push(Pos2::new(x_of(f), py_of(deg)));
-            last = Some(deg);
-        }
-    }
-    pp.add(egui::Shape::line(run, Stroke::new(1.6_f32, XO_SUM_COLOR)));
-    phase_title(&pp);
     // Legend: the sum's line and name in the top-right corner.
     let lx = rect.right() - 8.0;
     let ly = rect.top() + 9.0;
@@ -2822,12 +2790,206 @@ pub(crate) fn crossover_plot(
             }
         }
     }
+    if show_phase {
+        phase_plot(ui, (F_MIN, F_MAX), "Phase of the sum", XO_SUM_COLOR, &freqs, &sums);
+    }
     dragged
+}
+
+/// The background of the response plots.
+const PLOT_BG: Color32 = Color32::from_rgb(24, 26, 32);
+
+impl App {
+    /// The "Show phase" checkbox of a response plot, on a row with the panel's `title` (if any) on
+    /// the left; returns whether the phase is shown. The choice is a per-user preference, shared by
+    /// every plot that offers it.
+    pub(crate) fn phase_toggle(&mut self, ui: &mut egui::Ui, title: Option<&str>) -> bool {
+        let mut show = self.show_phase;
+        ui.horizontal(|ui| {
+            if let Some(t) = title {
+                ui.label(egui::RichText::new(t).strong());
+            }
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                ui.checkbox(&mut show, "Show phase")
+                    .on_hover_text("Show the phase of the response under the plot.");
+            });
+        });
+        if show != self.show_phase {
+            self.set_show_phase(show);
+        }
+        show
+    }
+}
+
+/// The phase panel under a response plot (same width and log-frequency axis, `f_min..f_max`):
+/// the phase of `values` at `freqs` in `color`, wrapped to ±180° with the line broken at each
+/// wrap, a 0 / ±90° grid and `title` in the top-right corner. Points where the response vanishes
+/// (deep in a stop band's null) are skipped: their phase means nothing.
+pub(crate) fn phase_plot(
+    ui: &mut egui::Ui,
+    (f_min, f_max): (f64, f64),
+    title: &str,
+    color: Color32,
+    freqs: &[f64],
+    values: &[filter::Complex],
+) {
+    let avail_w = ui.available_width();
+    let (rect, _) = ui.allocate_exact_size(Vec2::new(avail_w, 64.0), Sense::hover());
+    let pp = ui.painter_at(rect);
+    pp.rect_filled(rect, 3.0, PLOT_BG);
+    let (lf_min, lf_max) = (f_min.log10(), f_max.log10());
+    let x_of = |f: f64| rect.left() + ((f.log10() - lf_min) / (lf_max - lf_min)) as f32 * rect.width();
+    let py_of = |deg: f64| rect.center().y - (deg / 180.0) as f32 * (rect.height() / 2.0 - 3.0);
+    let grid = Color32::from_gray(60);
+    let grid_lbl = Color32::from_gray(130);
+    for &f in &[10.0, 20.0, 50.0, 100.0, 200.0, 500.0, 1000.0, 2000.0, 5000.0, 10000.0, 20000.0] {
+        if (f_min..=f_max).contains(&f) {
+            let x = x_of(f);
+            pp.line_segment(
+                [Pos2::new(x, rect.top()), Pos2::new(x, rect.bottom())],
+                Stroke::new(1.0_f32, grid),
+            );
+        }
+    }
+    // 0 and ±90°, labelled; ±180° are the edges.
+    for deg in [-90.0, 0.0, 90.0] {
+        let y = py_of(deg);
+        let col = if deg == 0.0 { Color32::from_gray(90) } else { grid };
+        pp.line_segment([Pos2::new(rect.left(), y), Pos2::new(rect.right(), y)], Stroke::new(1.0_f32, col));
+        draw_text(
+            &pp,
+            Pos2::new(rect.left() + 2.0, y - 1.0),
+            egui::Align2::LEFT_BOTTOM,
+            format!("{deg:+}°").replace("+0", "0"),
+            9.0,
+            1.0,
+            grid_lbl,
+            true,
+        );
+    }
+    let mut run: Vec<Pos2> = Vec::new();
+    let mut last = None;
+    for (&f, h) in freqs.iter().zip(values) {
+        let deg = h.phase_deg();
+        if last.is_some_and(|l: f64| (deg - l).abs() > 180.0) {
+            pp.add(egui::Shape::line(std::mem::take(&mut run), Stroke::new(1.6_f32, color)));
+        }
+        if h.abs() > 1e-6 && deg.is_finite() {
+            run.push(Pos2::new(x_of(f), py_of(deg)));
+            last = Some(deg);
+        }
+    }
+    pp.add(egui::Shape::line(run, Stroke::new(1.6_f32, color)));
+    // The title last, on a backing so the curve never hides it.
+    let galley = pp.layout_no_wrap(title.into(), egui::FontId::proportional(10.0), grid_lbl);
+    let pos = Pos2::new(rect.right() - 5.0 - galley.size().x, rect.top() + 2.0);
+    let back = Color32::from_rgba_unmultiplied(24, 26, 32, 230);
+    pp.rect_filled(Rect::from_min_size(pos, galley.size()).expand(2.0), 2.0, back);
+    pp.galley(pos, galley, grid_lbl);
+}
+
+/// [`phase_plot`] of `resp(f)` sampled over `f_min..f_max` (log-spaced, as the plots draw).
+pub(crate) fn phase_plot_of(
+    ui: &mut egui::Ui,
+    range: (f64, f64),
+    title: &str,
+    color: Color32,
+    resp: &dyn Fn(f64) -> filter::Complex,
+) {
+    const SAMPLES: usize = 240;
+    let (lf_min, lf_max) = (range.0.log10(), range.1.log10());
+    let freqs: Vec<f64> =
+        (0..=SAMPLES).map(|s| 10f64.powf(lf_min + s as f64 / SAMPLES as f64 * (lf_max - lf_min))).collect();
+    let values: Vec<filter::Complex> = freqs.iter().map(|&f| resp(f)).collect();
+    phase_plot(ui, range, title, color, &freqs, &values);
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Every text a frame painted.
+    fn painted_texts(shapes: &[egui::epaint::ClippedShape]) -> Vec<String> {
+        fn walk(shape: &egui::Shape, out: &mut Vec<String>) {
+            match shape {
+                egui::Shape::Text(t) => out.push(t.galley.text().to_string()),
+                egui::Shape::Vec(v) => v.iter().for_each(|s| walk(s, out)),
+                _ => {}
+            }
+        }
+        let mut out = Vec::new();
+        shapes.iter().for_each(|c| walk(&c.shape, &mut out));
+        out
+    }
+
+    /// The phase view is a per-user preference, off by default and remembered; with it off no
+    /// phase panel is drawn, with it on every response plot (native and SigmaStudio crossovers,
+    /// EQs and first-order filters, the tone preset, the multi-band EQ) draws its own under the
+    /// plot, and every one offers the checkbox.
+    #[test]
+    fn phase_panel_follows_the_preference() {
+        let cfg = std::env::temp_dir().join(format!("adau-editor-test-phase-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&cfg);
+        crate::settings::TEST_CONFIG_DIR.with(|d| *d.borrow_mut() = Some(cfg.clone()));
+        let mut app = App::new();
+        assert!(!app.show_phase, "hidden by default");
+        assert!(!load_show_phase());
+        app.reset_document();
+        let preset = |label: &str| {
+            crate::toolbox::Spawn::Native(
+                sigma100::native::PRESETS.iter().position(|p| p.label == label).unwrap(),
+            )
+        };
+        // (what to add, the phase panel's title)
+        let blocks = [
+            (preset("Crossover"), "Phase of the sum"),
+            (preset("Parametric EQ"), "Phase"),
+            (preset("Tone"), "Phase"),
+            (preset("First-order filter"), "Phase"),
+            (crate::toolbox::Spawn::Cell("CrossoverFilter3WayAlgDP".into()), "Phase of the sum"),
+            (crate::toolbox::Spawn::Cell("EQ1940Dual".into()), "Phase"),
+            (crate::toolbox::Spawn::Cell("FistOrderSingle".into()), "Phase"),
+            (crate::toolbox::Spawn::Cell(MULTIBAND_EQ_CLASS.into()), "Phase"),
+        ];
+        for (sp, _) in &blocks {
+            app.spawn_at(sp.clone(), Pos2::ZERO);
+        }
+        let ctx = egui::Context::default();
+        let frame = |app: &mut App, i: usize| {
+            app.sel_nodes = vec![i];
+            let input = egui::RawInput {
+                screen_rect: Some(Rect::from_min_size(Pos2::ZERO, Vec2::new(1200.0, 900.0))),
+                ..Default::default()
+            };
+            let mut out = ctx.run_ui(input, |root| app.properties_panel(root));
+            out.textures_delta.clear();
+            painted_texts(&out.shapes)
+        };
+        for show in [false, true] {
+            app.show_phase = show;
+            for (i, (_, title)) in blocks.iter().enumerate() {
+                let what = match &app.nodes[i].kind {
+                    Kind::Cell(c) => c.clone(),
+                    _ => String::new(),
+                };
+                frame(&mut app, i);
+                let texts = frame(&mut app, i);
+                assert!(texts.iter().any(|t| t == "Show phase"), "{what}: no checkbox");
+                let panel = texts.iter().any(|t| t == "Phase" || t == "Phase of the sum");
+                assert_eq!(panel, show, "{what}: phase panel drawn = {panel}");
+                if show {
+                    assert!(texts.iter().any(|t| t == title), "{what}: no \"{title}\"");
+                }
+            }
+        }
+        // The choice is remembered.
+        app.set_show_phase(true);
+        assert!(load_show_phase() && App::new().show_phase);
+        app.set_show_phase(false);
+        assert!(!load_show_phase() && !App::new().show_phase);
+        crate::settings::TEST_CONFIG_DIR.with(|d| *d.borrow_mut() = None);
+        let _ = std::fs::remove_dir_all(cfg);
+    }
 
     /// Delays default to milliseconds, cycle ms → m → samples, and survive `ui.txt`.
     #[test]

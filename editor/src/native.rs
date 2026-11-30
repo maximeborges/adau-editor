@@ -246,11 +246,15 @@ impl App {
             })
             .collect();
         let mut edited = eq.clone();
-        for (bi, f, g) in
-            response_plot(ui, ("native_eq_handle", id), &handles, &|bi, f| bq[bi].response_db(f, fs), &|f| {
-                bq.iter().map(|b| b.response_db(f, fs)).sum()
-            })
-        {
+        let show_phase = self.phase_toggle(ui, None);
+        for (bi, f, g) in response_plot(
+            ui,
+            ("native_eq_handle", id),
+            &handles,
+            &|bi, f| bq[bi].response_db(f, fs),
+            &|f| bq.iter().map(|b| b.response_db(f, fs)).sum(),
+            show_phase.then_some(&|f| eq.response(f, fs)),
+        ) {
             edited.bands[bi].freq_hz = f;
             edited.bands[bi].gain_db = g;
         }
@@ -279,12 +283,14 @@ impl App {
         let bq = f.biquad(fs);
         let shelf = matches!(f.kind, FirstOrderType::LowShelf | FirstOrderType::HighShelf);
         let handle = PlotHandle { freq_hz: f.freq_hz, gain_db: f.gain_db, uses_gain: shelf, bypass: false };
+        let show_phase = self.phase_toggle(ui, None);
         let edits = response_plot(
             ui,
             ("native_fo_handle", self.nodes[i].id),
             &[handle],
             &|_, x| bq.response_db(x, fs),
             &|x| bq.response_db(x, fs),
+            show_phase.then_some(&|x| f.response(x, fs)),
         );
         if let Some(&(_, hz, db)) = edits.last() {
             let mut edited = f.clone();

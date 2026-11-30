@@ -324,6 +324,12 @@ buttons to change their number of inputs, outputs or channels.
 
 ![Crossover settings](img/crossover.png)
 
+Every response plot (crossovers, EQs, first-order filters) has a **Show phase** checkbox above it.
+Ticked, a phase panel opens under the plot, on the same frequency axis, from −180° to +180°: the
+phase of the whole EQ or filter (every band that isn't bypassed, and the output gain), or for a
+crossover the phase of the sum. It is computed from the coefficients the DSP actually runs. The
+choice is remembered and applies to every plot; it starts unticked.
+
 - **Crossover** (the native block, in Filters & EQ): **Ways** sets 2 to 6 bands per channel: Low,
   High; Low, Mid, High; past 3 ways the middle bands are Mid A, Mid B, … Band k sits between two
   corners: its low corner is a high-pass, its high corner a low-pass (the Low band has only the
@@ -340,8 +346,8 @@ buttons to change their number of inputs, outputs or channels.
 
   The plot shows each band in its colour and, in white, the **Sum**: what the bands add up to when
   the speaker's drivers play together (ignoring the drivers themselves), with every band's gain,
-  Invert and phase taken into account. Below it, the phase of the sum. An inverted band, a gain or
-  a corner moved apart shows up there at once.
+  Invert and phase taken into account. With **Show phase** ticked, the phase of the sum is drawn
+  below it. An inverted band, a gain or a corner moved apart shows up there at once.
 
   **Phase-aligned** (3 ways and more): the bands add up to a flat sum. Without it, Linkwitz-Riley
   bands still meet at −6 dB at each corner, but with three or more ways the bands further away
@@ -369,7 +375,7 @@ buttons to change their number of inputs, outputs or channels.
   everywhere in double precision doesn't fit (single precision or 5 ways do).
 - **Crossover (SigmaStudio)** cells (under **Show SigmaStudio cells**): SigmaStudio's 2-way and
   3-way crossovers, each edge with its own type, corner and gain, plus Invert where SigmaStudio
-  offers it; the plot shows the Sum and its phase too. **Link Enable** ties neighbouring corners
+  offers it; the plot shows the Sum too, and its phase with **Show phase**. **Link Enable** ties neighbouring corners
   together. **Channels** (1–8) splits several
   signals with one cell, all channels sharing its settings; 1 channel is SigmaStudio's own
   crossover.

@@ -226,6 +226,8 @@ struct App {
     props_hidden: bool,
     /// Unit delay fields are shown in (double-click a delay label to switch; persisted in `ui.txt`).
     delay_unit: properties::DelayUnit,
+    /// Response plots show their phase panel (the "Show phase" checkbox; persisted in `ui.txt`).
+    show_phase: bool,
     /// Toolbox entry being revealed from a node's settings panel (see `reveal_key`).
     reveal: Option<toolbox::Reveal>,
     /// Screen rect of the canvas as of the last frame, so click-to-add can place near its centre.
@@ -441,6 +443,7 @@ impl App {
             show_unsupported: load_show_unsupported(),
             props_hidden: load_props_hidden(),
             delay_unit: load_delay_unit(),
+            show_phase: load_show_phase(),
             reveal: None,
             canvas_view: None,
             egui_ctx: None,

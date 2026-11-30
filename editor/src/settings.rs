@@ -25,6 +25,7 @@ pub(crate) fn ui_prefs_path() -> Option<std::path::PathBuf> {
 const SHOW_UNSUPPORTED_KEY: &str = "toolbox.show_unsupported";
 const PROPS_HIDDEN_KEY: &str = "properties.hidden";
 const DELAY_UNIT_KEY: &str = "properties.delay_unit";
+const SHOW_PHASE_KEY: &str = "properties.show_phase";
 
 const DEVICE_TRANSPORT_KEY: &str = "device.transport";
 const DEVICE_EEPROM_SIZE_KEY: &str = "device.eeprom_size";
@@ -160,6 +161,11 @@ pub(crate) fn load_props_hidden() -> bool {
 /// The unit delays are shown in (default: milliseconds).
 pub(crate) fn load_delay_unit() -> DelayUnit {
     load_ui_value(DELAY_UNIT_KEY).and_then(|k| DelayUnit::from_key(&k)).unwrap_or_default()
+}
+
+/// Whether the response plots show their phase panel (default: hidden).
+pub(crate) fn load_show_phase() -> bool {
+    load_ui_flag(SHOW_PHASE_KEY)
 }
 
 /// Whether live tuning pushes coefficients through the DSP's safeload registers (default: yes; the
@@ -337,6 +343,14 @@ impl App {
         self.delay_unit = unit;
         if let Err(e) = save_ui_values(&[(DELAY_UNIT_KEY, unit.key().to_string())]) {
             self.set_status(format!("Couldn't save the delay unit: {e}"));
+        }
+    }
+
+    /// Show or hide the response plots' phase panel and remember the choice.
+    pub(crate) fn set_show_phase(&mut self, on: bool) {
+        self.show_phase = on;
+        if let Err(e) = save_ui_flag(SHOW_PHASE_KEY, on) {
+            self.set_status(format!("Couldn't save the phase-view preference: {e}"));
         }
     }
 

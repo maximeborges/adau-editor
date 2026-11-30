@@ -288,6 +288,10 @@ fn rich_document_renders_every_panel() {
     let ctx = egui::Context::default();
     load_and_render(&mut app, &ctx, rich_doc(), Panels::AllFull);
     assert!(app.nodes.iter().filter(|n| n.native.is_some()).count() >= sigma100::native::PRESETS.len());
+    // The response plots' phase panels too (properties only).
+    app.show_phase = true;
+    let all = Panels::Only((0..app.nodes.len()).collect());
+    load_and_render(&mut app, &ctx, rich_doc(), all);
 }
 
 /// Bit-flipped projects that still decode carry arbitrary values in every field (designs
@@ -312,6 +316,8 @@ fn decodable_corrupted_projects_load_and_render() {
         let n = doc.nodes.len();
         let mut nodes = touched_nodes(&base, &doc).unwrap_or_else(|| (0..n).collect());
         nodes.extend((0..ROTATE).map(|k| (decoded * ROTATE + k) % n.max(1)));
+        // Every other case with the response plots' phase panels shown.
+        app.show_phase = decoded % 2 == 1;
         if let Err(p) =
             catch_unwind(AssertUnwindSafe(|| load_and_render(&mut app, &ctx, doc, Panels::Only(nodes))))
         {
@@ -391,6 +397,7 @@ fn hostile_documents_load_and_render() {
                 .push(project::RegisterDoc { addr: r.next() as u16, value: r.next() as u32 });
         }
         let all = Panels::Only((0..doc.nodes.len()).collect());
+        app.show_phase = seed % 2 == 1;
         match only {
             Some(s) if s == seed => load_and_render(&mut app, &ctx, doc, all),
             Some(_) => {}

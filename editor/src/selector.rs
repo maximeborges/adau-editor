@@ -9,7 +9,8 @@
 //! - **Hardware**: GPIO pins, generated as hidden cells at compile time (the user sees one block).
 //! - **Pot**: a pot / control voltage on an auxiliary ADC, cut into equal zones, one per case.
 //!
-//! The hardware chain, all real catalog cells (plus the synthetic GPIO read, SigmaStudio's
+//! The hardware chain (Compatible mode; Optimised mode uses one native source instead, see
+//! `switch_native.rs`), all real catalog cells (plus the synthetic GPIO read, SigmaStudio's
 //! `MPIAlgLP1`):
 //!
 //! ```text
@@ -784,22 +785,7 @@ impl App {
         }
         self.simulate_ui(ui, i, &name);
         self.hw_notes_ui(ui, i);
-        let extra = match self.nodes[i].selector.as_ref().map(|s| s.mode) {
-            Some(SelectorMode::Panel) if self.nodes[i].hidden_source_cells() == 0 => {
-                " The choice is the cell's own parameter (SigmaStudio's Mux Switch).".to_string()
-            }
-            Some(SelectorMode::Panel) => " A DC source (the selected input) drives its select.".to_string(),
-            Some(SelectorMode::Hardware) => format!(
-                " {} generated cells (GPIO reads, buffers, lookup) drive its select.",
-                self.nodes[i].hidden_source_cells()
-            ),
-            Some(SelectorMode::Pot) => format!(
-                " {} generated cells (aux-ADC read, zone thresholds, lookup) drive its select.",
-                self.nodes[i].hidden_source_cells()
-            ),
-            _ => String::new(),
-        };
-        ui.label(egui::RichText::new(format!("Index 0 = the first input.{extra}")).weak().small());
+        ui.label(egui::RichText::new("Index 0 = the first input.").weak().small());
         ui.separator();
     }
 }
@@ -852,6 +838,8 @@ mod tests {
     #[test]
     fn index_mux_selector_modes() {
         let (mut app, cfg) = test_app("mux");
+        // SigmaStudio's cells (Optimised mode: `switch_native.rs`).
+        app.compiler = CompilerMode::Compatible;
         let inp = add(&mut app, Kind::In { mode: InMode::I2s }, 0.0);
         let mux = add(&mut app, Kind::Cell("DCinputmuxAlg".into()), 200.0);
         app.apply_repeat(mux, 4); // select + 3 inputs
@@ -1059,6 +1047,8 @@ mod tests {
         for class in ["DCinputmuxAlg", "monoMuxSwSlew", "DCinputmux_stereo_Alg", "StMuxSwSlew"] {
             for sel in &modes {
                 let (mut app, cfg) = test_app("combo");
+                // SigmaStudio's cells (Optimised mode: `switch_native.rs`).
+                app.compiler = CompilerMode::Compatible;
                 let mux = mux_project(&mut app, class, sel.clone());
                 let node = &app.nodes[mux];
                 assert_eq!(node.mux_cases(), 3, "{class} {:?}", sel.mode);

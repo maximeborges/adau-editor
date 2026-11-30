@@ -86,7 +86,7 @@ native versions exist).
 | N8 | Sources: Sine (+ phase outputs), Oscillator (square / triangle / saw / pulse), Noise (white / pink, N ch), Sweep ([NATIVE.md](NATIVE.md#sources-n8)) | N2 | engine ✅ / editor ✅ (generic panel) |
 | N9 | Dynamics: `Native.Compressor` (RMS / peak, linked N-ch, gate via the curve; [NATIVE.md](NATIVE.md#compressor-limiter-noise-gate-nativecompressor-nativecompressorrs)); next: side-chain, attack, other N-ch detection | N2 | engine step 1 ✅ / editor ✅ (the SigmaStudio compressor cells' curve editor) |
 | N10 | GPIO in/out, Aux ADC, Meter tap, Signal detect, Envelope, Compare, Min/Max ([NATIVE.md](NATIVE.md#control-and-io-blocks-n10)) | N2 | engine ✅ (Meter tap ⏳, waits for [LIVE-READBACK-PLAN.md](LIVE-READBACK-PLAN.md); GPIO out hardware-unverified) / editor ✅ (generic panel) |
-| N11 | Switch / Case and selectors emit native mixer (Select output) / GPIO code, driving the mixer's control pins | N6, N10 | ⏳ |
+| N11 | Switch / Case and selectors emit native mixer (Select output) / GPIO code, driving the mixer's control pins ([NATIVE.md](NATIVE.md#switch--case-and-multiplexers-n11)) | N6, N10 | ✅ (Optimised mode; GPIO case maps and pot zones as `GpioIn` / `AuxAdc` settings; clickless panel muxes keep their Mux Switch cell) |
 | S1 | Hazard-aware NOP elision in Optimised mode, opt-in until hardware tests pass ([OPTIMISER.md](OPTIMISER.md#nop-elision-opt-in)) | H1 | ✅ (default on after HARDWARE-TEST-PLAN §9.8) |
 | S2 | Cross-block folding (gain / polarity / DC / trim into neighbours) | N3, N4, N6 | ⏳ |
 | S3 | Optional simulator hazard model (stale reads) | H1 | ⏳ |

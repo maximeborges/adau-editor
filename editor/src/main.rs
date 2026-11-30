@@ -48,6 +48,7 @@ mod selector;
 mod settings;
 mod simulation;
 mod switch;
+mod switch_native;
 mod toolbox;
 mod usb_driver;
 
@@ -65,6 +66,7 @@ use properties::*;
 use selector::*;
 use settings::*;
 use switch::*;
+use switch_native::*;
 use toolbox::*;
 
 fn main() -> eframe::Result<()> {
@@ -592,7 +594,12 @@ impl App {
                 // Optimised: say what Compatible would take, for comparison.
                 let (mode, was_data) = match self.compiler {
                     CompilerMode::Compatible => (String::new(), String::new()),
-                    CompilerMode::Optimised => match compile::compile_ic(&ic) {
+                    CompilerMode::Optimised => match sigma100::optimise::compile(
+                        &self.build_ic_in(CompilerMode::Compatible),
+                        CompilerMode::Compatible,
+                    )
+                    .map(|(c, _)| c)
+                    {
                         Ok(c) => (
                             match report.nops_removed {
                                 0 => format!("Optimised: {} instr (Compatible {}), ", instr(&p), instr(&c)),
@@ -664,6 +671,14 @@ impl App {
     /// Build the engine `Ic` for the current schematic (node kinds, designs, params, wires). Shared
     /// by `compile` (one-shot) and the live-tuning path (`live_tick`), so both see identical topology.
     fn build_ic(&self) -> Ic {
+        self.build_ic_in(self.compiler)
+    }
+
+    /// [`App::build_ic`] for compiler `mode`: in Optimised mode, multiplexers and Switch / Case
+    /// outputs are native mixers driven by native selector sources (see `switch_native.rs`);
+    /// Compatible mode emits SigmaStudio's cells.
+    fn build_ic_in(&self, mode: CompilerMode) -> Ic {
+        let native = Self::native_selects(mode);
         let mut ic = Ic::new();
         // Sub-diagrams are flattened: containers and ports emit nothing, and each wire into a cell
         // is traced back to the cell output driving it (see `group.rs`).
@@ -679,6 +694,8 @@ impl App {
         let mut muxes: std::collections::HashMap<usize, (Vec<u32>, &'static str, u16)> = Default::default();
         // Per multiplexer node: its mux cell(s) (a signal-selected clickless stereo Mux is two).
         let mut mux_cells: std::collections::HashMap<usize, Vec<u32>> = Default::default();
+        // Optimised mode, per switch or multiplexer node: its native selection.
+        let mut selects: std::collections::HashMap<usize, switch_native::NativeSelect> = Default::default();
         // Every input nothing drives reads a true zero (an open input reads stale data on
         // hardware): one shared DC 0, first in the program so it's written before anything reads
         // it. Wired to the open inputs at the end, see `feed_open_inputs`.
@@ -689,6 +706,12 @@ impl App {
                 Emit::Switch(s) => {
                     let node = &self.nodes[s];
                     let Some(d) = &node.switch else { continue };
+                    if native && d.native(node.outs) {
+                        let cases = d.cases.len();
+                        let sel = add_native_select(&mut ic, &d.selector, node.outs, cases, d.slewed, SLEW);
+                        selects.insert(s, sel);
+                        continue;
+                    }
                     let (class, repeat) = d.mux();
                     // The generated select source (panel DC / GPIO chain) comes before the muxes.
                     let src = if d.has_source() { d.selector.add_source(&mut ic) } else { None };
@@ -708,6 +731,13 @@ impl App {
                 }
             };
             let node = &self.nodes[i];
+            // Optimised: a multiplexer is a native selection (see `switch_native.rs`).
+            if let Some((channels, inputs, clickless, slew)) = node.native_mux().filter(|_| native) {
+                let sel = add_native_select(&mut ic, &node.mux_selector(), channels, inputs, clickless, slew);
+                ids[i] = sel.output(0).map(|p| p.cell);
+                selects.insert(i, sel);
+                continue;
+            }
             // A multiplexer: its selection's generated cells (panel DC / GPIO / pot), then its mux
             // cell(s), see `MuxCell`.
             if let Some((m, params)) = node.mux_emit() {
@@ -789,6 +819,30 @@ impl App {
                 };
             }
         }
+        // A native selection's pins: a switch's output k / a multiplexer's output channel, a
+        // switch's flat mux inputs, a multiplexer's shown select pin and data inputs.
+        let select_from = |n: usize, p: usize| -> Option<Vec<PinRef>> {
+            Some(selects.get(&n)?.output(p).into_iter().collect())
+        };
+        let select_to = |n: usize, p: usize| -> Option<Vec<PinRef>> {
+            let sel = selects.get(&n)?;
+            let node = &self.nodes[n];
+            Some(match (node.switch.is_some(), decode_pin(p)) {
+                (true, Some(MuxPin::Data { out, case })) => sel.input(case, out).into_iter().collect(),
+                // Every output's select wire lands on the same control pins: connect them once.
+                (true, Some(MuxPin::Select { out: 0 })) => sel.control(),
+                (true, _) => Vec::new(),
+                (false, _) => {
+                    let shown = node.select_shown();
+                    let w = node.index_mux().map_or(1, mux_width);
+                    if p < shown {
+                        sel.control()
+                    } else {
+                        sel.input((p - shown) / w, (p - shown) % w).into_iter().collect()
+                    }
+                }
+            })
+        };
         for &((fn_, fp), (tn_, tp)) in &wires {
             // A multiplexer node's pins are its mux cells' (a shown select pin reaches each of them).
             let mux_ends = |n: usize, is_input: bool, p: usize| -> Option<Vec<PinRef>> {
@@ -802,6 +856,7 @@ impl App {
             };
             // A switch's output pin is its mux's output; its flat input pins are mux inputs.
             let froms: Vec<PinRef> = match (mux_ends(fn_, false, fp), muxes.get(&fn_)) {
+                _ if selects.contains_key(&fn_) => select_from(fn_, fp).unwrap_or_default(),
                 (Some(ends), _) => ends,
                 (None, Some((cells, class, rep))) => cells
                     .get(fp)
@@ -817,6 +872,7 @@ impl App {
                     .collect(),
             };
             let tos: Vec<PinRef> = match (mux_ends(tn_, true, tp), muxes.get(&tn_), decode_pin(tp)) {
+                _ if selects.contains_key(&tn_) => select_to(tn_, tp).unwrap_or_default(),
                 (Some(ends), _, _) => ends,
                 (None, Some((cells, class, rep)), Some(mp)) => {
                     let d = self.nodes[tn_].switch.as_ref();

@@ -453,14 +453,20 @@ impl App {
     }
 
     /// The engine cell of node `i`'s generated lookup (its output = the case played), if any. The
-    /// selector's cells come first among the node's cells, the lookup last of them.
+    /// selector's cells come first among the node's cells, the lookup last of them; in Optimised
+    /// mode the native source (GPIO case map, pot zones) is the node's first cell.
     pub(crate) fn lookup_cell(&self, i: usize) -> Option<u32> {
         let sel = self.node_selector(i)?;
         if !sel.has_lookup() {
             return None;
         }
         let first = self.cell_owners().iter().position(|&o| o == i)?;
-        Some((first + sel.source_cells() - 1) as u32)
+        let native = Self::native_selects(self.compiler)
+            && match &self.nodes[i].switch {
+                Some(d) => d.native(self.nodes[i].outs),
+                None => self.nodes[i].native_mux().is_some(),
+            };
+        Some(if native { first as u32 } else { (first + sel.source_cells() - 1) as u32 })
     }
 
     /// The "Simulate" row of a selector's panel: toggle the pins (or drag the pot) to see which case
@@ -781,13 +787,27 @@ mod tests {
     fn the_lookup_reads_back_the_case_played() {
         let (mut app, cfg) = test_app("live");
         let mux = gpio_mux(&mut app, &[2, 3]);
-        let prog = compile::compile_ic(&app.build_ic()).unwrap();
+        // Compatible: the lookup index mux; Optimised: the native GPIO case map.
+        for (mode, class) in [
+            (CompilerMode::Compatible, "DCinputmuxAlg"),
+            (CompilerMode::Optimised, sigma100::native::gpio::IN_CLASS),
+        ] {
+            app.compiler = mode;
+            let prog = app.compile_program().unwrap();
+            let cell = app.lookup_cell(mux).expect("a lookup");
+            let ic = app.build_ic();
+            assert_eq!(ic.cells[cell as usize].cell_type, class);
+            assert!(ic.cells[cell as usize].tap);
+            let tap = prog.readback_points().iter().find(|p| p.cell_id == cell).expect("a tap");
+            assert_eq!((tap.pin, tap.kind), (1, compile::ReadbackKind::Index));
+            // The tap reads the case: run the program with MP3 high, MP2 low (code 2 → case 1).
+            let mut sim = sigma100::sim::Sim::new(&prog);
+            sim.gpio[3] = 1 << 23;
+            sim.step();
+            sim.step();
+            assert_eq!(sim.read_data(tap.addr), 1, "{mode:?}");
+        }
         let cell = app.lookup_cell(mux).expect("a lookup");
-        let ic = app.build_ic();
-        assert_eq!(ic.cells[cell as usize].cell_type, "DCinputmuxAlg");
-        assert!(ic.cells[cell as usize].tap);
-        let tap = prog.readback_points().iter().find(|p| p.cell_id == cell).expect("a tap");
-        assert_eq!((tap.pin, tap.kind), (1, compile::ReadbackKind::Index));
         assert_eq!(app.lit_case(mux), None, "nothing to show yet");
         let id = app.nodes[mux].id;
         app.sim.insert(id, SimState { on: true, pins: 0b01, pot: 0.0 });

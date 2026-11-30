@@ -20,6 +20,9 @@
 //! index muxes expect it: an integer in 28.0 format (0 = the first case), e.g. from a DC source in
 //! 28.0, a GPIO/aux-ADC → index conversion or a level detector feeding an integer.
 //!
+//! That is Compatible mode; Optimised mode builds the outputs as one native mixer and the
+//! selector as a native source instead (`switch_native.rs`).
+//!
 //! The mux cells are emitted after everything inside the switch (so they read this sample's case
 //! outputs), and the whole program in signal-flow order; see [`App::emission_order`].
 
@@ -333,13 +336,31 @@ impl App {
         (order.into_iter().map(|k| base[k]).collect(), feedback)
     }
 
-    /// The node owning each engine cell, in engine-cell order (a switch owns its selector + muxes).
+    /// The node owning each engine cell, in engine-cell order (a switch owns its selector + muxes),
+    /// as [`App::build_ic`] builds the program for the project's compiler.
     pub(crate) fn cell_owners(&self) -> Vec<usize> {
+        self.cell_owners_in(self.compiler)
+    }
+
+    /// [`App::cell_owners`] for compiler `mode` (Optimised builds multiplexers and switch outputs
+    /// as native selections, see `switch_native.rs`).
+    pub(crate) fn cell_owners_in(&self, mode: CompilerMode) -> Vec<usize> {
+        let native = Self::native_selects(mode);
         // The shared zero source for open inputs comes first and belongs to no node (`NO_NODE`),
         // see `needs_zero_source`.
         let mut out: Vec<usize> = if self.needs_zero_source() { vec![NO_NODE] } else { Vec::new() };
         for e in self.emission_order() {
             match e {
+                Emit::Node(i) if native && self.nodes[i].native_mux().is_some() => {
+                    let n = &self.nodes[i];
+                    let (channels, ..) = n.native_mux().unwrap_or_default();
+                    out.extend(std::iter::repeat_n(i, native_select_cells(&n.mux_selector(), channels)));
+                }
+                Emit::Switch(s) if native => {
+                    let n = &self.nodes[s];
+                    let count = n.switch.as_ref().map_or(0, |d| d.native_cell_count(n.outs));
+                    out.extend(std::iter::repeat_n(s, count));
+                }
                 Emit::Node(i) => {
                     // An index mux's generated select source comes first, then the mux itself.
                     out.extend(std::iter::repeat_n(i, self.nodes[i].hidden_source_cells()));
@@ -817,18 +838,6 @@ impl App {
             }
             ui.end_row();
         });
-        let (class, _) = self.nodes[s].switch.as_ref().map_or(("", 0), |d| d.mux());
-        let mux_name = cell_title(class);
-        let extra = match self.nodes[s].switch.as_ref().filter(|d| d.has_source()).map(|d| d.selector.mode) {
-            Some(SelectorMode::Hardware) => " + the GPIO selector cells",
-            Some(SelectorMode::Pot) => " + the pot selector cells",
-            Some(_) => " + a DC selector",
-            None => "",
-        };
-        ui.label(
-            egui::RichText::new(format!("Compiles to one “{mux_name}” per output{extra}.")).weak().small(),
-        );
-
         ui.add_space(4.0);
         ui.strong("DSP budget");
         match self.switch_budget(s) {
@@ -1047,6 +1056,8 @@ mod tests {
     #[test]
     fn undriven_case_outputs_read_zero() {
         let (mut app, cfg) = test_app("zero");
+        // SigmaStudio's cells (Optimised mode: `switch_native.rs`).
+        app.compiler = CompilerMode::Compatible;
         let (s, _, _) = switch_project(&mut app, 2);
         assert!(app.switch_open_inputs(s).is_empty());
         let zeros = |ic: &Ic| ic.cells.iter().filter(|c| c.cell_type == "DCInpAlg").count();
@@ -1088,6 +1099,8 @@ mod tests {
     #[test]
     fn all_selector_and_transition_modes_compile() {
         let (mut app, cfg) = test_app("modes");
+        // SigmaStudio's cells (Optimised mode: `switch_native.rs`).
+        app.compiler = CompilerMode::Compatible;
         let (s, _, _) = switch_project(&mut app, 3);
         // The third case has its ports but nothing wired: its mux input is open (silence).
         for (pin, slewed) in [(false, true), (false, false), (true, true), (true, false)] {
@@ -1199,6 +1212,8 @@ mod tests {
     #[test]
     fn gpio_selector_drives_the_muxes_through_the_lookup() {
         let (mut app, cfg) = test_app("gpio");
+        // SigmaStudio's cells (Optimised mode: `switch_native.rs`).
+        app.compiler = CompilerMode::Compatible;
         let (s, _, _) = switch_project(&mut app, 3);
         let panel = program(&app);
         let mut sel = app.nodes[s].switch.as_ref().unwrap().selector.clone();

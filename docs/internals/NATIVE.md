@@ -86,7 +86,8 @@ it, plus an `EQ1940Invert`. Decisions behind the `replaces` lists:
   their panel whether the hardware configuration sets the pin to what they need.
 - The mux, demux and DC cells the editor generates itself (Switch / Case outputs, selector
   sources, the zero source for open inputs) are unaffected: hidden from the toolbox is not
-  unsupported, and imported projects keep compiling them.
+  unsupported, and imported projects keep compiling them. (In Optimised mode the Switch / Case
+  outputs and multiplexers are native mixers: [N11](#switch--case-and-multiplexers-n11).)
 
 ## How it compiles
 
@@ -912,8 +913,8 @@ SigmaStudio's formulas at the default 48 kHz. Every block's module has a `REPLAC
 | `Native.Envelope` | `channels` (1..=8) S, `detector` (`Rms` / `Average` / `Peak` / `AccuratePeak`) S, `rms_tc_dbps`, `hold_ms`, `decay_dbps` T | `rms_tc` (RMS, average), `hold`, `decay` (+ `f1_b0..f3_a1` accurate peak) | `MonoEnvelopeDetectAlg`, `MonoRunAvgDetectAlg`, `MonoEnvelopePeakAlg`, `MonoEnvelopeAccuratePeakAlg` | A |
 | `Native.Compare` | `channels` (1..=8) S, `mode` (`Above` / `Crossing` / `Zero` / `NonZero`) S, `hysteresis` S, `threshold`, `hysteresis_width`, `bit` (0..=27) T | `threshold`, `release`, `high` (as the mode uses them) | `ZeroCompareAlg`, `BufferAlg`, `ValueCrossAlg` | A (hysteresis: C) |
 | `Native.MinMax` | `op` (`Max` / `Min` / `AbsMax` / `Abs`) S, `inputs` (2..=16 / 2..=15 / 2..=15 / 1..=8) S | none | `MaxAlg`, `MinAlg`, `AbsMaxAlg`, `AbsAlg` | A |
-| `Native.AuxAdc` | `channel` (0..=3) S, `taper` (`Linear` / `Log`) S, `smoothing` S, `log_range_db` T, `smoothing_ms` T | `taper_0..17`, `mask` (log), `smoothing` | `AuxADCInput` (the editor's synthetic cell) | A plain, C otherwise |
-| `Native.GpioIn` | `pins` (1..=12 of MP0..=11, distinct) S, `output` (`Levels` / `Code`) S, `bit` (0..=27) T | `high` (levels) or `weight_mp{p}` (code) | `GPIOInput` | A |
+| `Native.AuxAdc` | `channel` (0..=3) S, `taper` (`Linear` / `Log`) S, `smoothing` S, `log_range_db` T, `smoothing_ms` T; `zones` (count S, cases T) | `taper_0..17`, `mask` (log), `smoothing`; zones: `case_base`, `threshold_{k}`, `step_{k}` | `AuxADCInput` (the editor's synthetic cell) | A plain and zones, C otherwise |
+| `Native.GpioIn` | `pins` (1..=12 of MP0..=11, distinct) S, `output` (`Levels` / `Code`) S, `bit` (0..=27) T; `map` (code, ≤ 3 pins: form S, cases T) | `high` (levels) or `weight_mp{p}` (code); map: `base` (additive) or `case_{j}` (table) | `GPIOInput` | A |
 | `Native.GpioOut` | `pin` (MP0..=11) S, `compare` S, `threshold` T | `threshold` (compare) | none | C, hardware-unverified |
 
 Presets: **Signal detect**, **Envelope (RMS)**, **Envelope (peak)**, **Compare**, **Compare
@@ -967,6 +968,22 @@ pot** (log taper, 20 ms smoothing), **GPIO input**, **GPIO code** (MP0 + MP1 as 
   into one grown `BufferAlg`. Code: `optimise::gpio_code_lines` (the fused selector code), the
   weights renamed `weight_mp{p}`; reference: `GPIOInput` → `BufferAlg` per pin → `AdderAlg`, which
   Optimised mode fuses into the very same program (tested).
+- **Case maps and zones** (N11: what the editor generates for a Switch / Case or multiplexer
+  selector, see [Switch / Case and multiplexers](#switch--case-and-multiplexers-n11); no panel
+  setting): `GpioIn.map` (Code output, at most 3 pins) makes the output `map[code]`, a 28.0 case
+  index, for the binary code of the pins. A map that is a base plus a step per high pin (`map[b] =
+  map[0] + Σ (map[2^k] − map[0])`: always with one pin, any binary count, reversed or offset) is the
+  fused code with `base` as its starting word and the steps as the pin weights (2 + 2 per pin
+  instructions); any other map is a table, `case_{j}` read through `yreg` after the code (`yreg =
+  data[code]; nop; accum0 = coeff[case_0 + yreg]·1`, 4 more). Which form is structural; the entries
+  are tunable within it. `AuxAdc.zones` cuts the plain reading into N equal zones (edges `k/N`, a
+  zone starts strictly above its edge) and outputs the zone's case: `accum1` holds the reading,
+  `accum2` starts at `case_base` and adds `step_k = case_k − case_{k−1}` unless `reading −
+  threshold_k ≤ 0` (`ucr` then `skip, acc0_lte_0`), 2N + 1 instructions, exact integer words; taper
+  and smoothing don't apply. References: the editor's chains (`GPIOInput` → `BufferAlg` →
+  `AdderAlg` → a lookup `DCinputmuxAlg` over one `DCInpAlg` per code; `AuxADCInput`, per edge
+  `DCInpAlg` → `SubAlg` → `MaxAlg` with 0 → `BufferAlg`, `AdderAlg`, the lookup): class A, tested
+  with Live edits of the entries.
 - **GPIO out**: `regout[GPIO_n] = input` (2 instructions), or with `compare` 1.0 / 0 against
   `threshold` (5). No catalog cell writes a GPIO output: its own reference. The high level (1.0)
   and the timing are hardware-unverified (HARDWARE-TEST-PLAN §10.5).
@@ -985,6 +1002,60 @@ pot** (log taper, 20 ms smoothing), **GPIO input**, **GPIO code** (MP0 + MP1 as 
   keep `same_layout` and touch only the block's words, equal structure keys ⇔ same layout; the
   `spi_map` snapshot; serde; Compatible lowering (spot-checked against hand-built designs); cost
   ratchet; bad settings are errors.
+
+## Switch / Case and multiplexers (N11)
+
+In Optimised mode the editor builds a Switch / Case's outputs and a multiplexer node
+(`editor/src/switch_native.rs`) as native blocks instead of SigmaStudio's index muxes and the
+selector's generated chains (Compatible mode keeps those exactly):
+
+- **One `Native.Mixer`** with one Select output whose channel groups are the switch's outputs (a
+  multiplexer's L / R): inputs are the cases, so one index load (instant) or one crossfade control
+  (clickless) serves every output, and the instant Select copies the inputs once. More than 8
+  outputs take a mixer per 8. Clickless = the switch's Slewed (step 12, SigmaStudio's default; a
+  slewed index mux node keeps its own SW Slew Rate).
+- **Selection**: Panel = the Select's own `select_out1` word (no source cell; a panel switch is a
+  parameter write, Live does a safeload); Pin = the Select's control pin; GPIO = `Native.GpioIn`
+  with `map` (the selector's mapping table); Pot = `Native.AuxAdc` with `zones`. The source's output
+  is the case index, so it is the readback tap the Compatible lookup was (`App::lookup_cell`: the
+  node's first cell in Optimised mode).
+- **Kept as SigmaStudio cells**: a clickless Mux on the panel (the Mux Switch, mono or stereo) and a
+  clickless one-output switch on the panel run the same code as the Select with two parameter words
+  fewer (their step is built in); a slewed index mux node whose rate isn't a Select rate.
+- **Mapping**: `App::build_ic_in(mode)` and `App::cell_owners_in(mode)` build the same cells in the
+  same order (source, then mixers), so `engine_ids`, `compiled_cell_owners`, `node_of_cell`, the
+  switch budget and meters follow the mode. Compatible lowering is not involved: Compatible mode
+  never sees these native blocks.
+- **Validation**: class A. `switch_native::tests` run every selector (panel, pin, GPIO, pot) ×
+  clickless on / off, switches of 1, 2, 3 and 9 outputs and mono / stereo multiplexers, in both
+  modes in the simulator with the case changed mid-run (panel and pin as Live parameter writes, the
+  GPIO / pot tables edited, pins toggling and the pot ramping): every output word of every sample
+  equal. Also: undriven cases read the zero source, Analyze explains every word of the Optimised
+  programs, the readback tap reads the case, and the cost table (below) never takes more
+  instructions or data than the SigmaStudio cells' Optimised program.
+- **Cost** (instructions / data / parameter words of the whole test design, `switch_and_mux_costs`
+  with `--nocapture`; Compatible → Optimised with SigmaStudio cells → Optimised native):
+
+  | Design | Compatible | Optimised, SigmaStudio cells | Optimised, native |
+  |---|---|---|---|
+  | `examples/gpio_2way_switch` (3 out, GPIO, clickless) | 301 / 132 / 33 | 190 / 94 / 27 | 190 / 94 / 28 |
+  | `examples/gpio_source_select` (stereo Mux, 2-pin table) | 171 / 60 / 10 | 113 / 40 / 8 | 96 / 31 / 8 |
+  | switch 2 cases × 4 out, panel, clickless | 268 / 88 / 12 | 268 / 88 / 12 | 124 / 40 / 11 |
+  | switch 4 cases × 4 out, panel, instant | 118 / 41 / 17 | 118 / 41 / 17 | 105 / 40 / 17 |
+  | switch 4 cases × 4 out, pin, instant | 118 / 41 / 17 | 118 / 41 / 17 | 108 / 41 / 17 |
+  | switch 4 cases × 4 out, pin, clickless | 310 / 105 / 25 | 166 / 57 / 19 | 166 / 57 / 19 |
+  | switch 4 cases × 4 out, GPIO, instant | 153 / 54 / 22 | 122 / 41 / 18 | 112 / 41 / 18 |
+  | switch 4 cases × 1 out, pot, instant | 107 / 37 / 15 | 107 / 37 / 15 | 37 / 11 / 11 |
+  | switch 4 cases × 4 out, pot, clickless | 386 / 131 / 35 | 242 / 83 / 29 | 173 / 57 / 25 |
+  | mux mono instant × 3, pot | 76 / 27 / 8 | 76 / 27 / 8 | 25 / 8 / 5 |
+  | mux stereo clickless × 3, panel | 86 / 30 / 1 | 86 / 30 / 1 | 86 / 30 / 1 (kept) |
+
+  Where nothing is won: a clickless switch or Mux on a pin or on GPIO pins whose table is a binary
+  count (the optimiser's shared crossfade and fused GPIO code were already this code; the GPIO
+  case map adds one `base` word so that table edits stay parameter writes), and the clickless
+  panel cases kept as Mux Switch cells. The instant Select saves 1 to 4 instructions per output,
+  the panel's DC source and the GPIO lookup go, and pots gain the most (their chain was about 14
+  instructions per zone edge, now 2).
 
 ## Adding a block: checklist
 

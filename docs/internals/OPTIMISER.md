@@ -16,6 +16,11 @@ meters and the selector's live-lit tap keep working.
 
 ## Rewrites
 
+The editor's Switch / Case outputs and multiplexer nodes don't reach these rewrites in Optimised
+mode: the editor builds them as native mixers and selector sources itself
+([NATIVE.md](NATIVE.md#switch--case-and-multiplexers-n11)). Rewrites 1 and 2 still apply to
+SigmaStudio cells from imported projects and to the cells the editor keeps (a clickless panel Mux).
+
 1. **Fused GPIO selector.** `GPIOInput → BufferAlg` bits summed by an `AdderAlg` (or one bit)
    become one `OptGpioCode_{pins}` cell:
    ```
@@ -99,8 +104,8 @@ the accumulator semantics are confirmed; unity multiplies are the template's cop
 
 | Design | Compatible | Optimised | What |
 |---|---|---|---|
-| `examples/gpio_2way_switch.adauproj` | 299 instr, 132 data | 188 instr, 94 data | 3 output muxes share 1 crossfade, GPIO chain fused, identity lookup bypassed |
-| `examples/gpio_source_select.adauproj` | 171 instr, 60 data | 113 instr, 40 data | stereo clickless Mux shares 1 crossfade, GPIO chain fused |
+| `examples/gpio_2way_switch.adauproj` | 301 instr, 132 data | 190 instr, 94 data | one 3-channel clickless mixer (1 crossfade), GPIO case map (N11; the same code the rewrites gave) |
+| `examples/gpio_source_select.adauproj` | 171 instr, 60 data | 96 instr, 31 data | one stereo clickless mixer, GPIO case map as a coefficient table (N11; 113 / 40 with the rewrites alone) |
 | A commercial 2.1 amplifier's factory design (SigmaStudio import) | 266 instr, 144 data | 122 instr, 72 data | 72 DC sources nothing reads |
 
 ## Consequences

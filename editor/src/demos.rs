@@ -565,7 +565,6 @@ mod tests {
     /// Writes `name` under `ADAU_WRITE_EXAMPLES` when it doesn't exist yet, and checks the committed
     /// file compiles to the same program and parameters as the builder's document.
     fn check_example(name: &str, app: &App) {
-        let built = program(app);
         let path = examples_dir().join(name);
         if std::env::var_os("ADAU_WRITE_EXAMPLES").is_some() && !path.exists() {
             std::fs::create_dir_all(examples_dir()).unwrap();
@@ -574,9 +573,12 @@ mod tests {
         let (mut loaded, cfg) = test_app(&format!("load-{name}"));
         let doc = project::ProjectFile::load(&path).unwrap_or_else(|e| panic!("examples/{name}: {e:?}"));
         assert_eq!(loaded.apply_doc(doc), 0);
-        let re = program(&loaded);
-        assert_eq!(re.program, built.program, "examples/{name} is up to date");
-        assert_eq!(re.params, built.params);
+        for mode in [CompilerMode::Compatible, CompilerMode::Optimised] {
+            let compile = |a: &App| sigma100::optimise::compile(&a.build_ic_in(mode), mode).unwrap().0;
+            let (built, re) = (compile(app), compile(&loaded));
+            assert_eq!(re.program, built.program, "examples/{name} is up to date ({mode:?})");
+            assert_eq!(re.params, built.params);
+        }
         let _ = std::fs::remove_dir_all(cfg);
     }
 
@@ -584,7 +586,7 @@ mod tests {
     fn gpio_two_way_switch_example() {
         let (mut app, cfg) = test_app("gpio2way");
         gpio_two_way_switch(&mut app);
-        let ic = app.build_ic();
+        let ic = app.build_ic_in(CompilerMode::Compatible);
         let class = |c: &str| ic.cells.iter().filter(|x| x.cell_type == c).count();
         assert_eq!(class("DCinputmuxAlgSlew"), 3, "one slewed mux per output");
         assert_eq!(class("DCinputmuxAlg"), 1, "the GPIO lookup");
@@ -600,16 +602,26 @@ mod tests {
             assert_eq!(driver(&ic, m.id, sel).map(|p| p.cell), Some(lookup));
         }
         check_example("gpio_2way_switch.adauproj", &app);
-        // Swapping what the pin selects is a parameter change only.
+        // Optimised: one 3-channel clickless mixer driven by the GPIO case map.
+        let native = app.build_ic_in(CompilerMode::Optimised);
+        let class = |c: &str| native.cells.iter().filter(|x| x.cell_type == c).count();
+        assert_eq!((class(sigma100::native::mixer::CLASS), class(sigma100::native::gpio::IN_CLASS)), (1, 1));
+        // Swapping what the pin selects is a parameter change only (a one-pin map is additive).
         let s = app.nodes.iter().position(|n| n.switch.is_some()).unwrap();
-        let before = program(&app);
+        let before = [CompilerMode::Compatible, CompilerMode::Optimised].map(|m| {
+            app.compiler = m;
+            program(&app)
+        });
         let mut sel = app.nodes[s].switch.as_ref().unwrap().selector.clone();
         sel.hw.encoding = Encoding::Custom;
         sel.hw.map = vec![1, 0];
         app.set_switch_selector(s, sel);
-        let after = program(&app);
-        assert_eq!(before.program, after.program);
-        assert_ne!(before.params, after.params);
+        for (k, m) in [CompilerMode::Compatible, CompilerMode::Optimised].into_iter().enumerate() {
+            app.compiler = m;
+            let after = program(&app);
+            assert_eq!(before[k].program, after.program, "{m:?}");
+            assert_ne!(before[k].params, after.params, "{m:?}");
+        }
         let _ = std::fs::remove_dir_all(cfg);
     }
 
@@ -617,7 +629,7 @@ mod tests {
     fn gpio_source_select_example() {
         let (mut app, cfg) = test_app("srcsel");
         gpio_source_select(&mut app);
-        let ic = app.build_ic();
+        let ic = app.build_ic_in(CompilerMode::Compatible);
         let class = |c: &str| ic.cells.iter().filter(|x| x.cell_type == c).count();
         assert_eq!(class("DCinputmuxAlgSlew"), 2, "a slewed mono mux per channel: clickless");
         assert_eq!(class("DCinputmuxAlg"), 1, "the GPIO lookup");
@@ -645,14 +657,24 @@ mod tests {
             Some(sigma100::schematic::Boundary::In { in_channels: 6 })
         ));
         check_example("gpio_source_select.adauproj", &app);
-        // "Both high" → ADC instead: parameters only.
-        let before = program(&app);
+        // Optimised: one stereo clickless mixer driven by the GPIO case map (a table).
+        let native = app.build_ic_in(CompilerMode::Optimised);
+        let class = |c: &str| native.cells.iter().filter(|x| x.cell_type == c).count();
+        assert_eq!((class(sigma100::native::mixer::CLASS), class(sigma100::native::gpio::IN_CLASS)), (1, 1));
+        // "Both high" → ADC instead: parameters only (the table stays a table).
+        let before = [CompilerMode::Compatible, CompilerMode::Optimised].map(|m| {
+            app.compiler = m;
+            program(&app)
+        });
         let mut sel = app.nodes[mux].selector.clone().unwrap();
         sel.hw.map = vec![0, 1, 2, 0];
         app.set_mux_selector(mux, sel);
-        let after = program(&app);
-        assert_eq!(before.program, after.program);
-        assert_ne!(before.params, after.params);
+        for (k, m) in [CompilerMode::Compatible, CompilerMode::Optimised].into_iter().enumerate() {
+            app.compiler = m;
+            let after = program(&app);
+            assert_eq!(before[k].program, after.program, "{m:?}");
+            assert_ne!(before[k].params, after.params, "{m:?}");
+        }
         let _ = std::fs::remove_dir_all(cfg);
     }
 
@@ -668,8 +690,9 @@ mod tests {
             let (mut app, cfg) = test_app(&format!("opt-{name}"));
             let doc = project::ProjectFile::load(&examples_dir().join(name)).unwrap();
             app.apply_doc(doc);
-            let ic = app.build_ic();
-            let (a, _) = compile(&ic, CompilerMode::Compatible).unwrap();
+            let ic = app.build_ic_in(CompilerMode::Optimised);
+            let (a, _) =
+                compile(&app.build_ic_in(CompilerMode::Compatible), CompilerMode::Compatible).unwrap();
             let (b, r) = compile(&ic, CompilerMode::Optimised).unwrap();
             let opts = sigma100::optimise::Options { elide_nops: true };
             let (c, rc) = sigma100::optimise::compile_with(&ic, CompilerMode::Optimised, opts).unwrap();
@@ -929,7 +952,12 @@ mod tests {
         back.apply_doc(project::ProjectFile::from_bytes(&bytes).unwrap());
         assert_eq!(back.compiler, sigma100::optimise::CompilerMode::Optimised);
         let ours = back.compile_program().unwrap();
-        let compatible = sigma100::compile::compile_ic(&back.build_ic()).unwrap();
+        let compatible = sigma100::optimise::compile(
+            &back.build_ic_in(CompilerMode::Compatible),
+            CompilerMode::Compatible,
+        )
+        .unwrap()
+        .0;
         assert_ne!(ours.program, compatible.program, "the Optimised program is used");
         let _ = std::fs::remove_dir_all(cfg);
     }

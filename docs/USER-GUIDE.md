@@ -197,7 +197,15 @@ cost. Each output compiles to one real SigmaStudio cell:
 | Input pin | slewed index mux (`DCinputmuxAlgSlew`) | Mux (`DCinputmuxAlg`) |
 | GPIO pins / Pot | the selector's cells → slewed index mux | the selector's cells → Mux |
 
-(The same choice a [Mux](#multiplexers-mux) makes, mono, one per output.)
+(The same choice a [Mux](#multiplexers-mux) makes, mono, one per output.) That is what
+**Compatible** builds. **Optimised** (the default, see [Compiler](#compiler-compatible-or-optimised))
+builds all the outputs as one native Mixer selecting among the cases, its channels being the
+switch's outputs: the index (or the crossfade) is computed once for every output instead of once
+per output, and the GPIO / pot selector becomes a native GPIO or aux-ADC block a few instructions
+long. A slewed 4-output switch on the panel takes 124 instructions instead of 268, a pot-selected
+one 129 instead of 157; a one-output slewed switch on the panel stays the Mono SW Slew mux, which is
+already as small. The panel choice is still one parameter (Live switches it without reloading), and
+the switch sounds the same in both modes.
 
 ### Multiplexers (Mux)
 
@@ -221,6 +229,9 @@ Cost, in instructions for 2 / 3 inputs (plus a selector's generated cells): inst
 instant stereo 17 / 21; clickless mono 57 / 59; clickless stereo 66 / 70 with the Panel selector
 (one Mux Switch), 114 / 118 otherwise (two mono slewed muxes, as SigmaStudio has no stereo slewed
 index mux). In every mode the Panel choice is one parameter: Live switches it without reloading.
+Optimised builds a Mux as a native Mixer Select (a clickless one on the panel stays the Mux Switch,
+already as small): a clickless stereo Mux on GPIO pins or a pot takes 96 / 93 instructions instead
+of 113 / 143, an instant mono one on a pot 25 instead of 76.
 
 Older projects and imported SigmaStudio projects load into the same block: a Mux Switch is a
 clickless Mux with the Panel selector; a slewed index mux is a clickless mono Mux with the Input
@@ -252,14 +263,21 @@ Switches and Muxes choose their case / input the same ways:
   ADC (channel → pin per the ADAU1701 datasheet: 0 = MP9, 1 = MP2, 2 = MP3, 3 = MP8). There is no hysteresis: a pot resting on a zone edge may flip between two
   neighbouring cases.
 
-The GPIO and pot selectors compile to hidden cells (all SigmaStudio cells plus the GPIO / aux-ADC
-reads), placed before the block in the program:
+The GPIO and pot selectors compile to hidden cells placed before the block in the program. In
+Compatible mode they are SigmaStudio cells plus the GPIO / aux-ADC reads:
 
 | Selector | Cells | Instructions (about) |
 |---|---|---|
 | Panel (instant mux) | one DC source | 2 |
 | GPIO, 1 / 2 / 3 pins | per pin a GPIO read + LBuffer, an adder, the lookup (an index mux over one DC source per code) | 19 / 37 / 60 |
 | Pot, 2 / 3 / 5 zones | an aux-ADC read, per zone edge a threshold (Subtract, Max with 0, LBuffer), an adder, the lookup | 33 / 57 / 99 |
+
+In Optimised mode they are one native block each: the GPIO pins' code turned into the case (4 / 6 /
+8 instructions for 1 / 2 / 3 pins, 4 more when the table isn't a first case plus a step per high
+pin, e.g. one-hot, or binary with codes past the last case), the pot's zone found by comparing the reading with each zone edge (5 / 7 / 11
+instructions for 2 / 3 / 5 zones), and none for the panel (the choice is the block's own
+parameter). Editing the table stays a parameter change, except when an edit moves it between those
+two kinds (Live then reloads the program).
 
 **Pin picker.** Each entry of the pin (and aux-channel) drop-downs shows the pin's role in the
 hardware configuration, the serial role the design uses it for (amber: e.g. "in use: Input channel
@@ -394,10 +412,10 @@ for node in project["nodes"]:
 
 **Tools ▸ Compiler** is saved with the project (and undoable):
 
-- **Optimised** (the default) builds the same sound with fewer instructions and RAM words: a Switch's output
-  muxes and a clickless stereo Mux share one crossfade, GPIO selectors become a 2-instruction-per-pin
-  code, and cells nothing reads are dropped. The status line shows both counts, e.g. "Optimised: 188
-  instr (Compatible 299)". The shipped 2-way switch example goes from 299 to 188 instructions.
+- **Optimised** (the default) builds the same sound with fewer instructions and RAM words: a Switch's outputs
+  and a Mux are one native Mixer sharing one selection (and one crossfade), GPIO and pot selectors
+  become a few instructions, and cells nothing reads are dropped. The status line shows both counts, e.g. "Optimised: 190
+  instr (Compatible 301)". The shipped 2-way switch example goes from 301 to 190 instructions.
   The whole design is still checked: an error in a cell the optimiser drops is still reported.
   A **Delay** set to 0 samples (0 ms, 0 m) is a true pass-through here, whatever its reserved
   length, so you can sweep it down to 0 during Live tuning as a parameter-only change (one extra

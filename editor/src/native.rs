@@ -302,6 +302,145 @@ impl App {
         ui.add_space(4.0);
     }
 
+    /// A native compressor's curve editor, as SigmaStudio's compressor cells have it: Standard
+    /// (threshold, ratio, gate, gate ratio) or Breakpoints (free-form, draggable on the plot and
+    /// listed), a Hard / Soft knee, and the transfer-curve plot. Every edit rewrites the gain table:
+    /// parameter words only. Switching to Breakpoints starts from the current curve's points;
+    /// back to Standard returns to the threshold / ratio / gate settings, which are kept.
+    fn native_compressor_curve(&mut self, ui: &mut egui::Ui, i: usize) {
+        let Some(NativeBlock::Compressor(x)) = self.nodes[i].native.clone() else { return };
+        let id = self.nodes[i].id;
+        let family = x.curve_family();
+        let mut y = x.clone();
+        ui.label(egui::RichText::new("Gain curve").strong()).on_hover_text(
+            "Output level vs input level, as SigmaStudio's curve editor. The detected level is looked up \
+             on this curve; the gain applied is (output − input).",
+        );
+        let mut bp = x.uses_breakpoints();
+        ui.horizontal(|ui| {
+            ui.label("Mode");
+            ui.selectable_value(&mut bp, false, "Standard")
+                .on_hover_text("Threshold / ratio above it, gate / expansion ratio below it.");
+            ui.selectable_value(&mut bp, true, "Breakpoints").on_hover_text(
+                "Draw the curve point by point (drag the points on the plot or edit the list).",
+            );
+        });
+        if bp != x.uses_breakpoints() {
+            y.breakpoints = if bp { x.curve().points } else { Vec::new() };
+        }
+        let value =
+            |ui: &mut egui::Ui, v: &mut f64, range: std::ops::RangeInclusive<f64>, fix: (&str, &str)| {
+                let d = egui::DragValue::new(v).update_while_editing(false).range(range).speed(0.2);
+                ui.add(d.prefix(fix.0).suffix(fix.1));
+            };
+        egui::Grid::new(("native_curve", id)).num_columns(2).spacing([8.0, 6.0]).show(ui, |ui| {
+            if !bp {
+                ui.label("Threshold").on_hover_text("Level above which the gain is reduced.");
+                value(ui, &mut y.threshold_db, -89.0..=5.0, ("", " dB"));
+                ui.end_row();
+                ui.label("Ratio").on_hover_text("Compression above the threshold (N:1); 100:1 is a limiter.");
+                value(ui, &mut y.ratio, 1.0..=100.0, ("", " : 1"));
+                ui.end_row();
+                ui.label("Gate").on_hover_text("Level below which the signal is expanded; -90 dB = off.");
+                let top = y.threshold_db.min(5.0);
+                value(ui, &mut y.gate_db, -90.0..=top, ("", " dB"));
+                ui.end_row();
+                ui.label("Gate ratio")
+                    .on_hover_text("Expansion below the gate (1:N): 1 = none, 10 or more ≈ a gate.");
+                value(ui, &mut y.gate_ratio, 1.0..=100.0, ("1 : ", ""));
+                ui.end_row();
+            }
+            ui.label("Knee").on_hover_text(
+                "Soft rounds every corner over 75 % of its segments, hard over 1 %, as SigmaStudio.",
+            );
+            ui.horizontal(|ui| {
+                ui.radio_value(&mut y.soft_knee, false, "Hard");
+                ui.radio_value(&mut y.soft_knee, true, "Soft");
+            });
+            ui.end_row();
+        });
+        if ui.small_button("Reset 1:1").on_hover_text("No gain change: ratio 1:1, no gate.").clicked() {
+            (y.ratio, y.gate_ratio, y.gate_db) = (1.0, 1.0, -90.0);
+            y.breakpoints.clear();
+        }
+        let mut curve = y.curve();
+        if crate::properties::curve_plot_editor(ui, id, &mut curve, family, bp) && bp {
+            y.breakpoints = curve.points;
+        }
+        if y != x {
+            self.set_native_block(i, NativeBlock::Compressor(y));
+        }
+        ui.add_space(4.0);
+    }
+
+    /// A native delay's line length and delays in ms, metres or samples, as the SigmaStudio delay
+    /// cells' panel shows them (double-click a label to switch the unit, a preference shared with
+    /// those cells), each with what it is in samples. Max delay is structural (a re-download when
+    /// Live); the delays are parameter words.
+    fn native_delay_editor(&mut self, ui: &mut egui::Ui, i: usize) {
+        use crate::properties::{delay_alt_label, delay_unit_label};
+        let Some(NativeBlock::Delay(d)) = self.nodes[i].native.clone() else { return };
+        let id = self.nodes[i].id;
+        let unit = self.delay_unit;
+        let mut next_unit = unit;
+        let longest = nat::delay::Delay::longest_line(d.channels);
+        let mut new_max = None;
+        let mut new_delays = Vec::new();
+        egui::Grid::new(("native_delay", id)).num_columns(2).spacing([8.0, 6.0]).show(ui, |ui| {
+            if delay_unit_label(ui, "Max delay", unit).double_clicked() {
+                next_unit = unit.next();
+            }
+            ui.horizontal(|ui| {
+                let (r, n) = native_delay_field(ui, d.max_delay, 1, longest, unit);
+                r.on_hover_text(format!(
+                    "The longest delay (SigmaStudio's \"max delay\"): each channel reserves this many \
+                     words of data RAM, plus one; at {} channel(s) at most {longest} samples fit in the \
+                     2048 words. Changes the program (a full download when Live).",
+                    d.channels
+                ));
+                delay_alt_label(ui, f64::from(n), unit);
+                if n != d.max_delay {
+                    new_max = Some(n);
+                }
+            });
+            ui.end_row();
+            for (k, c) in nat::NativeGen::controls(&d).iter().enumerate() {
+                let cur = nat::NativeGen::control_value(&d, k).unwrap_or(0.0) as u32;
+                if delay_unit_label(ui, &c.label, unit).double_clicked() {
+                    next_unit = unit.next();
+                }
+                ui.horizontal(|ui| {
+                    let (r, n) = native_delay_field(ui, cur, 0, d.max_delay, unit);
+                    r.on_hover_text("Live-tunable: only a parameter word changes.");
+                    delay_alt_label(ui, f64::from(n), unit);
+                    if n != cur {
+                        new_delays.push((k, n));
+                    }
+                });
+                ui.end_row();
+            }
+        });
+        let words = u32::from(d.channels) * (d.max_delay + 1);
+        ui.label(
+            egui::RichText::new(format!(
+                "Reserves {words} of the {} words of data RAM.",
+                sigma100::asm::DATA_RAM_SIZE
+            ))
+            .weak()
+            .small(),
+        );
+        if next_unit != unit {
+            self.set_delay_unit(next_unit);
+        }
+        for (k, n) in new_delays {
+            self.set_native_control(i, k, f64::from(n));
+        }
+        if let Some(n) = new_max {
+            self.set_native_setting(i, 1, n);
+        }
+        ui.add_space(4.0);
+    }
+
     /// Why native node `i` can't be used, for its "!" badge and panel (`None` when it can).
     pub(crate) fn native_note(&self, i: usize) -> Option<String> {
         let n = self.nodes.get(i)?;
@@ -334,13 +473,21 @@ impl App {
         // parameter words only).
         for (k, s) in g.settings().iter().enumerate() {
             let Some(cur) = g.setting_value(k) else { continue };
-            // The crossover designer has its own LOW (and 3-way HIGH) Invert boxes.
+            // The crossover designer has its own LOW (and 3-way HIGH) Invert boxes, the compressor's
+            // curve editor its knee.
             if let NativeBlock::Crossover(x) = &block {
                 let designer =
                     (s.label == "Low Invert") || (s.label == "High Invert" && x.ways == Ways::Three);
                 if designer {
                     continue;
                 }
+            }
+            if matches!(block, NativeBlock::Compressor(_)) && s.label == "Soft knee" {
+                continue;
+            }
+            // A delay's line length is edited with its delays, in the chosen unit.
+            if matches!(block, NativeBlock::Delay(_)) && k == 1 {
+                continue;
             }
             let mut v = cur;
             ui.horizontal(|ui| {
@@ -409,6 +556,17 @@ impl App {
             // SigmaStudio crossover designer, so no slider.
             NativeBlock::Crossover(_) => {
                 self.native_crossover_editor(ui, i);
+                usize::MAX
+            }
+            // Threshold, Ratio, Gate and Gate ratio: the curve editor. The time constants (and post
+            // gain) stay sliders.
+            NativeBlock::Compressor(_) => {
+                self.native_compressor_curve(ui, i);
+                4
+            }
+            // Max delay and the delays, in ms / m / samples.
+            NativeBlock::Delay(_) => {
+                self.native_delay_editor(ui, i);
                 usize::MAX
             }
             _ => 0,
@@ -605,6 +763,48 @@ fn native_band_controls(ui: &mut egui::Ui, salt: (&str, u32, usize), band: &mut 
             .range(-24.0..=24.0)
             .suffix(" dB"),
     );
+}
+
+/// A native delay of `samples` (in `min..=max`) edited in `unit`; returns the field and the new
+/// value. Typed ms and metres convert as SigmaStudio's delay cells convert their ms field, rounding
+/// up (`delay::samples_for_ms`, `samples_for_metres`); a value already on a sample stays on it.
+fn native_delay_field(
+    ui: &mut egui::Ui,
+    samples: u32,
+    min: u32,
+    max: u32,
+    unit: crate::properties::DelayUnit,
+) -> (egui::Response, u32) {
+    let k = unit.per_sample();
+    let mut shown = f64::from(samples) * k;
+    let r = ui.add(
+        egui::DragValue::new(&mut shown)
+            .update_while_editing(false)
+            .speed(0.1 * k)
+            .range(f64::from(min) * k..=f64::from(max) * k)
+            .fixed_decimals(unit.decimals(true))
+            .suffix(format!(" {}", unit.suffix())),
+    );
+    if !r.changed() {
+        return (r, samples);
+    }
+    (r, typed_delay_samples(shown, unit).clamp(min, max))
+}
+
+/// Samples for a delay of `shown` in `unit`: ms and metres round up as SigmaStudio's delay cells
+/// convert their ms field (`delay::samples_for_ms`, `samples_for_metres`), except a value that
+/// already is a whole number of samples (what the field shows for one), which stays on it.
+fn typed_delay_samples(shown: f64, unit: crate::properties::DelayUnit) -> u32 {
+    use crate::properties::DelayUnit;
+    use sigma100::native::delay::{samples_for_metres, samples_for_ms};
+    let exact = shown / unit.per_sample();
+    if unit == DelayUnit::Samples || (exact - exact.round()).abs() < 1e-6 {
+        return exact.round().max(0.0) as u32;
+    }
+    match unit {
+        DelayUnit::Meters => samples_for_metres(shown, FS),
+        _ => samples_for_ms(shown, FS),
+    }
 }
 
 #[cfg(test)]
@@ -875,6 +1075,78 @@ mod tests {
         app.apply_doc(project::ProjectFile::from_bytes(&bytes).unwrap());
         assert!(app.nodes[g].is_native_placeholder());
         assert_eq!(app.to_doc().to_bytes(), bytes);
+        let _ = std::fs::remove_dir_all(cfg);
+    }
+
+    /// Typed delays: ms and metres round up to the next sample as SigmaStudio's delay cells do;
+    /// a value shown for a whole sample count stays on it, in every unit.
+    #[test]
+    fn typed_delays_convert_like_sigmastudio() {
+        use crate::properties::DelayUnit;
+        assert_eq!(typed_delay_samples(1.0, DelayUnit::Ms), 48);
+        assert_eq!(typed_delay_samples(0.01, DelayUnit::Ms), 1, "rounded up");
+        assert_eq!(typed_delay_samples(1.01, DelayUnit::Ms), 49);
+        assert_eq!(typed_delay_samples(0.343, DelayUnit::Meters), 48);
+        assert_eq!(typed_delay_samples(1.0, DelayUnit::Meters), 140, "ceil(139.94)");
+        assert_eq!(typed_delay_samples(12.4, DelayUnit::Samples), 12);
+        for unit in [DelayUnit::Ms, DelayUnit::Meters, DelayUnit::Samples] {
+            for n in [0u32, 1, 7, 100, 239, 2047] {
+                assert_eq!(typed_delay_samples(f64::from(n) * unit.per_sample(), unit), n, "{unit:?} {n}");
+            }
+        }
+    }
+
+    /// The compressor's curve editor and the delay's unit fields draw for every preset and mode
+    /// without changing the block (only an edit does), and switching the compressor to
+    /// breakpoints starts from the same curve: the same table words.
+    #[test]
+    fn compressor_and_delay_panels_draw_without_editing() {
+        use crate::properties::DelayUnit;
+        let (mut app, cfg) = test_app("panels");
+        app.reset_document();
+        let labels = ["Compressor", "Limiter", "Noise gate", "Delay"];
+        for label in labels {
+            let p = nat::PRESETS.iter().position(|p| p.label == label).unwrap();
+            app.spawn_at(crate::toolbox::Spawn::Native(p), Pos2::new(0.0, 0.0));
+            let i = app.nodes.len() - 1;
+            app.set_native_setting(i, 0, 2);
+        }
+        // A compressor drawn point by point, and a delay with per-channel delays.
+        let Some(NativeBlock::Compressor(c)) = app.nodes[0].native.clone() else { panic!() };
+        let drawn = nat::Compressor { breakpoints: c.curve().points, ..c.clone() };
+        assert!(drawn.uses_breakpoints());
+        assert_eq!(nat::NativeGen::coeff_values(&drawn), nat::NativeGen::coeff_values(&c));
+        let mut c2 = drawn.clone();
+        c2.breakpoints.clear();
+        assert_eq!(c2, c, "back to Standard keeps the threshold / ratio / gate");
+        app.spawn_at(
+            crate::toolbox::Spawn::Native(nat::PRESETS.iter().position(|p| p.label == "Compressor").unwrap()),
+            Pos2::ZERO,
+        );
+        let k = app.nodes.len() - 1;
+        app.set_native_block(k, NativeBlock::Compressor(drawn));
+        app.set_native_setting(3, 2, 0);
+        app.set_native_control(3, 1, 17.0);
+        let ctx = egui::Context::default();
+        for unit in [DelayUnit::Ms, DelayUnit::Meters, DelayUnit::Samples] {
+            app.delay_unit = unit;
+            for i in 0..app.nodes.len() {
+                let before = app.nodes[i].native.clone();
+                app.sel_nodes = vec![i];
+                for _ in 0..2 {
+                    let input = egui::RawInput {
+                        screen_rect: Some(egui::Rect::from_min_size(
+                            Pos2::ZERO,
+                            egui::Vec2::new(1200.0, 800.0),
+                        )),
+                        ..Default::default()
+                    };
+                    let mut out = ctx.run_ui(input, |root| app.properties_panel(root));
+                    out.textures_delta.clear();
+                }
+                assert_eq!(app.nodes[i].native, before, "{unit:?}: node {i} changed by drawing");
+            }
+        }
         let _ = std::fs::remove_dir_all(cfg);
     }
 

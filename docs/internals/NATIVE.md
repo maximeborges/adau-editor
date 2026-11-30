@@ -164,7 +164,19 @@ it, plus an `EQ1940Invert`. Decisions behind the `replaces` lists:
   the node's `xover` for the frame (`App::native_crossover_editor`): plot and draggable corners,
   edge types, band gains, LOW / 3-way HIGH invert, Link Enable; the other inverts are settings, and
   the crossover has no sliders. **Native.FirstOrder** shows
-  its curve with a draggable corner (not for the DC blocker, whose cutoff is below the plot). A
+  its curve with a draggable corner (not for the DC blocker, whose cutoff is below the plot).
+  **Native.Compressor** has the SigmaStudio compressor cells' curve editor
+  (`App::native_compressor_curve`, the plot shared as `properties::curve_plot_editor`): Mode
+  Standard (Threshold, Ratio, Gate, Gate ratio) or Breakpoints (draggable on the transfer-curve
+  plot and listed, add / remove), Hard / Soft knee, Reset 1:1. Switching to Breakpoints starts from
+  the current curve's points (the same table words); back to Standard drops them and the kept
+  threshold / ratio / gate apply again. The time constants (RMS TC, Hold, Decay) and Post Gain stay
+  sliders. **Native.Delay** shows Max delay and each Delay as the SigmaStudio delay cells do
+  (`App::native_delay_editor`): in ms, metres or samples (double-click a label to switch; the unit
+  preference is shared with those cells), each with what it is in samples, and the data RAM it
+  reserves. Typed ms and metres round up to the next sample as SigmaStudio's delay cells convert
+  their ms field (`delay::samples_for_ms`, `samples_for_metres`); a value shown for a whole sample
+  stays on it. A
   note says how the current compiler mode builds the block (Compatible: the SigmaStudio cells,
   with SigmaStudio's names and addresses), and "Advanced" lists the coefficients. The canvas title
   is the block's name (`native_title`: "DC blocker" for a first-order block set to it).

@@ -88,7 +88,11 @@ The Toolbox mixes two kinds of blocks:
   band, then per band its type (and design: General, Butterworth, Bessel or 1st order), frequency,
   boost, width (double-click the unit to switch between Q and slope / octaves), gain and bypass. A
   first-order filter shows its curve with a draggable corner, and a crossover uses the same designer
-  as SigmaStudio's crossover cells (plus Invert boxes for every band). More native blocks will follow (see
+  as SigmaStudio's crossover cells (plus Invert boxes for every band). A compressor edits its gain
+  curve like SigmaStudio's compressor cells: threshold, ratio, gate and gate ratio (Standard) or
+  free-form breakpoints dragged on the transfer-curve plot, with a hard or soft knee; its time
+  constants stay sliders. A delay shows its Max delay and delays in ms, metres or samples
+  (double-click the label to switch), like SigmaStudio's delay cells. More native blocks will follow (see
   [internals/NATIVE-PLAN.md](internals/NATIVE-PLAN.md)).
 - **SigmaStudio cells**: SigmaStudio's own cells, compiled byte for byte as SigmaStudio does.
 

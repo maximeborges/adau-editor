@@ -217,9 +217,20 @@ impl Compressor {
         Coeffs { table: 0, rms, post, hold, decay, link }
     }
 
+    /// The table layout of this detector's curve (its input axis: -90 to +6 dB), for curve editors.
+    pub fn curve_family(&self) -> CurveFamily {
+        self.family().0
+    }
+
+    /// Whether the curve is the free-form `breakpoints` (3 or more) rather than threshold / ratio /
+    /// gate.
+    pub fn uses_breakpoints(&self) -> bool {
+        self.breakpoints.len() >= 3
+    }
+
     /// The curve as SigmaStudio's general-compressor control holds it.
     pub fn curve(&self) -> GeneralCurve {
-        if self.breakpoints.len() >= 3 {
+        if self.uses_breakpoints() {
             return GeneralCurve { points: self.breakpoints.clone(), soft_knee: self.soft_knee };
         }
         let t = self.threshold_db.clamp(CURVE_MIN_DB + 1.0, CURVE_TOP_DB - 1.0);

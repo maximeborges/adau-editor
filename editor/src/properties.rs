@@ -1001,7 +1001,6 @@ impl App {
         };
         let mut changed = false;
         let top = family.top_db();
-        let (lo, hi) = (-90.0_f64, top);
         ui.label(egui::RichText::new("Gain curve").strong()).on_hover_text(
             "Output level vs input level, as SigmaStudio's curve editor. The detector level is              compared against this curve; the gain applied is (output − input). A new cell starts              at SigmaStudio's default: 1:1, i.e. no gain change.",
         );
@@ -1081,178 +1080,7 @@ impl App {
                 changed = true;
             }
         });
-        // ---- plot with draggable breakpoints ----
-        let size = egui::vec2(ui.available_width().min(300.0), 204.0);
-        let (outer, resp) = ui.allocate_exact_size(size, Sense::click_and_drag());
-        let rect =
-            egui::Rect::from_min_max(outer.min + egui::vec2(30.0, 4.0), outer.max - egui::vec2(4.0, 30.0));
-        let p = ui.painter_at(outer);
-        p.rect_filled(rect, 3.0, Color32::from_gray(24));
-        let map = |x: f64, y: f64| {
-            let fx = ((x - lo) / (hi - lo)) as f32;
-            let fy = ((y.clamp(lo, hi) - lo) / (hi - lo)) as f32;
-            Pos2::new(rect.left() + fx * rect.width(), rect.bottom() - fy * rect.height())
-        };
-        let unmap = |q: Pos2| {
-            let x = lo + f64::from((q.x - rect.left()) / rect.width()) * (hi - lo);
-            let y = lo + f64::from((rect.bottom() - q.y) / rect.height()) * (hi - lo);
-            (x, y)
-        };
-        let grid = Stroke::new(1.0_f32, Color32::from_gray(45));
-        let mut db = lo;
-        while db <= hi + 1e-9 {
-            p.line_segment([map(db, lo), map(db, hi)], grid);
-            p.line_segment([map(lo, db), map(hi, db)], grid);
-            let font = egui::FontId::monospace(9.0);
-            p.text(
-                map(lo, db) - egui::vec2(3.0, 0.0),
-                egui::Align2::RIGHT_CENTER,
-                format!("{db:.0}"),
-                font.clone(),
-                Color32::GRAY,
-            );
-            p.text(
-                map(db, lo) + egui::vec2(0.0, 3.0),
-                egui::Align2::CENTER_TOP,
-                format!("{db:.0}"),
-                font,
-                Color32::GRAY,
-            );
-            db += 30.0;
-        }
-        p.line_segment([map(lo, lo), map(hi, hi)], Stroke::new(1.0_f32, Color32::from_gray(80)));
-        if let Some(pts) = curve.curve(family) {
-            let line: Vec<Pos2> = pts.iter().map(|&(x, y)| map(x, y)).collect();
-            p.add(egui::Shape::line(line, Stroke::new(2.0_f32, Color32::from_rgb(120, 200, 255))));
-        }
-        let drag_id = egui::Id::unique(("gcurve_drag", id));
-        let mut dragging: Option<usize> = ui.ctx().data(|d| d.get_temp(drag_id));
-        if bp && resp.drag_started() {
-            dragging = resp.interact_pointer_pos().and_then(|q| {
-                curve
-                    .points
-                    .iter()
-                    .enumerate()
-                    .map(|(k, &(x, y))| (k, map(f64::from(x), f64::from(y)).distance(q)))
-                    .filter(|&(_, d)| d < 10.0)
-                    .min_by(|a, b| a.1.total_cmp(&b.1))
-                    .map(|(k, _)| k)
-            });
-        }
-        if let (Some(k), Some(q)) = (dragging, resp.interact_pointer_pos().filter(|_| resp.dragged())) {
-            let (x, y) = unmap(q);
-            let n = curve.points.len();
-            // The end points stay at the ends of the axis; inner points stay between neighbours.
-            let x = if k == 0 {
-                lo
-            } else if k == n - 1 {
-                hi
-            } else {
-                x.clamp(f64::from(curve.points[k - 1].0) + 0.5, f64::from(curve.points[k + 1].0) - 0.5)
-            };
-            let y = y.clamp(lo - 30.0, hi);
-            let new = ((x * 10.0).round() / 10.0, (y * 10.0).round() / 10.0);
-            if (new.0 as f32, new.1 as f32) != curve.points[k] {
-                curve.points[k] = (new.0 as f32, new.1 as f32);
-                changed = true;
-            }
-        }
-        if resp.drag_stopped() {
-            dragging = None;
-        }
-        ui.ctx().data_mut(|d| d.insert_temp(drag_id, dragging));
-        if bp {
-            for (k, &(x, y)) in curve.points.iter().enumerate() {
-                let c = if dragging == Some(k) { Color32::from_rgb(255, 210, 90) } else { Color32::WHITE };
-                p.circle_filled(map(f64::from(x), f64::from(y)), 3.5, c);
-            }
-        } else if let Some((knee_db, _)) = curve.as_compressor(family) {
-            // Standard mode: mark the knee, where the curve leaves 1:1 (input = output = threshold).
-            p.circle_filled(map(knee_db, knee_db), 4.0, Color32::WHITE);
-        }
-        p.text(
-            egui::pos2(rect.center().x, outer.bottom()),
-            egui::Align2::CENTER_BOTTOM,
-            "Input (dB)",
-            egui::FontId::proportional(10.0),
-            Color32::GRAY,
-        );
-        match curve.curve(family) {
-            Some(pts) => {
-                let (x, y) = pts[pts.len() - 1];
-                ui.label(
-                    egui::RichText::new(format!("At {x:+.0} dB in: {:+.1} dB gain", y - x)).weak().small(),
-                );
-            }
-            None => {
-                ui.label(
-                    egui::RichText::new("Invalid curve: breakpoints must ascend in input level.")
-                        .color(Color32::from_rgb(230, 120, 100)),
-                );
-            }
-        }
-        // ---- breakpoint list ----
-        if bp {
-            egui::CollapsingHeader::new("Breakpoints")
-                .id_salt(("gcurve_points", id))
-                .default_open(true)
-                .show(ui, |ui| {
-                    let n = curve.points.len();
-                    let mut remove = None;
-                    egui::Grid::new(("gcurve_grid", id)).num_columns(3).spacing([8.0, 4.0]).show(ui, |ui| {
-                        for k in 0..n {
-                            let (mut x, mut y) = (f64::from(curve.points[k].0), f64::from(curve.points[k].1));
-                            let x_range = if k == 0 {
-                                lo..=lo
-                            } else if k == n - 1 {
-                                hi..=hi
-                            } else {
-                                f64::from(curve.points[k - 1].0) + 0.5
-                                    ..=f64::from(curve.points[k + 1].0) - 0.5
-                            };
-                            changed |= ui
-                                .add(
-                                    egui::DragValue::new(&mut x)
-                                        .update_while_editing(false)
-                                        .range(x_range)
-                                        .speed(0.2)
-                                        .prefix("in ")
-                                        .suffix(" dB"),
-                                )
-                                .changed();
-                            changed |= ui
-                                .add(
-                                    egui::DragValue::new(&mut y)
-                                        .update_while_editing(false)
-                                        .range(lo - 30.0..=hi)
-                                        .speed(0.2)
-                                        .prefix("out ")
-                                        .suffix(" dB"),
-                                )
-                                .changed();
-                            if k > 0 && k < n - 1 && n > 3 && ui.small_button("Remove").clicked() {
-                                remove = Some(k);
-                            }
-                            ui.end_row();
-                            curve.points[k] = (x as f32, y as f32);
-                        }
-                    });
-                    if let Some(k) = remove {
-                        curve.points.remove(k);
-                        changed = true;
-                    }
-                    if ui.button("Add point").on_hover_text("Split the widest segment").clicked() {
-                        if let Some(k) = (0..n - 1).max_by(|&a, &b| {
-                            (curve.points[a + 1].0 - curve.points[a].0)
-                                .total_cmp(&(curve.points[b + 1].0 - curve.points[b].0))
-                        }) {
-                            let (a, b) = (curve.points[k], curve.points[k + 1]);
-                            curve.points.insert(k + 1, ((a.0 + b.0) / 2.0, (a.1 + b.1) / 2.0));
-                            changed = true;
-                        }
-                    }
-                });
-        }
+        changed |= curve_plot_editor(ui, id, &mut curve, family, bp);
         if changed {
             self.nodes[i].gcurve = Some(curve);
         }
@@ -1385,7 +1213,7 @@ impl DelayUnit {
 
 /// The label of a delay field, underlined: a double-click switches the unit (see
 /// [`DelayUnit::next`]).
-fn delay_unit_label(ui: &mut egui::Ui, label: &str, unit: DelayUnit) -> egui::Response {
+pub(crate) fn delay_unit_label(ui: &mut egui::Ui, label: &str, unit: DelayUnit) -> egui::Response {
     ui.add(egui::Button::new(egui::RichText::new(label).underline()).frame_when_inactive(false))
         .on_hover_cursor(egui::CursorIcon::PointingHand)
         .on_hover_text(format!("Double-click to show in {}", unit.next().suffix()))
@@ -1420,7 +1248,7 @@ fn delay_value(
 
 /// The delay in samples (or, when shown in samples, in ms), weak, next to its field: what the
 /// value is quantised to.
-fn delay_alt_label(ui: &mut egui::Ui, samples: f64, unit: DelayUnit) {
+pub(crate) fn delay_alt_label(ui: &mut egui::Ui, samples: f64, unit: DelayUnit) {
     let text = match unit {
         DelayUnit::Samples => format!("= {:.2} ms", samples * DelayUnit::Ms.per_sample()),
         _ if samples.fract() == 0.0 => format!("= {samples} samples"),
@@ -2709,6 +2537,192 @@ fn eq_band_controls(ui: &mut egui::Ui, salt: (&str, u32, usize), band: &mut EqBa
             .range(-24.0..=24.0)
             .suffix(" dB"),
     );
+}
+
+/// The transfer-curve plot of a general compressor curve (output vs input level, 1:1 diagonal for
+/// reference), as SigmaStudio's curve editor draws it. With `breakpoints`, the points are draggable
+/// and listed below (add / remove); otherwise the knee of a threshold / ratio curve is marked.
+/// Shared by the SigmaStudio compressor cells and the native compressor. Returns true when it
+/// changed `curve`.
+pub(crate) fn curve_plot_editor(
+    ui: &mut egui::Ui,
+    id: u32,
+    curve: &mut GeneralCurve,
+    family: CurveFamily,
+    breakpoints: bool,
+) -> bool {
+    let bp = breakpoints;
+    let mut changed = false;
+    let (lo, hi) = (-90.0_f64, family.top_db());
+    // ---- plot with draggable breakpoints ----
+    let size = egui::vec2(ui.available_width().min(300.0), 204.0);
+    let (outer, resp) = ui.allocate_exact_size(size, Sense::click_and_drag());
+    let rect = egui::Rect::from_min_max(outer.min + egui::vec2(30.0, 4.0), outer.max - egui::vec2(4.0, 30.0));
+    let p = ui.painter_at(outer);
+    p.rect_filled(rect, 3.0, Color32::from_gray(24));
+    let map = |x: f64, y: f64| {
+        let fx = ((x - lo) / (hi - lo)) as f32;
+        let fy = ((y.clamp(lo, hi) - lo) / (hi - lo)) as f32;
+        Pos2::new(rect.left() + fx * rect.width(), rect.bottom() - fy * rect.height())
+    };
+    let unmap = |q: Pos2| {
+        let x = lo + f64::from((q.x - rect.left()) / rect.width()) * (hi - lo);
+        let y = lo + f64::from((rect.bottom() - q.y) / rect.height()) * (hi - lo);
+        (x, y)
+    };
+    let grid = Stroke::new(1.0_f32, Color32::from_gray(45));
+    let mut db = lo;
+    while db <= hi + 1e-9 {
+        p.line_segment([map(db, lo), map(db, hi)], grid);
+        p.line_segment([map(lo, db), map(hi, db)], grid);
+        let font = egui::FontId::monospace(9.0);
+        p.text(
+            map(lo, db) - egui::vec2(3.0, 0.0),
+            egui::Align2::RIGHT_CENTER,
+            format!("{db:.0}"),
+            font.clone(),
+            Color32::GRAY,
+        );
+        p.text(
+            map(db, lo) + egui::vec2(0.0, 3.0),
+            egui::Align2::CENTER_TOP,
+            format!("{db:.0}"),
+            font,
+            Color32::GRAY,
+        );
+        db += 30.0;
+    }
+    p.line_segment([map(lo, lo), map(hi, hi)], Stroke::new(1.0_f32, Color32::from_gray(80)));
+    if let Some(pts) = curve.curve(family) {
+        let line: Vec<Pos2> = pts.iter().map(|&(x, y)| map(x, y)).collect();
+        p.add(egui::Shape::line(line, Stroke::new(2.0_f32, Color32::from_rgb(120, 200, 255))));
+    }
+    let drag_id = egui::Id::unique(("gcurve_drag", id));
+    let mut dragging: Option<usize> = ui.ctx().data(|d| d.get_temp(drag_id));
+    if bp && resp.drag_started() {
+        dragging = resp.interact_pointer_pos().and_then(|q| {
+            curve
+                .points
+                .iter()
+                .enumerate()
+                .map(|(k, &(x, y))| (k, map(f64::from(x), f64::from(y)).distance(q)))
+                .filter(|&(_, d)| d < 10.0)
+                .min_by(|a, b| a.1.total_cmp(&b.1))
+                .map(|(k, _)| k)
+        });
+    }
+    if let (Some(k), Some(q)) = (dragging, resp.interact_pointer_pos().filter(|_| resp.dragged())) {
+        let (x, y) = unmap(q);
+        let n = curve.points.len();
+        // The end points stay at the ends of the axis; inner points stay between neighbours.
+        let x = if k == 0 {
+            lo
+        } else if k == n - 1 {
+            hi
+        } else {
+            x.clamp(f64::from(curve.points[k - 1].0) + 0.5, f64::from(curve.points[k + 1].0) - 0.5)
+        };
+        let y = y.clamp(lo - 30.0, hi);
+        let new = ((x * 10.0).round() / 10.0, (y * 10.0).round() / 10.0);
+        if (new.0 as f32, new.1 as f32) != curve.points[k] {
+            curve.points[k] = (new.0 as f32, new.1 as f32);
+            changed = true;
+        }
+    }
+    if resp.drag_stopped() {
+        dragging = None;
+    }
+    ui.ctx().data_mut(|d| d.insert_temp(drag_id, dragging));
+    if bp {
+        for (k, &(x, y)) in curve.points.iter().enumerate() {
+            let c = if dragging == Some(k) { Color32::from_rgb(255, 210, 90) } else { Color32::WHITE };
+            p.circle_filled(map(f64::from(x), f64::from(y)), 3.5, c);
+        }
+    } else if let Some((knee_db, _)) = curve.as_compressor(family) {
+        // Standard mode: mark the knee, where the curve leaves 1:1 (input = output = threshold).
+        p.circle_filled(map(knee_db, knee_db), 4.0, Color32::WHITE);
+    }
+    p.text(
+        egui::pos2(rect.center().x, outer.bottom()),
+        egui::Align2::CENTER_BOTTOM,
+        "Input (dB)",
+        egui::FontId::proportional(10.0),
+        Color32::GRAY,
+    );
+    match curve.curve(family) {
+        Some(pts) => {
+            let (x, y) = pts[pts.len() - 1];
+            ui.label(egui::RichText::new(format!("At {x:+.0} dB in: {:+.1} dB gain", y - x)).weak().small());
+        }
+        None => {
+            ui.label(
+                egui::RichText::new("Invalid curve: breakpoints must ascend in input level.")
+                    .color(Color32::from_rgb(230, 120, 100)),
+            );
+        }
+    }
+    // ---- breakpoint list ----
+    if bp {
+        egui::CollapsingHeader::new("Breakpoints").id_salt(("gcurve_points", id)).default_open(true).show(
+            ui,
+            |ui| {
+                let n = curve.points.len();
+                let mut remove = None;
+                egui::Grid::new(("gcurve_grid", id)).num_columns(3).spacing([8.0, 4.0]).show(ui, |ui| {
+                    for k in 0..n {
+                        let (mut x, mut y) = (f64::from(curve.points[k].0), f64::from(curve.points[k].1));
+                        let x_range = if k == 0 {
+                            lo..=lo
+                        } else if k == n - 1 {
+                            hi..=hi
+                        } else {
+                            f64::from(curve.points[k - 1].0) + 0.5..=f64::from(curve.points[k + 1].0) - 0.5
+                        };
+                        changed |= ui
+                            .add(
+                                egui::DragValue::new(&mut x)
+                                    .update_while_editing(false)
+                                    .range(x_range)
+                                    .speed(0.2)
+                                    .prefix("in ")
+                                    .suffix(" dB"),
+                            )
+                            .changed();
+                        changed |= ui
+                            .add(
+                                egui::DragValue::new(&mut y)
+                                    .update_while_editing(false)
+                                    .range(lo - 30.0..=hi)
+                                    .speed(0.2)
+                                    .prefix("out ")
+                                    .suffix(" dB"),
+                            )
+                            .changed();
+                        if k > 0 && k < n - 1 && n > 3 && ui.small_button("Remove").clicked() {
+                            remove = Some(k);
+                        }
+                        ui.end_row();
+                        curve.points[k] = (x as f32, y as f32);
+                    }
+                });
+                if let Some(k) = remove {
+                    curve.points.remove(k);
+                    changed = true;
+                }
+                if ui.button("Add point").on_hover_text("Split the widest segment").clicked() {
+                    if let Some(k) = (0..n - 1).max_by(|&a, &b| {
+                        (curve.points[a + 1].0 - curve.points[a].0)
+                            .total_cmp(&(curve.points[b + 1].0 - curve.points[b].0))
+                    }) {
+                        let (a, b) = (curve.points[k], curve.points[k + 1]);
+                        curve.points.insert(k + 1, ((a.0 + b.0) / 2.0, (a.1 + b.1) / 2.0));
+                        changed = true;
+                    }
+                }
+            },
+        );
+    }
+    changed
 }
 
 #[cfg(test)]

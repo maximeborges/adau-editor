@@ -82,8 +82,13 @@ Confirmed by structure (assembler/word map, templates) and by the self-checks be
 - `accum0_shiftleft23` stored = the 23 bits below the 5.23 LSB (positive), as the DP biquads use it.
   The DP biquad's response matches its design, which supports this.
 - Bitwise ops work on the 28-bit word view of `accum0`.
-- `db` / `dbreg`: `dbreg` is a fourth accumulator, `db` reads it. The real `db` is likely a dB
-  conversion; nothing in the optimiser depends on it.
+- `db` / `dbreg`: `dbreg` is a fourth accumulator; `db` reads it as a level, `1 + log2(v) / 32`
+  (0 for `v` ≤ 2^-32). The cells use `floor(32 · db)` as a table index, so one word is a factor of
+  2 in `v`. SigmaStudio's own tables agree: `DivisionAlgDB`'s reciprocal table halves per word,
+  and the compressors' 3 dB-per-word gain curves put +6 dB peak / +3 dB RMS at word 32, so a
+  compressor's static curve in the simulator follows its designed curve (tested in
+  `engine/tests/native_dynamics.rs`). Whether the core's log is exact or a piecewise-linear
+  mantissa is not confirmed.
 - `update_slew`: the hardware coefficient slew is not modelled; the word reads the coefficient at
   its encoded address.
 - ROM `sin_*`: one sine period over 256 entries.

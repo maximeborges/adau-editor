@@ -43,6 +43,25 @@ const W_MIN: i64 = -(1 << 27);
 const W_MAX: i64 = (1 << 27) - 1;
 const LOW: i128 = (1 << 23) - 1;
 
+/// ASSUMED: what `db` reads from `dbreg` (a 2^-46-unit value `v`): the level `1 + log2(v) / 32`,
+/// floored at 0 (`v` ≤ 2^-32, or not positive). The cells read word `floor(32 · db)` of a table,
+/// so one word is a factor of 2 in `v`, which is what SigmaStudio's own tables expect:
+/// `DivisionAlgDB` looks `db(|x| / 16)` up in a reciprocal table that halves per word (1/|x| right
+/// for |x| = 2^-6 at word 22), and the compressor cells look `db(x²)` (a power: a factor of 2 ≈
+/// 3 dB) up in their 3 dB-per-word gain curves, +6 dB peak / +3 dB RMS at word 32. Whether the
+/// core's log is exact or a piecewise-linear mantissa is not confirmed.
+fn db_level(dbreg: i128) -> i128 {
+    if dbreg <= 0 {
+        return 0;
+    }
+    let level = 1.0 + (dbreg as f64 / (1u64 << 46) as f64).log2() / 32.0;
+    if level <= 0.0 {
+        0
+    } else {
+        (level * (1u64 << 46) as f64) as i128
+    }
+}
+
 /// Saturate to a 28-bit data word.
 fn sat(v: i64) -> i64 {
     v.clamp(W_MIN, W_MAX)
@@ -314,7 +333,7 @@ impl Sim {
             // ASSUMED: the low part below the 5.23 LSB, positioned as a data word.
             mux::ACC0_SHL23 => (a0 & LOW) << 23,
             mux::ACC0_SHR23 => a0 >> 23,
-            mux::DB => self.dbreg,
+            mux::DB => db_level(self.dbreg),
             _ => 0,
         }
     }

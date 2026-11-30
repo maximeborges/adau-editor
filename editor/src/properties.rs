@@ -1316,11 +1316,6 @@ impl App {
     /// sections that compile.
     pub(crate) fn crossover_editor(&mut self, ui: &mut egui::Ui, i: usize) {
         ui.label(egui::RichText::new("Crossover filter design").strong());
-        ui.label(
-            egui::RichText::new("Coefficients match SigmaStudio's crossover for every filter type")
-                .weak()
-                .small(),
-        );
 
         let design = self.nodes[i].xover.as_ref().unwrap().clone();
         let nb = design.xo.band_count();

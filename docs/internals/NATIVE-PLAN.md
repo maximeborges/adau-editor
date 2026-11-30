@@ -74,7 +74,7 @@ native versions exist).
 | N1 | Engine framework (`native/`, `NativeGen`, hooks, `reference()` lowering) + first block: Gain ([NATIVE.md](NATIVE.md)) | M0 | ✅ |
 | N2 | Editor framework (node / project fields, generic panel, native toolbox + checkbox, `build_ic`) | N1 | ⏳ |
 | N3 | Gain family: Volume, Mute, Polarity, DC, Clipper, Output trim | N2 | ⏳ |
-| N4 | EQ family: Parametric EQ, Filter, First-order, DC blocker, Tone | N2 | ⏳ |
+| N4 | EQ family: Parametric EQ, Filter, First-order, DC blocker, Tone (`Native.EQ` + presets, `Native.FirstOrder`) | N2 | engine ✅ / editor ⏳ |
 | N5 | Crossover as a native block (explicit `channels`, band-gain folding) | N2 | ⏳ |
 | N6 | Mixer, Crossfade, Mux, Demux | N2 | ⏳ |
 | N7 | Delay, Fractional delay | N2 | ⏳ |

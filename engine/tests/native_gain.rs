@@ -326,7 +326,7 @@ fn support_lookups_cover_native_classes() {
             assert_eq!(support::schematic_pin("Native.Gain", n, false, k), n + k as u16 + 1);
         }
     }
-    assert_eq!(native::classes().collect::<Vec<_>>(), ["Native.Gain"]);
+    assert!(native::classes().any(|c| c == "Native.Gain"));
     let mut wrong = native_ic(&gain(2, true)).0;
     wrong.cells[1].cell_type = "Native.Other".into();
     assert!(compile_ic(&wrong).unwrap_err().contains("settings are for Native.Gain"));

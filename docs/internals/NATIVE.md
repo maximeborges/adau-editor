@@ -28,6 +28,9 @@ and milestones are in [NATIVE-PLAN.md](NATIVE-PLAN.md).
 
 - **Registry**: `native::REGISTRY` maps each class to a default-settings constructor
   (`NativeBlock::default_for(class, channels)`, `native::classes()`).
+- **Presets**: `native::PRESETS` lists toolbox entries (label, class, settings for a channel count).
+  Several entries share a class, so variants that only differ in settings (Filter and Tone are
+  parametric EQs, the DC blocker is a first-order block) don't need classes of their own.
 
 ## How it compiles
 
@@ -112,6 +115,89 @@ Every block is compared with `reference()` in the simulator:
   = the hand-built SigmaStudio design (program, parameter RAM, `spi_map`); cost ratchet; `support`
   lookups; control metadata.
 
+## Parametric EQ (`Native.EQ`, `native/eq.rs`)
+
+Presets: **Parametric EQ** (5 flat bells), **Filter** (one Butterworth low-pass), **Tone** (bass and
+treble shelves). Settings type `native::Equalizer` (serde tag `EQ`).
+
+| Setting | Kind | Meaning |
+|---|---|---|
+| `channels` (1..=8) | structural | inputs = outputs = channels |
+| `precision` (`Single` / `Double`) | structural | `EQ1940…S` or `EQ1940…` section code |
+| `bands` (1..=32) | count structural | the cascade, first band first |
+| band `kind`, `freq_hz`, `gain_db` (boost), `q`, `width` (Q / slope / octaves), `level_db`, `bypass` | tunable | one biquad section each |
+| `output_gain` | structural | a gain stage after the last band |
+| `output_gain_db` | tunable | its gain |
+
+- **Band types**: SigmaStudio's `EQAlg.GetCoef` types through `filter::sigma_eq` (bit-exact):
+  Parametric, low/high shelf (slope or Q), General low/high-pass, band-pass / band-stop (octaves or
+  Q), notch, Butterworth / Bessel low/high-pass, all-pass, Peaking band-pass; plus first-order
+  low/high-pass, shelves and all-pass (bilinear, `b2 = a2 = 0`). Every type is a biquad section,
+  so changing a band's type is a parameter write. `level_db` is SigmaStudio's per-band "Gain"
+  (scales the B coefficients). Designs use `filter::FS_DEFAULT` (48 kHz).
+- **Bypass**: the identity section `[1, 0, 0, 0, 0]`, a parameter write (SigmaStudio's disabled
+  band).
+- **Body**: SigmaStudio's grown `EQ1940` code, declared and emitted in its order (sections outer,
+  channels inner): every channel's input shift register, then per section and channel the output
+  shift register (+ three low words in double precision); section `k` reads section `k − 1`'s
+  output shift register as its input history. Double precision keeps the low-word feedback and the
+  NOP before the store. With ≤ 6 channels, ≤ 15 bands and no output gain the program **is** the
+  reference cell's, word for word (tested). There is no cheaper form to pick: SigmaStudio's grown
+  code already reads each channel's input history once and chains sections through their output
+  shift registers.
+- **Output gain**: not folded yet (that's S2). When `output_gain` is on, `Gain1940AlgNS`'s code per
+  channel (NOP included) with one shared coefficient (`gain`, SigmaStudio's gain formula); off, it
+  costs nothing.
+- **Coefficients**: `band{k}_b0, band{k}_b1, band{k}_b2, band{k}_a1, band{k}_a2` per band (`EQ1940`'s
+  `0Bk 1Bk 2Bk 1Ak 2Ak` order; `a1` / `a2` are the stored, negated transfer-function values), then
+  `gain`. One set for every channel: `EQ1_band2_a1`, `EQ1_gain`.
+- **Controls**: per band Frequency, Boost, Width, Gain (each writes the band's 5 words), then Output
+  Gain. Type, width unit and bypass are settings (tunable, not sliders).
+- **Reference**: channels in groups of ≤ 6, each one `EQ1940{Single…Hexa}{,S}` grown to the band
+  count; more than 15 bands chain cells of ≤ 15 sections (the next cell's input shift register
+  aliases the previous output shift register, so the cascade is unchanged); then one
+  `Gain1940AlgNS` per channel if `output_gain`.
+- **Replaces**: `EQ1940Single`, `EQ1940Dual`, `EQ1940Triple`, `EQ1940Quad`, `EQ1940Penta`,
+  `EQ1940Hexa` and their `…S` single-precision twins.
+- **Cost**: same instructions and data; parameter words `5·bands (+1)` instead of one copy per
+  reference cell (7–8 channels need two) and one gain word per channel.
+- **Tests** (`engine/tests/native_eq.rs`): class A at 1, 2 and 8 channels, SP and DP, 1 / 3 / 17
+  mixed bands (every type, bypassed bands, output gain), with a mid-run edit of every tunable (type
+  changes, bypass toggles, width units) as a `param_diff`; the `EQ1940` program word for word
+  (1–6 channels × 1 / 4 / 15 bands × SP / DP); designed responses (bell height, shelf plateaus,
+  −3 dB corners, flat all-pass, notch null, cascades) measured in the simulator within ±0.1 dB;
+  one coefficient set for N channels; tunables keep `same_layout` and touch only the block's
+  words, a bypass toggle only its band's; the `spi_map` snapshot; serde round trips and tolerance;
+  Compatible lowering = the hand-built SigmaStudio design; cost ratchet.
+
+## First-order filter and DC blocker (`Native.FirstOrder`, `native/first_order.rs`)
+
+Presets: **First-order filter**, **DC blocker**. Double precision only (SigmaStudio's current cells
+are; `DCBlockAlg`, the single-precision DC blocker, is obsolete).
+
+| Setting | Kind | Meaning |
+|---|---|---|
+| `channels` (1..=8) | structural | inputs = outputs = channels |
+| `kind` | `DcBlock` vs the rest structural | low/high-pass, low/high shelf, all-pass, DC blocker |
+| `freq_hz` | tunable | corner; the DC blocker's cutoff |
+| `gain_db` | tunable | shelf gain |
+
+- **Body**: filters: `FistOrderSingle`'s code per channel, verbatim, sharing `b0, b1, a1` (`a1`
+  stored negated). DC blocker: `DCBlockAlgDoublePrec`'s code per channel sharing `pole`, minus the
+  `temp` data word that cell declares and never uses; its ±1 taps read the `2_POW_P0` ROM constant.
+- **Design**: bilinear first-order designs (`Biquad::lowpass_first`, …), not SigmaStudio's
+  `FirstOrderFilter` math (which approximates e by 2.7); the DC pole is `exp(−2π·f/fs)`, and the
+  preset's cutoff (`DC_DEFAULT_HZ` ≈ 0.764 Hz) gives SigmaStudio's fixed 0.9999.
+- **Reference**: one `FistOrderSingle` or `DCBlockAlgDoublePrec` per channel.
+- **Replaces**: `FistOrderSingle`, `DCBlockAlgDoublePrec` (and functionally the obsolete
+  `DCBlockAlg`).
+- **Cost**: same instructions; data the same (filters) or one word less per channel (DC blocker);
+  parameter words 3 (or 1) instead of per channel.
+- **Tests**: class A at 1, 2 and 8 channels (shelf, all-pass, DC blocker) with a mid-run change
+  (a filter type change is tunable); the 1-channel filter program is `FistOrderSingle`'s; filter
+  ⇄ DC blocker is structural; −3 dB corners, shelf plateaus, flat all-pass and DC removal
+  measured in the simulator; cost ratchet; `spi_map` names `FirstOrder1_b0`, `FirstOrder2_pole`.
+
 ## Adding a block: checklist
 
 1. `engine/src/native/<name>.rs`: a settings struct (`#[derive(Debug, Clone, PartialEq,
@@ -127,8 +213,8 @@ Every block is compared with `reference()` in the simulator:
    `curves`) so reference and native words match.
 5. `reference()`: the SigmaStudio cells (local ids from 0), their internal nets, and where every
    native input and output lands.
-6. Register it: a `NativeBlock` variant, the `generator` / `generator_mut` arms and a `REGISTRY`
-   entry.
+6. Register it: a `NativeBlock` variant, the `generator` / `generator_mut` arms, a `REGISTRY`
+   entry and its `PRESETS` entries.
 7. Tests in `engine/tests/native_<name>.rs`: simulator comparison with `reference()` (class A, B or
    C, stated), a mid-run `param_diff`, structure vs tunable, the `spi_map` snapshot, serde round trip
    and tolerance, Compatible lowering, the cost ratchet.

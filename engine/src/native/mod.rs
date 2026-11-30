@@ -11,8 +11,12 @@
 //! instead of the generator ([`lower`]), so a Compatible program only ever holds SigmaStudio's own
 //! code. See docs/internals/NATIVE.md.
 
+pub mod eq;
+pub mod first_order;
 pub mod gain;
 
+pub use eq::Equalizer;
+pub use first_order::FirstOrder;
 pub use gain::Gain;
 
 use crate::schematic::{CellInstance, Ic, Net, PinRef};
@@ -35,14 +39,54 @@ pub fn is_native(class: &str) -> bool {
 pub enum NativeBlock {
     /// [`Gain`]: N channels, one shared or N per-channel gain coefficients.
     Gain(Gain),
+    /// [`Equalizer`]: N-channel parametric EQ, single or double precision, shared coefficients.
+    #[serde(rename = "EQ")]
+    Eq(Equalizer),
+    /// [`FirstOrder`]: N-channel first-order filter or DC blocker, shared coefficients.
+    FirstOrder(FirstOrder),
 }
 
 /// Default settings of a block with the given channel count.
 type DefaultFn = fn(u16) -> NativeBlock;
 
 /// The registry: every native class with its default settings constructor (`channels` ≥ 1).
-const REGISTRY: &[(&str, DefaultFn)] =
-    &[(gain::CLASS, |channels| NativeBlock::Gain(Gain { channels, ..Gain::default() }))];
+const REGISTRY: &[(&str, DefaultFn)] = &[
+    (gain::CLASS, |channels| NativeBlock::Gain(Gain { channels, ..Gain::default() })),
+    (eq::CLASS, |channels| NativeBlock::Eq(Equalizer { channels, ..Equalizer::default() })),
+    (first_order::CLASS, |channels| {
+        NativeBlock::FirstOrder(FirstOrder { channels, ..FirstOrder::default() })
+    }),
+];
+
+/// A toolbox entry that places a registered class with preset settings. Several entries can share
+/// a class (the Filter and Tone entries are parametric EQs), so a preset never needs its own class.
+#[derive(Debug, Clone, Copy)]
+pub struct Preset {
+    /// Toolbox label.
+    pub label: &'static str,
+    /// The class it places.
+    pub class: &'static str,
+    /// The settings for a channel count (`channels` ≥ 1).
+    pub build: DefaultFn,
+}
+
+/// Every preset, in toolbox order (each registered class's default is also a preset).
+pub const PRESETS: &[Preset] = &[
+    Preset { label: "Gain", class: gain::CLASS, build: REGISTRY[0].1 },
+    Preset {
+        label: "Parametric EQ",
+        class: eq::CLASS,
+        build: |c| NativeBlock::Eq(Equalizer::parametric(c, 5)),
+    },
+    Preset { label: "Filter", class: eq::CLASS, build: |c| NativeBlock::Eq(Equalizer::filter(c)) },
+    Preset { label: "Tone", class: eq::CLASS, build: |c| NativeBlock::Eq(Equalizer::tone(c)) },
+    Preset { label: "First-order filter", class: first_order::CLASS, build: REGISTRY[2].1 },
+    Preset {
+        label: "DC blocker",
+        class: first_order::CLASS,
+        build: |c| NativeBlock::FirstOrder(FirstOrder::dc_blocker(c)),
+    },
+];
 
 /// Every registered native class, in toolbox order.
 pub fn classes() -> impl Iterator<Item = &'static str> {
@@ -60,6 +104,8 @@ impl NativeBlock {
     pub fn generator(&self) -> &dyn NativeGen {
         match self {
             NativeBlock::Gain(g) => g,
+            NativeBlock::Eq(e) => e,
+            NativeBlock::FirstOrder(f) => f,
         }
     }
 
@@ -67,6 +113,8 @@ impl NativeBlock {
     pub fn generator_mut(&mut self) -> &mut dyn NativeGen {
         match self {
             NativeBlock::Gain(g) => g,
+            NativeBlock::Eq(e) => e,
+            NativeBlock::FirstOrder(f) => f,
         }
     }
 
@@ -292,6 +340,18 @@ mod tests {
             b.generator().body().unwrap();
         }
         assert!(NativeBlock::default_for("Native.Nope", 1).is_none());
+    }
+
+    #[test]
+    fn presets_build_their_class() {
+        for p in PRESETS {
+            for ch in [1, 2, 8] {
+                let b = (p.build)(ch);
+                assert_eq!(b.class(), p.class, "{}", p.label);
+                b.generator().body().unwrap();
+            }
+        }
+        assert!(classes().all(|c| PRESETS.iter().any(|p| p.class == c)));
     }
 
     #[test]

@@ -81,7 +81,7 @@ impl Gain {
 
 /// The 5.23 value of a `db` gain, as SigmaStudio's `Gain1940AlgNS` slider writes it (`db_to_lin`,
 /// clamped just under +24.08 dB): the formula is the reference cell's own.
-fn linear(db: f64) -> f64 {
+pub(crate) fn linear(db: f64) -> f64 {
     let mut p = [0.0];
     let ctx = crate::params::Ctx::new(crate::filter::FS_DEFAULT, 1);
     crate::params::apply(REFERENCE_CLASS, &[db], ctx, &mut p);

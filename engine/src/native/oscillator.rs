@@ -20,7 +20,7 @@
 //! is the shape's cell with that word: class A.
 
 use super::source::{self, DEFAULT_LEVEL_DB, FS};
-use super::{channels, Body, NativeControl, NativeGen, Reference};
+use super::{channels, Body, NativeControl, NativeGen, NativeSetting, Reference, SettingKind};
 use crate::schematic::{Ic, PinRef};
 use serde::{Deserialize, Serialize};
 
@@ -307,11 +307,7 @@ impl NativeGen for Oscillator {
 
     fn controls(&self) -> Vec<NativeControl> {
         let (f, l) = self.freq_level_index();
-        let mut c = vec![
-            source::frequency("Frequency", 1000.0, vec![f]),
-            source::level(vec![l]),
-            channels::switch("On".into(), true, vec![l]),
-        ];
+        let mut c = vec![source::frequency("Frequency", 1000.0, vec![f]), source::level(vec![l])];
         if self.is_pulse() {
             c.push(NativeControl {
                 label: "Duty cycle".into(),
@@ -323,19 +319,15 @@ impl NativeGen for Oscillator {
                 default: 50.0,
                 coeffs: vec![1],
             });
-            c.push(channels::switch("Round".into(), false, vec![3, 0]));
         }
         c
     }
 
     fn control_value(&self, k: usize) -> Option<f64> {
-        let flag = |b: bool| if b { 1.0 } else { 0.0 };
         match k {
             0 => Some(self.freq_hz),
             1 => Some(self.level_db),
-            2 => Some(flag(self.on)),
-            3 if self.is_pulse() => Some(self.duty_pct),
-            4 if self.is_pulse() => Some(flag(self.rounded)),
+            2 if self.is_pulse() => Some(self.duty_pct),
             _ => None,
         }
     }
@@ -344,12 +336,63 @@ impl NativeGen for Oscillator {
         match k {
             0 => self.freq_hz = value,
             1 => self.level_db = value,
-            2 => self.on = channels::on(value),
-            3 if self.is_pulse() => self.duty_pct = value,
-            4 if self.is_pulse() => self.rounded = channels::on(value),
+            2 if self.is_pulse() => self.duty_pct = value,
             _ => return false,
         }
         true
+    }
+
+    /// Shape (structural), On (tunable: the level word), and for a pulse Round (tunable).
+    fn settings(&self) -> Vec<NativeSetting> {
+        let (_, l) = self.freq_level_index();
+        let mut s = vec![
+            NativeSetting::structural(
+                "Shape",
+                SettingKind::Choice(Shape::ALL.iter().map(|s| format!("{s:?}")).collect()),
+                "The waveform (each is its own program).",
+            ),
+            NativeSetting::tunable(
+                "On",
+                SettingKind::Flag,
+                "Output the signal (off: silence, a parameter write).",
+                vec![l],
+            ),
+        ];
+        if self.is_pulse() {
+            s.push(NativeSetting::tunable(
+                "Round",
+                SettingKind::Flag,
+                "Round the period to whole samples (SigmaStudio's pulse option).",
+                vec![3, 0],
+            ));
+        }
+        s
+    }
+
+    fn setting_value(&self, k: usize) -> Option<u32> {
+        match k {
+            0 => Shape::ALL.iter().position(|s| *s == self.shape).map(|p| p as u32),
+            1 => Some(self.on as u32),
+            2 if self.is_pulse() => Some(self.rounded as u32),
+            _ => None,
+        }
+    }
+
+    fn set_setting(&mut self, k: usize, value: u32) -> bool {
+        match k {
+            0 => self.shape = Shape::ALL[(value as usize).min(Shape::ALL.len() - 1)],
+            1 => self.on = value != 0,
+            2 if self.is_pulse() => self.rounded = value != 0,
+            _ => return false,
+        }
+        true
+    }
+
+    fn sanitize(&mut self) {
+        let d = Oscillator::default();
+        channels::finite(&mut self.freq_hz, d.freq_hz);
+        channels::finite(&mut self.level_db, d.level_db);
+        channels::finite(&mut self.duty_pct, d.duty_pct);
     }
 
     /// The shape's SigmaStudio cell, its `ison` word holding the level.
@@ -392,8 +435,9 @@ mod tests {
         let s = (r.coeff_values()[0] / LSB) as i64;
         assert!(48 * s >= 1 << 23 && 47 * s < 1 << 23);
         assert_eq!(r.coeff_values()[3], 1.0);
-        assert_eq!(p.controls().len(), 5);
-        assert_eq!(Oscillator::default().controls().len(), 3);
-        assert!(!Oscillator::default().clone().set_control(3, 10.0));
+        assert_eq!((p.controls().len(), p.settings().len()), (3, 3));
+        assert_eq!((Oscillator::default().controls().len(), Oscillator::default().settings().len()), (2, 2));
+        assert!(!Oscillator::default().clone().set_control(2, 10.0));
+        assert_eq!(p.settings()[2].coeffs, [3, 0]);
     }
 }

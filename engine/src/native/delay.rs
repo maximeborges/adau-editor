@@ -18,7 +18,7 @@
 //! The delay is a tunable (a parameter write, safeload-able at any line length); `max_delay`, the
 //! channel count and `linked` are structural.
 
-use super::{channels, Body, NativeControl, NativeGen, Reference};
+use super::{channels, Body, NativeControl, NativeGen, NativeSetting, Reference, SettingKind};
 use crate::schematic::{Ic, PinRef};
 use serde::{Deserialize, Serialize};
 
@@ -27,6 +27,9 @@ pub const CLASS: &str = "Native.Delay";
 
 /// SigmaStudio's whole-sample delay cell (grown: one shared delay; single: one per channel).
 const REFERENCE_CLASS: &str = "MultCtrlDelGrowAlg";
+
+/// SigmaStudio cells this block fully covers.
+pub(crate) const REPLACES: &[&str] = &[REFERENCE_CLASS];
 
 /// Words kept between an `xreg = coeff[…]` load and the first `data[… + xreg]` access. SigmaStudio's
 /// pipeline rule only asks for one ([`crate::hazard::Rule::XregLoadThenOffset`]), but its
@@ -118,6 +121,11 @@ impl Delay {
         } else {
             format!("offset_ch{}", k + 1)
         }
+    }
+
+    /// The longest line `channels` lines of `max_delay + 1` words fit in data RAM with.
+    pub fn longest_line(channels: u16) -> u32 {
+        crate::asm::DATA_RAM_SIZE as u32 / u32::from(channels.max(1)) - 1
     }
 
     /// The structural settings, checked: (channels, max_delay).
@@ -271,6 +279,65 @@ impl NativeGen for Delay {
             self.channel_delays[k] = d;
         }
         true
+    }
+
+    /// Channels, Max delay, Linked: all structural (the delays themselves are controls).
+    fn settings(&self) -> Vec<NativeSetting> {
+        vec![
+            NativeSetting::channels(channels::MAX_CHANNELS),
+            NativeSetting::structural(
+                "Max delay (samples)",
+                SettingKind::Count { min: 1, max: Delay::longest_line(self.channels) },
+                "The longest delay: each channel takes this many words of data RAM, plus one.",
+            ),
+            NativeSetting::structural(
+                "Linked",
+                SettingKind::Flag,
+                "One delay for every channel (one parameter word), or one delay per channel.",
+            ),
+        ]
+    }
+
+    fn setting_value(&self, k: usize) -> Option<u32> {
+        [self.channels as u32, self.max_delay, self.linked as u32].get(k).copied()
+    }
+
+    fn set_setting(&mut self, k: usize, value: u32) -> bool {
+        match k {
+            0 => {
+                self.channels = channels::clamp(value);
+                self.channel_delays.truncate(self.channels as usize);
+                // More lines may need shorter ones to fit in data RAM.
+                self.max_delay = self.max_delay.min(Delay::longest_line(self.channels));
+            }
+            1 => self.max_delay = value.clamp(1, Delay::longest_line(self.channels)),
+            2 => {
+                let linked = value != 0;
+                if linked != self.linked {
+                    // Each channel starts from the delay it had: unlinking spreads the shared
+                    // delay, linking keeps channel 1's.
+                    if linked {
+                        self.delay = self.channel_delay(0);
+                        self.channel_delays.clear();
+                    } else {
+                        self.channel_delays = vec![self.delay; self.channels as usize];
+                    }
+                    self.linked = linked;
+                }
+            }
+            _ => return false,
+        }
+        true
+    }
+
+    /// Channels and the line length clamped to fit, delays clamped to the line.
+    fn sanitize(&mut self) {
+        self.channels = channels::clamp(self.channels as u32);
+        self.max_delay = self.max_delay.clamp(1, Delay::longest_line(self.channels));
+        self.channel_delays.truncate(self.channels as usize);
+        let max = self.max_delay;
+        self.delay = self.delay.min(max);
+        self.channel_delays.iter_mut().for_each(|d| *d = (*d).min(max));
     }
 
     fn reference(&self) -> Reference {

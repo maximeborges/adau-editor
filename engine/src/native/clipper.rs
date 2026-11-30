@@ -10,7 +10,7 @@
 //! simulator models a signed compare (an upper clip, docs/internals/SIMULATOR.md). The code is
 //! SigmaStudio's, so the block clips exactly as `HardClipNewAlg` does on a board.
 
-use super::{channels, Body, NativeControl, NativeGen, Reference};
+use super::{channels, Body, NativeControl, NativeGen, NativeSetting, Reference};
 use crate::schematic::{Ic, PinRef};
 use serde::{Deserialize, Serialize};
 
@@ -19,6 +19,11 @@ pub const CLASS: &str = "Native.Clipper";
 
 /// SigmaStudio's cell; its clip-level formula (`db_to_lin`) is reused.
 const REFERENCE_CLASS: &str = "HardClipNewAlg";
+
+/// SigmaStudio cells this block fully covers. The obsolete `HardClipAlg` and `ClipAlg` have
+/// `HardClipNewAlg`'s code and only set their level linearly instead of in dB; a dB threshold
+/// reaches every positive linear level they take, so they are covered too.
+pub(crate) const REPLACES: &[&str] = &[REFERENCE_CLASS, "HardClipAlg", "ClipAlg"];
 
 /// Settings of a [`CLASS`] block.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -89,6 +94,27 @@ impl NativeGen for Clipper {
         }
         self.threshold_db = value;
         true
+    }
+
+    fn settings(&self) -> Vec<NativeSetting> {
+        vec![NativeSetting::channels(channels::MAX_CHANNELS)]
+    }
+
+    fn setting_value(&self, k: usize) -> Option<u32> {
+        (k == 0).then_some(self.channels as u32)
+    }
+
+    fn set_setting(&mut self, k: usize, value: u32) -> bool {
+        if k != 0 {
+            return false;
+        }
+        self.channels = channels::clamp(value);
+        true
+    }
+
+    fn sanitize(&mut self) {
+        self.channels = channels::clamp(self.channels as u32);
+        channels::finite(&mut self.threshold_db, Clipper::default().threshold_db);
     }
 
     /// One grown `HardClipNewAlg` (pins `P2k+1` in, `P2k+2` out per channel).

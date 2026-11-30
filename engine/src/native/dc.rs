@@ -4,7 +4,7 @@
 //! output every sample. The body is that code verbatim; the value is a coefficient, so it is
 //! tunable. The block has no channels (one output; place one per constant).
 
-use super::{channels, Body, NativeControl, NativeGen, Reference};
+use super::{channels, Body, NativeControl, NativeGen, NativeSetting, Reference};
 use crate::schematic::{Ic, PinRef};
 use serde::{Deserialize, Serialize};
 
@@ -13,6 +13,9 @@ pub const CLASS: &str = "Native.DC";
 
 /// SigmaStudio's cell; its `dc_value` formula (clamped to the 5.23 range) is reused.
 const REFERENCE_CLASS: &str = "DCInpAlg";
+
+/// SigmaStudio cells this block fully covers.
+pub(crate) const REPLACES: &[&str] = &[REFERENCE_CLASS];
 
 /// Settings of a [`CLASS`] block.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -70,6 +73,22 @@ impl NativeGen for Dc {
         }
         self.value = value;
         true
+    }
+
+    fn settings(&self) -> Vec<NativeSetting> {
+        Vec::new()
+    }
+
+    fn setting_value(&self, _: usize) -> Option<u32> {
+        None
+    }
+
+    fn set_setting(&mut self, _: usize, _: u32) -> bool {
+        false
+    }
+
+    fn sanitize(&mut self) {
+        channels::finite(&mut self.value, Dc::default().value);
     }
 
     /// One `DCInpAlg` (P1 = its output).

@@ -5,7 +5,7 @@
 //! code change, so it stays tunable per channel and Live tuning flips it with a safeload. The body
 //! is that cell's code per channel, so the program is word-for-word the reference's.
 
-use super::{channels, Body, NativeControl, NativeGen, Reference};
+use super::{channels, Body, NativeControl, NativeGen, NativeSetting, Reference, SettingKind};
 use crate::schematic::{Ic, PinRef};
 use serde::{Deserialize, Serialize};
 
@@ -14,6 +14,9 @@ pub const CLASS: &str = "Native.Polarity";
 
 /// SigmaStudio's cell for one channel; its `invert` formula is reused.
 const REFERENCE_CLASS: &str = "EQ1940Invert";
+
+/// SigmaStudio cells this block fully covers.
+pub(crate) const REPLACES: &[&str] = &[REFERENCE_CLASS];
 
 /// Settings of a [`CLASS`] block.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -76,25 +79,61 @@ impl NativeGen for Polarity {
         format!("{CLASS} channels={}", self.channels)
     }
 
+    /// None: inverting is a tunable flag setting per channel.
     fn controls(&self) -> Vec<NativeControl> {
-        (0..self.channels as usize)
-            .map(|ch| channels::switch(channels::label("Invert", self.channels, ch), false, vec![ch]))
-            .collect()
+        Vec::new()
     }
 
-    fn control_value(&self, k: usize) -> Option<f64> {
-        (k < self.channels as usize).then(|| if self.is_inverted(k) { 1.0 } else { 0.0 })
+    fn control_value(&self, _: usize) -> Option<f64> {
+        None
     }
 
-    fn set_control(&mut self, k: usize, value: f64) -> bool {
-        if k >= self.channels as usize {
-            return false;
+    fn set_control(&mut self, _: usize, _: f64) -> bool {
+        false
+    }
+
+    /// Channels (structural), then Invert per channel (tunable: that channel's sign word).
+    fn settings(&self) -> Vec<NativeSetting> {
+        let mut s = vec![NativeSetting::channels(channels::MAX_CHANNELS)];
+        s.extend((0..self.channels as usize).map(|ch| {
+            NativeSetting::tunable(
+                channels::label("Invert", self.channels, ch),
+                SettingKind::Flag,
+                "Invert this channel's polarity (multiply by -1).",
+                vec![ch],
+            )
+        }));
+        s
+    }
+
+    fn setting_value(&self, k: usize) -> Option<u32> {
+        match k {
+            0 => Some(self.channels as u32),
+            k if k <= self.channels as usize => Some(self.is_inverted(k - 1) as u32),
+            _ => None,
         }
-        if self.inverted.len() <= k {
-            self.inverted.resize(k + 1, false);
+    }
+
+    fn set_setting(&mut self, k: usize, value: u32) -> bool {
+        match k {
+            0 => {
+                self.channels = channels::clamp(value);
+                self.inverted.truncate(self.channels as usize);
+            }
+            k if k <= self.channels as usize => {
+                if self.inverted.len() < k {
+                    self.inverted.resize(k, false);
+                }
+                self.inverted[k - 1] = value != 0;
+            }
+            _ => return false,
         }
-        self.inverted[k] = channels::on(value);
         true
+    }
+
+    fn sanitize(&mut self) {
+        self.channels = channels::clamp(self.channels as u32);
+        self.inverted.truncate(self.channels as usize);
     }
 
     /// One `EQ1940Invert` per channel (P1 in, P2 out).
@@ -119,9 +158,11 @@ mod tests {
     fn signs_follow_the_invert_checkbox() {
         let mut p = Polarity { channels: 3, ..Polarity::default() };
         assert_eq!(p.coeff_values(), [1.0, 1.0, 1.0]);
-        assert!(p.set_control(1, 1.0) && !p.set_control(3, 1.0));
+        assert!(p.set_setting(2, 1) && !p.set_setting(4, 1));
         assert_eq!(p.coeff_values(), [1.0, -1.0, 1.0]);
-        assert_eq!(p.control_value(1), Some(1.0));
-        assert_eq!(p.controls()[2].label, "Invert 3");
+        assert_eq!(p.setting_value(2), Some(1));
+        assert_eq!(p.settings()[3].label, "Invert 3");
+        assert_eq!(p.settings()[3].coeffs, [2]);
+        assert!(p.set_setting(0, 1) && p.inverted.len() == 1, "removed channels drop their flags");
     }
 }

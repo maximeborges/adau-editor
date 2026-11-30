@@ -26,7 +26,7 @@
 //! breakpoints, or built from threshold / ratio / gate settings, then `SoftCurve` and packed in
 //! the detector's table layout. Every curve, time-constant and post-gain setting is tunable.
 
-use super::{channels, Body, NativeBlock, NativeControl, NativeGen, Reference};
+use super::{channels, Body, NativeBlock, NativeControl, NativeGen, NativeSetting, Reference, SettingKind};
 use crate::curves::{CurveFamily, GeneralCurve};
 use crate::schematic::{Ic, PinRef};
 use serde::{Deserialize, Serialize};
@@ -44,6 +44,18 @@ const FORMULA_CLASS: &str = "MonoAlg";
 /// Bottom and top of the curve's input axis (dB), as SigmaStudio's "Lower Range" cells.
 const CURVE_MIN_DB: f64 = -90.0;
 const CURVE_TOP_DB: f64 = 6.0;
+
+/// SigmaStudio cells this block fully covers: the RMS "Lower Range" compressors (mono, stereo,
+/// with or without post gain) and the double-precision peak compressors.
+pub(crate) const REPLACES: &[&str] = &[
+    "MonoNoPostGain",
+    "MonoAlg",
+    "TwoChannelSingleDetectAlgNoGainFix",
+    "TwoChannelSingleDetectAlgFix",
+    "MonoChannelSingleDetectNoPost2prec",
+    "TwoChannelSingleDetectNoPost2prec",
+    "TwoChannelSingleDetect2prec",
+];
 
 /// The level detector. Structural: the two bodies differ.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
@@ -502,7 +514,7 @@ impl NativeGen for Compressor {
         )
     }
 
-    /// Threshold, Ratio, Soft knee, Gate, Gate ratio (each rewrites the table), then RMS TC (RMS
+    /// Threshold, Ratio, Gate, Gate ratio (each rewrites the table), then RMS TC (RMS
     /// only), Hold, Decay, Post Gain (with a post gain).
     fn controls(&self) -> Vec<NativeControl> {
         let c = self.coeffs();
@@ -530,7 +542,6 @@ impl NativeGen for Compressor {
         let mut v = vec![
             level("Threshold", -60.0, 0.0, -20.0),
             ratio("Ratio", 100.0, 4.0),
-            channels::switch("Soft knee".into(), true, table.clone()),
             level("Gate", CURVE_MIN_DB, -20.0, CURVE_MIN_DB),
             ratio("Gate ratio", 20.0, 1.0),
         ];
@@ -555,13 +566,7 @@ impl NativeGen for Compressor {
         if c.post.is_some() {
             tail.push(self.post_gain_db);
         }
-        let head = [
-            self.threshold_db,
-            self.ratio,
-            if self.soft_knee { 1.0 } else { 0.0 },
-            self.gate_db,
-            self.gate_ratio,
-        ];
+        let head = [self.threshold_db, self.ratio, self.gate_db, self.gate_ratio];
         head.into_iter().chain(tail).nth(k)
     }
 
@@ -577,20 +582,99 @@ impl NativeGen for Compressor {
         if c.post.is_some() {
             tail.push(&mut self.post_gain_db);
         }
-        if let Some(slot) = k.checked_sub(5).and_then(|t| tail.into_iter().nth(t)) {
+        if let Some(slot) = k.checked_sub(4).and_then(|t| tail.into_iter().nth(t)) {
             *slot = value;
             return true;
         }
         match k {
             0 => self.threshold_db = value,
             1 => self.ratio = value,
-            2 => self.soft_knee = channels::on(value),
-            3 => self.gate_db = value,
-            4 => self.gate_ratio = value,
+            2 => self.gate_db = value,
+            3 => self.gate_ratio = value,
             _ => return false,
         }
         self.breakpoints.clear();
         true
+    }
+
+    /// Channels, Detector, Linked, Post gain (structural), then Soft knee (tunable: the table).
+    fn settings(&self) -> Vec<NativeSetting> {
+        let c = self.coeffs();
+        vec![
+            NativeSetting::channels(MAX_CHANNELS),
+            NativeSetting::structural(
+                "Detector",
+                SettingKind::Choice(vec!["RMS".into(), "Peak".into()]),
+                "RMS: a smoothed mean-square level (RMS TC). Peak: the instant level.",
+            ),
+            NativeSetting::structural(
+                "Linked",
+                SettingKind::Flag,
+                "One detector for every channel (the same gain everywhere, keeping the image), or \
+                 one per channel. Ignored with one channel.",
+            ),
+            NativeSetting::structural("Post gain", SettingKind::Flag, "A make-up gain after the compressor."),
+            NativeSetting::tunable(
+                "Soft knee",
+                SettingKind::Flag,
+                "Round the curve's corners (SigmaStudio's Soft Knee).",
+                (c.table..c.table + self.family().1).collect(),
+            ),
+        ]
+    }
+
+    fn setting_value(&self, k: usize) -> Option<u32> {
+        let v = [
+            self.channels as u32,
+            (self.detector == Detector::Peak) as u32,
+            self.linked as u32,
+            self.post_gain as u32,
+            self.soft_knee as u32,
+        ];
+        v.get(k).copied()
+    }
+
+    fn set_setting(&mut self, k: usize, value: u32) -> bool {
+        match k {
+            0 => self.channels = channels::clamp(value),
+            1 => self.detector = if value == 0 { Detector::Rms } else { Detector::Peak },
+            2 => self.linked = value != 0,
+            3 => self.post_gain = value != 0,
+            4 => {
+                self.soft_knee = value != 0;
+                // Like the curve controls: back to the threshold / ratio / gate curve.
+                self.breakpoints.clear();
+            }
+            _ => return false,
+        }
+        true
+    }
+
+    /// Channels clamped, non-finite values reset to the defaults, breakpoints cleaned up (finite,
+    /// inside the curve's range, sorted, one per input level) or dropped if still unusable.
+    fn sanitize(&mut self) {
+        self.channels = channels::clamp(self.channels as u32);
+        let d = Compressor::default();
+        for (v, def) in [
+            (&mut self.threshold_db, d.threshold_db),
+            (&mut self.ratio, d.ratio),
+            (&mut self.gate_db, d.gate_db),
+            (&mut self.gate_ratio, d.gate_ratio),
+            (&mut self.rms_tc_dbps, d.rms_tc_dbps),
+            (&mut self.hold_ms, d.hold_ms),
+            (&mut self.decay_dbps, d.decay_dbps),
+            (&mut self.post_gain_db, d.post_gain_db),
+        ] {
+            channels::finite(v, def);
+        }
+        let (lo, hi) = (CURVE_MIN_DB as f32, CURVE_TOP_DB as f32);
+        self.breakpoints.retain(|(i, o)| i.is_finite() && o.is_finite());
+        self.breakpoints.iter_mut().for_each(|(i, _)| *i = i.clamp(lo, hi));
+        self.breakpoints.sort_by(|a, b| a.0.total_cmp(&b.0));
+        self.breakpoints.dedup_by(|a, b| a.0 == b.0);
+        if self.breakpoints.len() >= 3 && self.table().is_err() {
+            self.breakpoints.clear();
+        }
     }
 
     /// Per variant (`G` = two `Gain1940AlgNS` at `√post gain` per channel where SigmaStudio's
@@ -714,6 +798,10 @@ mod tests {
         assert_eq!(b.curve(), c.curve(), "fewer than 3 breakpoints: the parametric curve");
         b.breakpoints = vec![(-90.0, -90.0), (0.0, -30.0), (-10.0, -10.0)];
         assert!(b.table().is_err() && b.body().is_err());
+        let mut fixed = b.clone();
+        fixed.sanitize();
+        assert_eq!(fixed.breakpoints, [(-90.0, -90.0), (-10.0, -10.0), (0.0, -30.0)], "sorted");
+        assert!(fixed.body().is_ok());
         assert!(b.set_control(0, -10.0) && b.breakpoints.is_empty() && b.body().is_ok());
     }
 
@@ -737,9 +825,10 @@ mod tests {
         assert_eq!(names(&p), ["post_gain", "hold", "decay"]);
         let four = Compressor { channels: 4, ..Compressor::default() };
         assert_eq!(names(&four), ["rms_tc", "hold", "decay"], "2^k channels use a ROM weight");
-        // Controls cover every coefficient.
+        // Controls and the Soft knee setting cover every coefficient.
         for c in [p, four] {
             let mut seen: Vec<usize> = c.controls().iter().flat_map(|k| k.coeffs.clone()).collect();
+            seen.extend(c.settings().iter().flat_map(|s| s.coeffs.clone()));
             seen.sort();
             seen.dedup();
             assert_eq!(seen, (0..c.coeff_values().len()).collect::<Vec<_>>());

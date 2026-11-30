@@ -12,7 +12,7 @@
 //! weights its first input by the position, so the block's input B is the cell's first input of
 //! each pair and A its second.
 
-use super::{Body, NativeControl, NativeGen, Reference};
+use super::{Body, NativeControl, NativeGen, NativeSetting, Reference, SettingKind};
 use crate::schematic::{Ic, PinRef};
 use serde::{Deserialize, Serialize};
 
@@ -24,6 +24,9 @@ pub const MAX_CHANNELS: u16 = 16;
 
 /// SigmaStudio's crossfade cell.
 const REFERENCE_CLASS: &str = "XFadeAlg";
+
+/// SigmaStudio cells this block fully covers.
+pub(crate) const REPLACES: &[&str] = &[REFERENCE_CLASS];
 
 /// The most channels one `XFadeAlg` grows to.
 const REF_MAX_CHANNELS: usize = 10;
@@ -213,6 +216,39 @@ impl NativeGen for Crossfade {
             _ => return false,
         }
         true
+    }
+
+    /// Channels, Position pin: both structural.
+    fn settings(&self) -> Vec<NativeSetting> {
+        vec![
+            NativeSetting::channels(MAX_CHANNELS),
+            NativeSetting::structural(
+                "Position pin",
+                SettingKind::Flag,
+                "Read the position (0 = A, 1 = B) from a first input pin instead of the panel.",
+            ),
+        ]
+    }
+
+    fn setting_value(&self, k: usize) -> Option<u32> {
+        [self.channels as u32, self.position_pin as u32].get(k).copied()
+    }
+
+    fn set_setting(&mut self, k: usize, value: u32) -> bool {
+        match k {
+            0 => self.channels = value.clamp(1, MAX_CHANNELS as u32) as u16,
+            1 => self.position_pin = value != 0,
+            _ => return false,
+        }
+        true
+    }
+
+    fn sanitize(&mut self) {
+        self.channels = self.channels.clamp(1, MAX_CHANNELS);
+        if !self.position.is_finite() {
+            self.position = Crossfade::default().position;
+        }
+        self.slew = self.slew.clamp(1, 23);
     }
 
     fn reference(&self) -> Reference {

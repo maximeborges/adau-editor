@@ -556,7 +556,8 @@ fn support_lookups_and_channel_limits() {
     assert_eq!(support::pin_counts("Native.DC", 4), (0, 1));
 }
 
-/// Controls address declared coefficients and stay inside their ranges' defaults.
+/// Controls and tunable settings address declared coefficients; controls stay inside their
+/// ranges' defaults.
 #[test]
 fn controls_address_declared_coefficients() {
     for c in cases() {
@@ -575,6 +576,12 @@ fn controls_address_declared_coefficients() {
             }
         }
         assert!(g.control_value(g.controls().len()).is_none());
+        // On / off switches (mute, invert) are tunable settings, each naming its words.
+        for s in g.settings().iter().filter(|s| !s.structural) {
+            for &i in &s.coeffs {
+                written[i] = true;
+            }
+        }
         // Every coefficient but the clickless mute's sample-rate-derived step has a control.
         let internal = matches!(c.block, NativeBlock::Mute(Mute { clickless: true, .. }));
         assert_eq!(written.iter().filter(|w| !**w).count(), internal as usize, "{what}");

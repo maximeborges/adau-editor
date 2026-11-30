@@ -149,23 +149,16 @@ fn unit(u: &str) -> Option<&'static str> {
     ["dB", "dB/s", "FS", "Hz", "ms"].into_iter().find(|k| *k == u)
 }
 
-/// An on / off control (mute, invert): 0 = off, 1 = on, no unit.
-pub(crate) fn switch(label: String, default: bool, coeffs: Vec<usize>) -> NativeControl {
-    NativeControl {
-        label,
-        unit: None,
-        min: 0.0,
-        max: 1.0,
-        hard_min: 0.0,
-        hard_max: 1.0,
-        default: if default { 1.0 } else { 0.0 },
-        coeffs,
-    }
+/// A channel-count setting's value clamped to 1..=[`MAX_CHANNELS`].
+pub(crate) fn clamp(value: u32) -> u16 {
+    value.clamp(1, MAX_CHANNELS as u32) as u16
 }
 
-/// A switch control's value as a flag (SigmaStudio's checkbox formulas test `>= 0.5`).
-pub(crate) fn on(value: f64) -> bool {
-    value >= 0.5
+/// Reset `v` to `default` if it isn't finite (a corrupt file; [`super::NativeGen::sanitize`]).
+pub(crate) fn finite(v: &mut f64, default: f64) {
+    if !v.is_finite() {
+        *v = default;
+    }
 }
 
 #[cfg(test)]

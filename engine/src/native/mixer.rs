@@ -13,7 +13,7 @@
 //! to 28 bits on their store, while the mixer rounds once, so the mixer's output is between 0 and
 //! M − 1 LSB above the gain-and-adder one (never below: each store floors).
 
-use super::{Body, NativeControl, NativeGen, Reference};
+use super::{Body, NativeControl, NativeGen, NativeSetting, Reference, SettingKind};
 use crate::schematic::{Ic, PinRef};
 use serde::{Deserialize, Serialize};
 
@@ -31,6 +31,18 @@ const REFERENCE_CLASS: &str = "NxNMixer1940Alg";
 
 /// SigmaStudio's clickless mixer (one output, a slewed gain per input).
 const SLEW_CLASS: &str = "MultCtrlMixerSlewAlg";
+
+/// SigmaStudio cells this block fully covers: every mixer (one output row with a gain per input,
+/// with or without slew, one or several controls) and the plain adder (a 0 dB mix).
+pub(crate) const REPLACES: &[&str] = &[
+    REFERENCE_CLASS,
+    "MultCtrlMixer1940Alg",
+    SLEW_CLASS,
+    "SingleCtrlMixer1940",
+    "SingleCtrlMixerNEW1940",
+    "SingleCtrlMixerSLEW",
+    "AdderAlg",
+];
 
 /// Settings of a [`CLASS`] block.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -91,6 +103,13 @@ impl Mixer {
             Some(d) if !d.is_nan() => 10f64.powf(d / 20.0),
             _ => 0.0,
         }
+    }
+
+    /// Drop the gains of removed inputs and outputs.
+    fn trim(&mut self) {
+        let (m, k) = self.sizes();
+        self.gains_db.truncate(k);
+        self.gains_db.iter_mut().for_each(|r| r.truncate(m));
     }
 
     fn sizes(&self) -> (usize, usize) {
@@ -228,6 +247,56 @@ impl NativeGen for Mixer {
         }
         self.set_gain_db(k / m, k % m, (value >= -138.0).then_some(value));
         true
+    }
+
+    /// Inputs, Outputs, Clickless: all structural.
+    fn settings(&self) -> Vec<NativeSetting> {
+        vec![
+            NativeSetting::structural(
+                "Inputs",
+                SettingKind::Count { min: 1, max: MAX_INPUTS as u32 },
+                "Signals mixed into every output.",
+            ),
+            NativeSetting::structural(
+                "Outputs",
+                SettingKind::Count { min: 1, max: MAX_OUTPUTS as u32 },
+                "Mixes, each with its own gain per input.",
+            ),
+            NativeSetting::structural(
+                "Clickless",
+                SettingKind::Flag,
+                "Every gain ramps to a new setting (SigmaStudio's mixer with slew) instead of jumping.",
+            ),
+        ]
+    }
+
+    fn setting_value(&self, k: usize) -> Option<u32> {
+        [self.inputs as u32, self.outputs as u32, self.clickless as u32].get(k).copied()
+    }
+
+    fn set_setting(&mut self, k: usize, value: u32) -> bool {
+        match k {
+            0 => self.inputs = value.clamp(1, MAX_INPUTS as u32) as u16,
+            1 => self.outputs = value.clamp(1, MAX_OUTPUTS as u32) as u16,
+            2 => self.clickless = value != 0,
+            _ => return false,
+        }
+        self.trim();
+        true
+    }
+
+    /// Sizes clamped; −∞ is off, other non-finite gains are reset to 0 dB.
+    fn sanitize(&mut self) {
+        self.inputs = self.inputs.clamp(1, MAX_INPUTS);
+        self.outputs = self.outputs.clamp(1, MAX_OUTPUTS);
+        self.trim();
+        for g in self.gains_db.iter_mut().flatten() {
+            *g = match *g {
+                Some(d) if d == f64::NEG_INFINITY => None,
+                Some(d) if !d.is_finite() => Some(0.0),
+                g => g,
+            };
+        }
     }
 
     fn reference(&self) -> Reference {

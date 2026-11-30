@@ -15,7 +15,7 @@
 //! words. `AbsMax` stores each `|in|` once (after the NOP `accum0_abs` needs) and compares that.
 //! `Abs` is `AbsAlg`'s code per channel.
 
-use super::{channels, Body, NativeControl, NativeGen, Reference};
+use super::{channels, Body, NativeControl, NativeGen, NativeSetting, Reference, SettingKind};
 use crate::schematic::Ic;
 use serde::{Deserialize, Serialize};
 
@@ -59,6 +59,9 @@ impl MinMaxOp {
         }
     }
 }
+
+/// Every operation, in the Operation setting's order.
+const OPS: [MinMaxOp; 4] = [MinMaxOp::Max, MinMaxOp::Min, MinMaxOp::AbsMax, MinMaxOp::Abs];
 
 /// Settings of a [`CLASS`] block. No tunables: the program is all there is.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -161,6 +164,47 @@ impl NativeGen for MinMax {
 
     fn set_control(&mut self, _: usize, _: f64) -> bool {
         false
+    }
+
+    /// Operation, Inputs (both structural; the input range depends on the operation).
+    fn settings(&self) -> Vec<NativeSetting> {
+        let (min, max) = self.op.input_range();
+        vec![
+            NativeSetting::structural(
+                "Operation",
+                SettingKind::Choice(["Max", "Min", "Abs max", "Abs"].into_iter().map(String::from).collect()),
+                "Max / Min / Abs max of the inputs (one output), or |x| per channel.",
+            ),
+            NativeSetting::structural(
+                if self.op == MinMaxOp::Abs { "Channels" } else { "Inputs" },
+                SettingKind::Count { min: min as u32, max: max as u32 },
+                "Inputs compared (Abs: channels).",
+            ),
+        ]
+    }
+
+    fn setting_value(&self, k: usize) -> Option<u32> {
+        match k {
+            0 => OPS.iter().position(|o| *o == self.op).map(|p| p as u32),
+            1 => Some(self.inputs as u32),
+            _ => None,
+        }
+    }
+
+    fn set_setting(&mut self, k: usize, value: u32) -> bool {
+        match k {
+            0 => self.op = OPS[(value as usize).min(OPS.len() - 1)],
+            1 => self.inputs = value.min(u16::MAX as u32) as u16,
+            _ => return false,
+        }
+        let (min, max) = self.op.input_range();
+        self.inputs = self.inputs.clamp(min, max);
+        true
+    }
+
+    fn sanitize(&mut self) {
+        let (min, max) = self.op.input_range();
+        self.inputs = self.inputs.clamp(min, max);
     }
 
     /// The SigmaStudio cell grown to N inputs, or one `AbsAlg` per channel.

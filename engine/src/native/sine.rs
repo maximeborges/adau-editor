@@ -18,7 +18,7 @@
 //! changes.
 
 use super::source;
-use super::{channels, Body, NativeControl, NativeGen, Reference};
+use super::{channels, Body, NativeControl, NativeGen, NativeSetting, Reference, SettingKind};
 use crate::schematic::{Ic, PinRef};
 use serde::{Deserialize, Serialize};
 
@@ -268,7 +268,6 @@ impl NativeGen for Sine {
         let mut c = vec![
             source::frequency("Frequency", 1000.0, vec![self.increment_index()]),
             source::level(vec![2]),
-            channels::switch("On".into(), true, vec![2]),
         ];
         if self.outputs >= 2 {
             for k in 0..self.outputs as usize {
@@ -291,8 +290,7 @@ impl NativeGen for Sine {
         match k {
             0 => Some(self.freq_hz),
             1 => Some(self.level_db),
-            2 => Some(if self.on { 1.0 } else { 0.0 }),
-            k if self.outputs >= 2 && k - 3 < self.outputs as usize => Some(self.phase_deg(k - 3)),
+            k if self.outputs >= 2 && k >= 2 && k - 2 < self.outputs as usize => Some(self.phase_deg(k - 2)),
             _ => None,
         }
     }
@@ -301,11 +299,54 @@ impl NativeGen for Sine {
         match k {
             0 => self.freq_hz = value,
             1 => self.level_db = value,
-            2 => self.on = channels::on(value),
-            k if self.outputs >= 2 && k - 3 < self.outputs as usize => self.set_phase_deg(k - 3, value),
+            k if self.outputs >= 2 && k >= 2 && k - 2 < self.outputs as usize => {
+                self.set_phase_deg(k - 2, value)
+            }
             _ => return false,
         }
         true
+    }
+
+    /// Outputs (structural), On (tunable: the level word).
+    fn settings(&self) -> Vec<NativeSetting> {
+        vec![
+            NativeSetting::structural(
+                "Outputs",
+                SettingKind::Count { min: 1, max: MAX_OUTPUTS as u32 },
+                "Sines sharing the oscillator, each with its own phase.",
+            ),
+            NativeSetting::tunable(
+                "On",
+                SettingKind::Flag,
+                "Output the signal (off: silence, a parameter write).",
+                vec![2],
+            ),
+        ]
+    }
+
+    fn setting_value(&self, k: usize) -> Option<u32> {
+        [self.outputs as u32, self.on as u32].get(k).copied()
+    }
+
+    fn set_setting(&mut self, k: usize, value: u32) -> bool {
+        match k {
+            0 => {
+                self.outputs = value.clamp(1, MAX_OUTPUTS as u32) as u16;
+                self.phases_deg.truncate(self.outputs as usize);
+            }
+            1 => self.on = value != 0,
+            _ => return false,
+        }
+        true
+    }
+
+    fn sanitize(&mut self) {
+        self.outputs = self.outputs.clamp(1, MAX_OUTPUTS);
+        self.phases_deg.truncate(self.outputs as usize);
+        let d = Sine::default();
+        channels::finite(&mut self.freq_hz, d.freq_hz);
+        channels::finite(&mut self.level_db, d.level_db);
+        self.phases_deg.iter_mut().for_each(|p| channels::finite(p, 0.0));
     }
 
     /// `sin_lookupAlg1940` (its `ison` word holding the level), or `sin_lookupPhase` grown to N

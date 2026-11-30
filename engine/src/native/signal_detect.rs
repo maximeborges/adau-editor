@@ -20,7 +20,7 @@
 //!   hardware-unverified (docs/HARDWARE-TEST-PLAN.md).
 
 use super::gpio::{self, GpioOut};
-use super::{channels, Body, NativeBlock, NativeControl, NativeGen, Reference};
+use super::{channels, Body, NativeBlock, NativeControl, NativeGen, NativeSetting, Reference, SettingKind};
 use crate::schematic::{Ic, PinRef};
 use serde::{Deserialize, Serialize};
 
@@ -177,7 +177,16 @@ impl NativeGen for SignalDetect {
     fn controls(&self) -> Vec<NativeControl> {
         vec![
             channels::control_like(REFERENCE_CLASS, 1, "Threshold".into(), vec![2]),
-            channels::control_like(REFERENCE_CLASS, 0, "Duration".into(), vec![0]),
+            // SigmaStudio's own unit (about 2.2 s each at 48 kHz), not milliseconds.
+            NativeControl {
+                unit: None,
+                ..channels::control_like(
+                    REFERENCE_CLASS,
+                    0,
+                    "Duration (SigmaStudio units, ≈2.2 s)".into(),
+                    vec![0],
+                )
+            },
         ]
     }
 
@@ -192,6 +201,55 @@ impl NativeGen for SignalDetect {
             _ => return false,
         }
         true
+    }
+
+    /// Channels, Combine, GPIO (all structural).
+    fn settings(&self) -> Vec<NativeSetting> {
+        let mut gpio = vec!["None".to_string()];
+        gpio.extend((0..=gpio::MAX_PIN).map(|p| format!("MP{p}")));
+        vec![
+            NativeSetting::channels(channels::MAX_CHANNELS),
+            NativeSetting::structural(
+                "Combine",
+                SettingKind::Choice(vec!["Loudest channel".into(), "Sum".into()]),
+                "How the channels' levels make the one detected level.",
+            ),
+            NativeSetting::structural(
+                "GPIO",
+                SettingKind::Choice(gpio),
+                "Also drive a multipurpose pin with the Silent flag (set the pin as a GPIO output in \
+                 the hardware settings).",
+            ),
+        ]
+    }
+
+    fn setting_value(&self, k: usize) -> Option<u32> {
+        match k {
+            0 => Some(self.channels as u32),
+            1 => Some((self.combine == Combine::Sum) as u32),
+            2 => Some(self.gpio.map_or(0, |p| p as u32 + 1)),
+            _ => None,
+        }
+    }
+
+    fn set_setting(&mut self, k: usize, value: u32) -> bool {
+        match k {
+            0 => self.channels = channels::clamp(value),
+            1 => self.combine = if value == 0 { Combine::Max } else { Combine::Sum },
+            2 => self.gpio = (value > 0).then(|| (value - 1).min(gpio::MAX_PIN as u32) as u8),
+            _ => return false,
+        }
+        true
+    }
+
+    fn sanitize(&mut self) {
+        self.channels = channels::clamp(self.channels as u32);
+        self.gpio = self.gpio.map(|p| p.min(gpio::MAX_PIN));
+        let d = SignalDetect::default();
+        channels::finite(&mut self.threshold_db, d.threshold_db);
+        if !(self.duration_ms.is_finite() && self.duration_ms > 0.0) {
+            self.duration_ms = d.duration_ms;
+        }
     }
 
     /// `SignalDetectAlg` grown to the channel count (sum), or `AbsMaxAlg` → one `SignalDetectAlg`

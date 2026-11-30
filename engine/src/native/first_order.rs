@@ -15,7 +15,7 @@
 //! `FirstOrderFilter` math approximates e by 2.7 and isn't a matched design. The DC blocker's pole
 //! is `exp(-2π·f/fs)`; the preset's cutoff gives SigmaStudio's fixed 0.9999.
 
-use super::{Body, NativeControl, NativeGen, Reference};
+use super::{channels, Body, NativeControl, NativeGen, NativeSetting, Reference, SettingKind};
 use crate::filter::{Biquad, FS_DEFAULT};
 use crate::schematic::{Ic, PinRef};
 use serde::{Deserialize, Serialize};
@@ -31,6 +31,10 @@ const FILTER_CLASS: &str = "FistOrderSingle";
 
 /// SigmaStudio's DC blocker cell.
 const DC_CLASS: &str = "DCBlockAlgDoublePrec";
+
+/// SigmaStudio cells this block fully covers. The obsolete single-precision `DCBlockAlg` is
+/// already hidden as legacy.
+pub(crate) const REPLACES: &[&str] = &[FILTER_CLASS, DC_CLASS];
 
 /// The DC blocker's cutoff (Hz) whose pole is SigmaStudio's fixed `DCBlockAlg` pole 0.9999 at 48 kHz.
 /// (`-ln(0.9999)·48000 / 2π`).
@@ -49,6 +53,30 @@ pub enum FirstOrderType {
     AllPass,
     /// DC blocker with cutoff `freq_hz` (structural: a different body).
     DcBlock,
+}
+
+impl FirstOrderType {
+    /// Every type, in menu order (the index of the Type setting).
+    pub const ALL: [FirstOrderType; 6] = [
+        FirstOrderType::LowPass,
+        FirstOrderType::HighPass,
+        FirstOrderType::LowShelf,
+        FirstOrderType::HighShelf,
+        FirstOrderType::AllPass,
+        FirstOrderType::DcBlock,
+    ];
+
+    /// Menu label.
+    pub fn label(self) -> &'static str {
+        match self {
+            FirstOrderType::LowPass => "Low-pass",
+            FirstOrderType::HighPass => "High-pass",
+            FirstOrderType::LowShelf => "Low shelf",
+            FirstOrderType::HighShelf => "High shelf",
+            FirstOrderType::AllPass => "All-pass",
+            FirstOrderType::DcBlock => "DC blocker",
+        }
+    }
 }
 
 /// Settings of a [`CLASS`] block.
@@ -233,6 +261,56 @@ impl NativeGen for FirstOrder {
         true
     }
 
+    /// Channels, then Type (structural: a DC blocker has another body; among the filters the
+    /// type only changes the coefficients, but it is still a choice, not a slider).
+    fn settings(&self) -> Vec<NativeSetting> {
+        vec![
+            NativeSetting::channels(MAX_CHANNELS),
+            NativeSetting::structural(
+                "Type",
+                SettingKind::Choice(FirstOrderType::ALL.iter().map(|t| t.label().to_string()).collect()),
+                "The filter. Switching between the filters is a parameter change; to or from the DC \
+                 blocker rebuilds the program.",
+            ),
+        ]
+    }
+
+    fn setting_value(&self, k: usize) -> Option<u32> {
+        match k {
+            0 => Some(self.channels as u32),
+            1 => FirstOrderType::ALL.iter().position(|t| *t == self.kind).map(|p| p as u32),
+            _ => None,
+        }
+    }
+
+    fn set_setting(&mut self, k: usize, value: u32) -> bool {
+        match k {
+            0 => self.channels = channels::clamp(value),
+            1 => {
+                let kind = FirstOrderType::ALL[(value as usize).min(FirstOrderType::ALL.len() - 1)];
+                // A DC blocker's cutoff is under a hertz, a filter's corner in the audio band: crossing
+                // over starts from the other side's default.
+                if (kind == FirstOrderType::DcBlock) != self.is_dc() {
+                    self.freq_hz = if kind == FirstOrderType::DcBlock {
+                        DC_DEFAULT_HZ
+                    } else {
+                        FirstOrder::default().freq_hz
+                    };
+                }
+                self.kind = kind;
+            }
+            _ => return false,
+        }
+        true
+    }
+
+    fn sanitize(&mut self) {
+        self.channels = self.channels.clamp(1, MAX_CHANNELS);
+        let d = if self.is_dc() { FirstOrder::dc_blocker(1) } else { FirstOrder::default() };
+        channels::finite(&mut self.freq_hz, d.freq_hz);
+        channels::finite(&mut self.gain_db, d.gain_db);
+    }
+
     fn reference(&self) -> Reference {
         let mut ic = Ic::new();
         let mut r = Reference::default();
@@ -270,5 +348,15 @@ mod tests {
         assert_eq!(f.controls().len(), 1);
         assert!(!f.set_control(1, 0.0));
         assert_eq!(FirstOrder::dc_blocker(2).controls()[0].coeffs, [0]);
+    }
+
+    #[test]
+    fn type_setting_resets_the_frequency_across_the_dc_blocker() {
+        let mut f = FirstOrder { freq_hz: 250.0, ..FirstOrder::default() };
+        assert!(f.set_setting(1, 2) && f.kind == FirstOrderType::LowShelf && f.freq_hz == 250.0);
+        assert!(f.set_setting(1, 5) && f.is_dc() && f.freq_hz == DC_DEFAULT_HZ);
+        assert_eq!(f, FirstOrder::dc_blocker(1));
+        assert!(f.set_setting(1, 0) && f.freq_hz == 1000.0);
+        assert_eq!(f.setting_value(1), Some(0));
     }
 }

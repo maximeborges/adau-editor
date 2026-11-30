@@ -6,7 +6,7 @@
 //! cell's code verbatim, NOPs included, and the block costs exactly what the reference does. What
 //! it adds is one block for both behaviours (`clickless` is structural) and the native naming.
 
-use super::{channels, Body, NativeControl, NativeGen, Reference};
+use super::{channels, Body, NativeControl, NativeGen, NativeSetting, Reference, SettingKind};
 use crate::schematic::{Ic, PinRef};
 use serde::{Deserialize, Serialize};
 
@@ -17,6 +17,9 @@ pub const CLASS: &str = "Native.Mute";
 const SLEW_CLASS: &str = "MuteSWSlewAlg";
 /// The instant reference cell.
 const NO_SLEW_CLASS: &str = "MuteNoSlewAlg";
+
+/// SigmaStudio cells this block fully covers (clickless and instant).
+pub(crate) const REPLACES: &[&str] = &[SLEW_CLASS, NO_SLEW_CLASS];
 
 /// Settings of a [`CLASS`] block.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -113,20 +116,48 @@ impl NativeGen for Mute {
         format!("{CLASS} channels={} clickless={}", self.channels, self.clickless)
     }
 
+    /// None: muting is a tunable flag setting.
     fn controls(&self) -> Vec<NativeControl> {
-        vec![channels::switch("Mute".into(), false, vec![0])]
+        Vec::new()
     }
 
-    fn control_value(&self, k: usize) -> Option<f64> {
-        (k == 0).then_some(if self.muted { 1.0 } else { 0.0 })
+    fn control_value(&self, _: usize) -> Option<f64> {
+        None
     }
 
-    fn set_control(&mut self, k: usize, value: f64) -> bool {
-        if k != 0 {
-            return false;
+    fn set_control(&mut self, _: usize, _: f64) -> bool {
+        false
+    }
+
+    /// Channels, Clickless (structural), Muted (tunable: the `mute` word).
+    fn settings(&self) -> Vec<NativeSetting> {
+        vec![
+            NativeSetting::channels(channels::MAX_CHANNELS),
+            NativeSetting::structural(
+                "Clickless",
+                SettingKind::Flag,
+                "Ramp to and from silence (SigmaStudio's Mute with slew) instead of switching at once.",
+            ),
+            NativeSetting::tunable("Muted", SettingKind::Flag, "Silence every channel.", vec![0]),
+        ]
+    }
+
+    fn setting_value(&self, k: usize) -> Option<u32> {
+        [self.channels as u32, self.clickless as u32, self.muted as u32].get(k).copied()
+    }
+
+    fn set_setting(&mut self, k: usize, value: u32) -> bool {
+        match k {
+            0 => self.channels = channels::clamp(value),
+            1 => self.clickless = value != 0,
+            2 => self.muted = value != 0,
+            _ => return false,
         }
-        self.muted = channels::on(value);
         true
+    }
+
+    fn sanitize(&mut self) {
+        self.channels = channels::clamp(self.channels as u32);
     }
 
     /// One grown `MuteSWSlewAlg` / `MuteNoSlewAlg` (pins `P2k+1` in, `P2k+2` out per channel).
@@ -151,10 +182,10 @@ mod tests {
     fn coefficients_follow_sigmastudio() {
         let mut m = Mute::default();
         assert_eq!(m.coeff_values(), [1.0, 2f64.powi(-10)]);
-        m.set_control(0, 1.0);
+        assert!(m.set_setting(2, 1) && m.muted && m.setting_value(2) == Some(1));
         assert_eq!(m.coeff_values(), [0.0, 2f64.powi(-10)]);
-        m.clickless = false;
+        assert!(m.set_setting(1, 0) && !m.clickless);
         assert_eq!(m.coeff_values(), [0.0]);
-        assert!(!m.set_control(1, 0.0));
+        assert!(!m.set_control(0, 0.0) && !m.set_setting(3, 0));
     }
 }

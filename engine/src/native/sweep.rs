@@ -21,7 +21,7 @@
 //! level: class A, sample for sample.
 
 use super::source::{self, DEFAULT_LEVEL_DB, FS};
-use super::{channels, Body, NativeControl, NativeGen, Reference};
+use super::{channels, Body, NativeControl, NativeGen, NativeSetting, Reference, SettingKind};
 use crate::schematic::{Ic, PinRef};
 use serde::{Deserialize, Serialize};
 
@@ -356,14 +356,12 @@ impl NativeGen for Sweep {
             coeffs,
         };
         let l = self.level_index();
-        let on = if self.trigger_pin { vec![l] } else { vec![6, l] };
         vec![
             source::frequency("Start", 20.0, vec![0, 3]),
             source::frequency("Stop", 20_000.0, vec![1, 3]),
             count("Steps", 2.0, 1000.0, 100.0, vec![5, 3]),
             count("Cycles per step", 1.0, 100.0, 4.0, vec![2]),
             source::level(vec![l]),
-            channels::switch("On".into(), true, on),
         ]
     }
 
@@ -374,7 +372,6 @@ impl NativeGen for Sweep {
             2 => Some(self.steps as f64),
             3 => Some(self.cycles_per_step as f64),
             4 => Some(self.level_db),
-            5 => Some(if self.on { 1.0 } else { 0.0 }),
             _ => None,
         }
     }
@@ -393,10 +390,65 @@ impl NativeGen for Sweep {
             2 => self.steps = count(value, 2),
             3 => self.cycles_per_step = count(value, 1),
             4 => self.level_db = value,
-            5 => self.on = channels::on(value),
             _ => return false,
         }
         true
+    }
+
+    /// Scale, Burst, Trigger pin (structural), On (tunable: the level word, and the run word
+    /// unless a pin triggers the sweep).
+    fn settings(&self) -> Vec<NativeSetting> {
+        let l = self.level_index();
+        let on = if self.trigger_pin { vec![l] } else { vec![6, l] };
+        vec![
+            NativeSetting::structural(
+                "Scale",
+                SettingKind::Choice(vec!["Linear".into(), "Log".into()]),
+                "How the frequency steps from Start to Stop.",
+            ),
+            NativeSetting::structural(
+                "Burst",
+                SettingKind::Flag,
+                "Sweep once per trigger instead of repeating.",
+            ),
+            NativeSetting::structural(
+                "Trigger pin",
+                SettingKind::Flag,
+                "Start the sweep from an input pin instead of the On setting.",
+            ),
+            NativeSetting::tunable(
+                "On",
+                SettingKind::Flag,
+                "Output the signal (off: silence, a parameter write).",
+                on,
+            ),
+        ]
+    }
+
+    fn setting_value(&self, k: usize) -> Option<u32> {
+        let v =
+            [(self.scale == Scale::Log) as u32, self.burst as u32, self.trigger_pin as u32, self.on as u32];
+        v.get(k).copied()
+    }
+
+    fn set_setting(&mut self, k: usize, value: u32) -> bool {
+        match k {
+            0 => self.scale = if value == 0 { Scale::Linear } else { Scale::Log },
+            1 => self.burst = value != 0,
+            2 => self.trigger_pin = value != 0,
+            3 => self.on = value != 0,
+            _ => return false,
+        }
+        true
+    }
+
+    fn sanitize(&mut self) {
+        let d = Sweep::default();
+        channels::finite(&mut self.start_hz, d.start_hz);
+        channels::finite(&mut self.stop_hz, d.stop_hz);
+        channels::finite(&mut self.level_db, d.level_db);
+        self.steps = self.steps.clamp(2, MAX_STEPS);
+        self.cycles_per_step = self.cycles_per_step.clamp(1, MAX_STEPS);
     }
 
     /// The matching SigmaStudio sweep cell, then a `Gain1940AlgNS` holding the level.

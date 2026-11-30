@@ -33,7 +33,7 @@
 //! parameter write; any other type change rebuilds the program. **Tunable**: corners, band gains,
 //! polarity (except as above when unfolded), and the Link Enable flags.
 
-use super::{eq::Precision, Body, NativeControl, NativeGen, Reference};
+use super::{eq::Precision, Body, NativeControl, NativeGen, NativeSetting, Reference, SettingKind};
 use crate::filter::{self, CrossoverEdge, CrossoverType, Ways, FS_DEFAULT};
 use crate::schematic::{Ic, PinRef};
 use serde::{Deserialize, Serialize};
@@ -411,17 +411,6 @@ impl NativeGen for Crossover {
                 coeffs: coeffs[b].clone(),
             });
         }
-        for (b, name) in names.iter().enumerate() {
-            if self.invertible(b) {
-                let c = if self.fold {
-                    coeffs[b].clone()
-                } else {
-                    // SigmaStudio's polarity words: LowInvert, then HighInvert on a 3-way.
-                    vec![if b == 0 { 0 } else { 1 }]
-                };
-                out.push(super::channels::switch(format!("{name} Invert"), false, c));
-            }
-        }
         out
     }
 
@@ -433,11 +422,7 @@ impl NativeGen for Crossover {
         }
         let gains =
             [self.low_gain_db, if nb == 3 { self.mid_gain_db } else { self.high_gain_db }, self.high_gain_db];
-        if k < nf + nb {
-            return Some(gains[k - nf]);
-        }
-        let b = *self.invertible_bands().get(k - nf - nb)?;
-        Some(if self.band_signs()[b] < 0.0 { 1.0 } else { 0.0 })
+        (k < nf + nb).then(|| gains[k - nf])
     }
 
     fn set_control(&mut self, k: usize, value: f64) -> bool {
@@ -466,12 +451,92 @@ impl NativeGen for Crossover {
             *g = value;
             return true;
         }
-        match self.invertible_bands().get(k - nf - nb) {
-            Some(&b) => {
-                *self.invert_flag(b) = super::channels::on(value);
-                true
+        false
+    }
+
+    /// Channels, Ways, Precision, Fold (structural), then one Invert flag per band: tunable for
+    /// LOW and a 3-way's HIGH (SigmaStudio's `LowInvert` / `HighInvert` words, or the folded first
+    /// section), structural for MID and a 2-way's HIGH, which add an `EQ1940Invert` after the band
+    /// in Compatible mode (and unfolded) even though the folded block only rewrites words.
+    fn settings(&self) -> Vec<NativeSetting> {
+        let mut s = vec![
+            NativeSetting::channels(MAX_CHANNELS),
+            NativeSetting::structural(
+                "Ways",
+                SettingKind::Choice(vec!["2-way".into(), "3-way".into()]),
+                "Output bands per channel.",
+            ),
+            NativeSetting::structural(
+                "Precision",
+                SettingKind::Choice(vec!["Single".into(), "Double".into()]),
+                "Double precision keeps low corners quiet (SigmaStudio's DP crossover code).",
+            ),
+            NativeSetting::structural(
+                "Fold polarity",
+                SettingKind::Flag,
+                "Fold each band's polarity into its first section (fewer instructions, any band \
+                 invertible as a parameter); off builds SigmaStudio's own input taps.",
+            ),
+        ];
+        let coeffs = self.band_coeffs();
+        let names: &[&str] = if self.band_count() == 3 { &["Low", "Mid", "High"] } else { &["Low", "High"] };
+        for (b, name) in names.iter().enumerate() {
+            let label = format!("{name} Invert");
+            let help = "Invert this band's polarity.";
+            // Compatible mode builds SigmaStudio's cell, which has a polarity word for LOW and a
+            // 3-way's HIGH only; any other band gets an `EQ1940Invert` there (and unfolded here).
+            let sigma_word = b == 0 || (self.ways == Ways::Three && b == 2);
+            s.push(match (sigma_word, self.fold) {
+                (true, true) => NativeSetting::tunable(label, SettingKind::Flag, help, coeffs[b].clone()),
+                // SigmaStudio's polarity words: LowInvert, then HighInvert on a 3-way.
+                (true, false) => {
+                    NativeSetting::tunable(label, SettingKind::Flag, help, vec![if b == 0 { 0 } else { 1 }])
+                }
+                (false, _) => NativeSetting::structural(label, SettingKind::Flag, help),
+            });
+        }
+        s
+    }
+
+    fn setting_value(&self, k: usize) -> Option<u32> {
+        match k {
+            0 => Some(self.channels as u32),
+            1 => Some((self.ways == Ways::Three) as u32),
+            2 => Some((self.precision == Precision::Double) as u32),
+            3 => Some(self.fold as u32),
+            k if k < 4 + self.band_count() => Some((self.band_signs()[k - 4] < 0.0) as u32),
+            _ => None,
+        }
+    }
+
+    fn set_setting(&mut self, k: usize, value: u32) -> bool {
+        match k {
+            0 => self.channels = value.clamp(1, MAX_CHANNELS as u32) as u16,
+            1 => self.ways = if value == 0 { Ways::Two } else { Ways::Three },
+            2 => self.precision = if value == 0 { Precision::Single } else { Precision::Double },
+            3 => self.fold = value != 0,
+            k if k < 4 + self.band_count() => *self.invert_flag(k - 4) = value != 0,
+            _ => return false,
+        }
+        true
+    }
+
+    /// Channels clamped; non-finite corners and gains back to the defaults.
+    fn sanitize(&mut self) {
+        self.channels = self.channels.clamp(1, MAX_CHANNELS);
+        let d = Crossover::three_way(1);
+        for (e, def) in [
+            (&mut self.low.freq, d.low.freq),
+            (&mut self.mid_low.freq, d.mid_low.freq),
+            (&mut self.mid_high.freq, d.mid_high.freq),
+            (&mut self.high.freq, d.high.freq),
+            (&mut self.low_gain_db, 0.0),
+            (&mut self.mid_gain_db, 0.0),
+            (&mut self.high_gain_db, 0.0),
+        ] {
+            if !e.is_finite() {
+                *e = def;
             }
-            None => false,
         }
     }
 
@@ -526,16 +591,6 @@ impl Crossover {
             (Ways::Three, 2) => &mut self.mid_high,
             _ => &mut self.high,
         }
-    }
-
-    /// Whether band `b`'s polarity is a tunable: always folded; unfolded only where SigmaStudio's
-    /// cell has a polarity coefficient.
-    fn invertible(&self, b: usize) -> bool {
-        self.fold || b == 0 || (self.ways == Ways::Three && b == 2)
-    }
-
-    fn invertible_bands(&self) -> Vec<usize> {
-        (0..self.band_count()).filter(|&b| self.invertible(b)).collect()
     }
 
     fn invert_flag(&mut self, b: usize) -> &mut bool {

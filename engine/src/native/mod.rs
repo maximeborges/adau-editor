@@ -137,160 +137,380 @@ pub enum NativeBlock {
     GpioOut(GpioOut),
 }
 
-/// Default settings of a block with the given channel count.
-type DefaultFn = fn(u16) -> NativeBlock;
+/// Settings of a block with the given channel count (≥ 1; blocks without channels ignore it).
+type BuildFn = fn(u16) -> NativeBlock;
 
-/// The registry: every native class with its default settings constructor (`channels` ≥ 1).
-const REGISTRY: &[(&str, DefaultFn)] = &[
-    (gain::CLASS, |channels| NativeBlock::Gain(Gain { channels, ..Gain::default() })),
-    (eq::CLASS, |channels| NativeBlock::Eq(Equalizer { channels, ..Equalizer::default() })),
-    (first_order::CLASS, |channels| {
-        NativeBlock::FirstOrder(FirstOrder { channels, ..FirstOrder::default() })
-    }),
-    (volume::CLASS, |channels| NativeBlock::Volume(Volume { channels, ..Volume::default() })),
-    (mute::CLASS, |channels| NativeBlock::Mute(Mute { channels, ..Mute::default() })),
-    (polarity::CLASS, |channels| NativeBlock::Polarity(Polarity { channels, ..Polarity::default() })),
-    (clipper::CLASS, |channels| NativeBlock::Clipper(Clipper { channels, ..Clipper::default() })),
-    (dc::CLASS, |_| NativeBlock::Dc(Dc::default())),
-    (mixer::CLASS, |_| NativeBlock::Mixer(Mixer::default())),
-    (crossfade::CLASS, |channels| NativeBlock::Crossfade(Crossfade { channels, ..Crossfade::default() })),
-    (mux::MUX_CLASS, |channels| NativeBlock::Mux(Mux { channels, ..Mux::default() })),
-    (mux::DEMUX_CLASS, |channels| NativeBlock::Demux(Demux { channels, ..Demux::default() })),
-    (delay::CLASS, |channels| NativeBlock::Delay(Delay { channels, ..Delay::default() })),
-    (compressor::CLASS, compressor::compressor_preset),
-    (crossover::CLASS, |channels| NativeBlock::Crossover(Crossover::two_way(channels))),
-    (sine::CLASS, |_| NativeBlock::Sine(Sine::default())),
-    (oscillator::CLASS, |_| NativeBlock::Oscillator(Oscillator::default())),
-    (noise::CLASS, |channels| NativeBlock::Noise(Noise { channels, ..Noise::default() })),
-    (sweep::CLASS, |_| NativeBlock::Sweep(Sweep::default())),
-    (signal_detect::CLASS, |channels| {
-        NativeBlock::SignalDetect(SignalDetect { channels, ..SignalDetect::default() })
-    }),
-    (envelope::CLASS, |channels| NativeBlock::Envelope(Envelope { channels, ..Envelope::default() })),
-    (compare::CLASS, |channels| NativeBlock::Compare(Compare { channels, ..Compare::default() })),
-    (minmax::CLASS, |_| NativeBlock::MinMax(MinMax::default())),
-    (aux_adc::CLASS, |_| NativeBlock::AuxAdc(AuxAdc::default())),
-    (gpio::IN_CLASS, |_| NativeBlock::GpioIn(GpioIn::default())),
-    (gpio::OUT_CLASS, |_| NativeBlock::GpioOut(GpioOut::default())),
+/// A registered native block: its class, what the editor shows for it and the SigmaStudio cells it
+/// replaces. Its default settings are its first preset's ([`NativeBlock::default_for`]).
+pub struct NativeInfo {
+    /// Class name (`"Native.Gain"`).
+    pub class: &'static str,
+    /// Display name (`"Gain"`).
+    pub name: &'static str,
+    /// One-line description of what the block does.
+    pub description: &'static str,
+    /// SigmaStudio classes whose behaviour this block fully covers: the editor's toolbox hides them
+    /// by default in favour of the block (they still load, import and compile).
+    pub replaces: &'static [&'static str],
+}
+
+/// A registry entry.
+const fn block(
+    class: &'static str,
+    name: &'static str,
+    description: &'static str,
+    replaces: &'static [&'static str],
+) -> NativeInfo {
+    NativeInfo { class, name, description, replaces }
+}
+
+/// The registry: every native block, in toolbox order. Toolbox entries are [`PRESETS`].
+const REGISTRY: &[NativeInfo] = &[
+    block(
+        gain::CLASS,
+        "Gain",
+        "A gain on 1 to 8 channels, one shared (linked) or one per-channel setting. The same code as \
+         SigmaStudio's Gain (no slew) per channel; linked, it takes one parameter word.",
+        gain::REPLACES,
+    ),
+    block(
+        eq::CLASS,
+        "Parametric EQ",
+        "A cascade of up to 32 biquad bands on 1 to 8 channels, single or double precision, one \
+         coefficient set for every channel. Band types, frequencies, gains, widths and bypass are \
+         tunable live.",
+        eq::REPLACES,
+    ),
+    block(
+        first_order::CLASS,
+        "First-order filter",
+        "A first-order low/high-pass, shelf or all-pass, or a DC blocker, on 1 to 8 channels in double \
+         precision, one coefficient set for every channel.",
+        first_order::REPLACES,
+    ),
+    block(
+        volume::CLASS,
+        "Volume",
+        "A clickless volume on 1 to 8 channels: the gain ramps to its target, one shared ramp (linked) \
+         or one per channel; mute ramps down and back up.",
+        volume::REPLACES,
+    ),
+    block(
+        mute::CLASS,
+        "Mute",
+        "Mutes 1 to 8 channels together, clickless (a short ramp) or instantly.",
+        mute::REPLACES,
+    ),
+    block(
+        polarity::CLASS,
+        "Polarity",
+        "Inverts the polarity of the selected channels (1 to 8).",
+        polarity::REPLACES,
+    ),
+    block(
+        clipper::CLASS,
+        "Clipper",
+        "Hard-clips 1 to 8 channels at one shared threshold (dB).",
+        clipper::REPLACES,
+    ),
+    block(dc::CLASS, "DC", "A constant source (default 1.0).", dc::REPLACES),
+    block(
+        mixer::CLASS,
+        "Mixer",
+        "Mixes 1 to 15 inputs into 1 to 16 outputs, one gain per crosspoint (off below -138 dB), \
+         optionally clickless (every gain ramps).",
+        mixer::REPLACES,
+    ),
+    block(
+        crossfade::CLASS,
+        "Crossfade",
+        "Crossfades 1 to 16 channels from input A to input B along one shared ramp, the position set in \
+         the panel or read from a pin.",
+        crossfade::REPLACES,
+    ),
+    block(
+        mux::MUX_CLASS,
+        "Mux",
+        "Picks one of 2 to 15 sources on 1 to 8 channels together, by one index (set in the panel or \
+         read from a pin), optionally crossfading on a change.",
+        mux::MUX_REPLACES,
+    ),
+    block(
+        mux::DEMUX_CLASS,
+        "Demux",
+        "Routes each of 1 to 8 channels to one of 2 to 16 outputs (the others are silent), by one index \
+         set in the panel or read from a pin.",
+        mux::DEMUX_REPLACES,
+    ),
+    block(
+        delay::CLASS,
+        "Delay",
+        "Delays 1 to 8 channels by up to a set maximum (samples), one shared delay (linked) or one per \
+         channel. A delay of 0 is a true pass-through (Optimised compiler).",
+        delay::REPLACES,
+    ),
+    block(
+        compressor::CLASS,
+        "Compressor",
+        "A compressor, limiter or noise gate on 1 to 8 channels: one RMS or peak detector per channel \
+         or one linked detector, one shared curve, optional post gain.",
+        compressor::REPLACES,
+    ),
+    block(
+        crossover::CLASS,
+        "Crossover",
+        "A 2- or 3-way crossover on 1 to 8 channels sharing one design (SigmaStudio's band types and \
+         math), single or double precision; any band's polarity and gain is a parameter.",
+        crossover::REPLACES,
+    ),
+    block(
+        sine::CLASS,
+        "Sine",
+        "A sine oscillator (SigmaStudio's lookup sine), 1 to 15 outputs sharing it, each with its own \
+         phase. Starts at -20 dB.",
+        sine::REPLACES,
+    ),
+    block(
+        oscillator::CLASS,
+        "Oscillator",
+        "A square, triangle, saw or pulse oscillator (SigmaStudio's code). Starts at -20 dB.",
+        oscillator::REPLACES,
+    ),
+    block(
+        noise::CLASS,
+        "Noise",
+        "White or pink noise on 1 to 8 uncorrelated channels. Starts off (tick On).",
+        noise::REPLACES,
+    ),
+    block(
+        sweep::CLASS,
+        "Sweep",
+        "A stepped sine sweep, linear or log, repeating or in bursts. Starts off (tick On).",
+        sweep::REPLACES,
+    ),
+    block(
+        signal_detect::CLASS,
+        "Signal detect",
+        "A silence detector over 1 to 8 channels: its output goes to 1.0 once the level has stayed at or \
+         below the threshold for the duration, 0 while there is signal (auto-standby); optionally \
+         drives a GPIO.",
+        signal_detect::REPLACES,
+    ),
+    block(
+        envelope::CLASS,
+        "Envelope",
+        "An envelope follower (RMS, average, peak or inter-sample peak) on 1 to 8 channels sharing one \
+         set of time constants.",
+        envelope::REPLACES,
+    ),
+    block(
+        compare::CLASS,
+        "Compare",
+        "A per-channel comparator making a control signal: above a threshold (optionally with \
+         hysteresis), a crossing pulse, zero or non-zero.",
+        compare::REPLACES,
+    ),
+    block(
+        minmax::CLASS,
+        "Min / Max",
+        "The largest, smallest or largest absolute value of 2 to 16 inputs, or |x| per channel.",
+        minmax::REPLACES,
+    ),
+    block(
+        aux_adc::CLASS,
+        "Aux ADC",
+        "An auxiliary-ADC input (a pot or control voltage) as a control signal, linear or with an audio \
+         taper, optionally smoothed.",
+        aux_adc::REPLACES,
+    ),
+    block(
+        gpio::IN_CLASS,
+        "GPIO input",
+        "Multipurpose pins read as control signals: one level per pin, or one code (pin k weighs 2^k).",
+        gpio::IN_REPLACES,
+    ),
+    block(
+        gpio::OUT_CLASS,
+        "GPIO output",
+        "Drives a multipurpose pin from a signal (set the pin as a GPIO output in the hardware \
+         settings).",
+        gpio::OUT_REPLACES,
+    ),
 ];
 
-/// A toolbox entry that places a registered class with preset settings. Several entries can share
-/// a class (the Filter and Tone entries are parametric EQs), so a preset never needs its own class.
+/// A toolbox entry that places a registered class with preset settings. Several entries share a
+/// class (the Filter and Tone entries are parametric EQs), so a preset never needs its own class.
+/// A class's first preset is its default.
 #[derive(Debug, Clone, Copy)]
 pub struct Preset {
-    /// Toolbox label.
+    /// Toolbox label, unique among presets (the editor keys favorites on it).
     pub label: &'static str,
     /// The class it places.
     pub class: &'static str,
+    /// Hover help; empty to use the class's [`NativeInfo::description`].
+    pub description: &'static str,
     /// The settings for a channel count (`channels` ≥ 1).
-    pub build: DefaultFn,
+    pub build: BuildFn,
 }
 
-/// Every preset, in toolbox order (each registered class's default is also a preset).
+impl Preset {
+    /// The preset's description, or its class's.
+    pub fn help(&self) -> &'static str {
+        if self.description.is_empty() {
+            info(self.class).map_or("", |i| i.description)
+        } else {
+            self.description
+        }
+    }
+}
+
+/// A preset with its class's description.
+const fn preset(label: &'static str, class: &'static str, build: BuildFn) -> Preset {
+    Preset { label, class, description: "", build }
+}
+
+/// A preset with its own description.
+const fn described(
+    label: &'static str,
+    class: &'static str,
+    description: &'static str,
+    build: BuildFn,
+) -> Preset {
+    Preset { label, class, description, build }
+}
+
+/// Every preset, in toolbox order. Each class's first preset is its default.
 pub const PRESETS: &[Preset] = &[
-    Preset { label: "Gain", class: gain::CLASS, build: REGISTRY[0].1 },
-    Preset { label: "Volume", class: volume::CLASS, build: REGISTRY[3].1 },
-    Preset { label: "Mute", class: mute::CLASS, build: REGISTRY[4].1 },
-    Preset { label: "Polarity", class: polarity::CLASS, build: REGISTRY[5].1 },
-    Preset { label: "Clipper", class: clipper::CLASS, build: REGISTRY[6].1 },
-    Preset {
-        label: "Parametric EQ",
-        class: eq::CLASS,
-        build: |c| NativeBlock::Eq(Equalizer::parametric(c, 5)),
-    },
-    Preset { label: "Filter", class: eq::CLASS, build: |c| NativeBlock::Eq(Equalizer::filter(c)) },
-    Preset { label: "Tone", class: eq::CLASS, build: |c| NativeBlock::Eq(Equalizer::tone(c)) },
-    Preset { label: "First-order filter", class: first_order::CLASS, build: REGISTRY[2].1 },
-    Preset {
-        label: "DC blocker",
-        class: first_order::CLASS,
-        build: |c| NativeBlock::FirstOrder(FirstOrder::dc_blocker(c)),
-    },
-    Preset { label: "DC", class: dc::CLASS, build: REGISTRY[7].1 },
-    Preset { label: "Mixer 2→1", class: mixer::CLASS, build: REGISTRY[8].1 },
-    Preset {
-        label: "Stereo mixer 4→2",
-        class: mixer::CLASS,
-        build: |_| NativeBlock::Mixer(Mixer::stereo(2)),
-    },
-    Preset { label: "Crossfade", class: crossfade::CLASS, build: REGISTRY[9].1 },
-    Preset { label: "Mux", class: mux::MUX_CLASS, build: REGISTRY[10].1 },
-    Preset {
-        label: "Mux (clickless)",
-        class: mux::MUX_CLASS,
-        build: |channels| NativeBlock::Mux(Mux { channels, clickless: true, ..Mux::default() }),
-    },
-    Preset { label: "Demux", class: mux::DEMUX_CLASS, build: REGISTRY[11].1 },
-    Preset { label: "Delay", class: delay::CLASS, build: REGISTRY[12].1 },
-    Preset { label: "Compressor", class: compressor::CLASS, build: compressor::compressor_preset },
-    Preset { label: "Limiter", class: compressor::CLASS, build: compressor::limiter_preset },
-    Preset { label: "Noise gate", class: compressor::CLASS, build: compressor::gate_preset },
-    Preset { label: "Crossover 2-way", class: crossover::CLASS, build: REGISTRY[14].1 },
-    Preset {
-        label: "Crossover 3-way",
-        class: crossover::CLASS,
-        build: |c| NativeBlock::Crossover(Crossover::three_way(c)),
-    },
-    Preset { label: "Sine", class: sine::CLASS, build: REGISTRY[15].1 },
-    Preset { label: "Quadrature sine", class: sine::CLASS, build: |_| NativeBlock::Sine(Sine::quadrature()) },
-    Preset { label: "Square", class: oscillator::CLASS, build: REGISTRY[16].1 },
-    Preset { label: "Triangle", class: oscillator::CLASS, build: |_| osc(oscillator::Shape::Triangle) },
-    Preset { label: "Saw", class: oscillator::CLASS, build: |_| osc(oscillator::Shape::Saw) },
-    Preset { label: "Pulse", class: oscillator::CLASS, build: |_| osc(oscillator::Shape::Pulse) },
-    Preset { label: "White noise", class: noise::CLASS, build: REGISTRY[17].1 },
-    Preset { label: "Pink noise", class: noise::CLASS, build: |c| NativeBlock::Noise(Noise::pink(c)) },
-    Preset { label: "Sweep", class: sweep::CLASS, build: REGISTRY[18].1 },
-    Preset { label: "Signal detect", class: signal_detect::CLASS, build: REGISTRY[19].1 },
-    Preset { label: "Envelope (RMS)", class: envelope::CLASS, build: REGISTRY[20].1 },
-    Preset {
-        label: "Envelope (peak)",
-        class: envelope::CLASS,
-        build: |channels| {
-            NativeBlock::Envelope(Envelope {
-                channels,
-                detector: EnvelopeDetector::Peak,
-                ..Envelope::default()
-            })
-        },
-    },
-    Preset { label: "Compare", class: compare::CLASS, build: REGISTRY[21].1 },
-    Preset {
-        label: "Compare (hysteresis)",
-        class: compare::CLASS,
-        build: |channels| NativeBlock::Compare(Compare { channels, hysteresis: true, ..Compare::default() }),
-    },
-    Preset {
-        label: "Crossing detect",
-        class: compare::CLASS,
-        build: |channels| {
+    preset("Gain", gain::CLASS, |channels| NativeBlock::Gain(Gain { channels, ..Gain::default() })),
+    preset("Volume", volume::CLASS, |channels| NativeBlock::Volume(Volume { channels, ..Volume::default() })),
+    preset("Mute", mute::CLASS, |channels| NativeBlock::Mute(Mute { channels, ..Mute::default() })),
+    preset("Polarity", polarity::CLASS, |channels| {
+        NativeBlock::Polarity(Polarity { channels, ..Polarity::default() })
+    }),
+    preset("Clipper", clipper::CLASS, |channels| {
+        NativeBlock::Clipper(Clipper { channels, ..Clipper::default() })
+    }),
+    preset("Parametric EQ", eq::CLASS, |c| NativeBlock::Eq(Equalizer::parametric(c, 5))),
+    described(
+        "Filter",
+        eq::CLASS,
+        "One filter (a Butterworth low-pass at 1 kHz to start with): a parametric EQ with one band; any \
+         band type, more bands later.",
+        |c| NativeBlock::Eq(Equalizer::filter(c)),
+    ),
+    described(
+        "Tone",
+        eq::CLASS,
+        "Bass and treble shelves (100 Hz and 10 kHz, flat): a parametric EQ with two shelving bands.",
+        |c| NativeBlock::Eq(Equalizer::tone(c)),
+    ),
+    preset("First-order filter", first_order::CLASS, |channels| {
+        NativeBlock::FirstOrder(FirstOrder { channels, ..FirstOrder::default() })
+    }),
+    described(
+        "DC blocker",
+        first_order::CLASS,
+        "Removes DC on 1 to 8 channels (SigmaStudio's DC Blocking pole by default, cutoff tunable).",
+        |c| NativeBlock::FirstOrder(FirstOrder::dc_blocker(c)),
+    ),
+    preset("DC", dc::CLASS, |_| NativeBlock::Dc(Dc::default())),
+    preset("Mixer 2→1", mixer::CLASS, |_| NativeBlock::Mixer(Mixer::default())),
+    described(
+        "Stereo mixer 4→2",
+        mixer::CLASS,
+        "Two stereo pairs (inputs L1, R1, L2, R2) mixed into one stereo pair.",
+        |_| NativeBlock::Mixer(Mixer::stereo(2)),
+    ),
+    preset("Crossfade", crossfade::CLASS, |channels| {
+        NativeBlock::Crossfade(Crossfade { channels, ..Crossfade::default() })
+    }),
+    preset("Mux", mux::MUX_CLASS, |channels| NativeBlock::Mux(Mux { channels, ..Mux::default() })),
+    described(
+        "Mux (clickless)",
+        mux::MUX_CLASS,
+        "A mux that crossfades to the newly selected source instead of switching at once.",
+        |channels| NativeBlock::Mux(Mux { channels, clickless: true, ..Mux::default() }),
+    ),
+    preset("Demux", mux::DEMUX_CLASS, |channels| NativeBlock::Demux(Demux { channels, ..Demux::default() })),
+    preset("Delay", delay::CLASS, |channels| NativeBlock::Delay(Delay { channels, ..Delay::default() })),
+    preset("Compressor", compressor::CLASS, compressor::compressor_preset),
+    described(
+        "Limiter",
+        compressor::CLASS,
+        "A peak limiter: 100:1 above -1 dB, hard knee, 200 dB/s recovery.",
+        compressor::limiter_preset,
+    ),
+    described(
+        "Noise gate",
+        compressor::CLASS,
+        "Attenuates the signal below -60 dB (1:10 expansion), unity above, 50 ms hold.",
+        compressor::gate_preset,
+    ),
+    preset("Crossover 2-way", crossover::CLASS, |c| NativeBlock::Crossover(Crossover::two_way(c))),
+    preset("Crossover 3-way", crossover::CLASS, |c| NativeBlock::Crossover(Crossover::three_way(c))),
+    preset("Sine", sine::CLASS, |_| NativeBlock::Sine(Sine::default())),
+    described("Quadrature sine", sine::CLASS, "Two sines 90° apart (sine and cosine).", |_| {
+        NativeBlock::Sine(Sine::quadrature())
+    }),
+    preset("Square", oscillator::CLASS, |_| NativeBlock::Oscillator(Oscillator::default())),
+    preset("Triangle", oscillator::CLASS, |_| osc(oscillator::Shape::Triangle)),
+    preset("Saw", oscillator::CLASS, |_| osc(oscillator::Shape::Saw)),
+    described("Pulse", oscillator::CLASS, "A 0 / 1 pulse with a duty cycle.", |_| {
+        osc(oscillator::Shape::Pulse)
+    }),
+    preset("White noise", noise::CLASS, |channels| {
+        NativeBlock::Noise(Noise { channels, ..Noise::default() })
+    }),
+    described("Pink noise", noise::CLASS, "Noise falling 3 dB per octave. Starts off (tick On).", |c| {
+        NativeBlock::Noise(Noise::pink(c))
+    }),
+    preset("Sweep", sweep::CLASS, |_| NativeBlock::Sweep(Sweep::default())),
+    preset("Signal detect", signal_detect::CLASS, |channels| {
+        NativeBlock::SignalDetect(SignalDetect { channels, ..SignalDetect::default() })
+    }),
+    preset("Envelope (RMS)", envelope::CLASS, |channels| {
+        NativeBlock::Envelope(Envelope { channels, ..Envelope::default() })
+    }),
+    preset("Envelope (peak)", envelope::CLASS, |channels| {
+        NativeBlock::Envelope(Envelope { channels, detector: EnvelopeDetector::Peak, ..Envelope::default() })
+    }),
+    preset("Compare", compare::CLASS, |channels| {
+        NativeBlock::Compare(Compare { channels, ..Compare::default() })
+    }),
+    preset("Compare (hysteresis)", compare::CLASS, |channels| {
+        NativeBlock::Compare(Compare { channels, hysteresis: true, ..Compare::default() })
+    }),
+    described(
+        "Crossing detect",
+        compare::CLASS,
+        "A one-sample 1.0 pulse when the input crosses the threshold (either way).",
+        |channels| {
             NativeBlock::Compare(Compare { channels, mode: CompareMode::Crossing, ..Compare::default() })
         },
-    },
-    Preset { label: "Max", class: minmax::CLASS, build: REGISTRY[22].1 },
-    Preset {
-        label: "Min",
-        class: minmax::CLASS,
-        build: |_| NativeBlock::MinMax(MinMax { op: MinMaxOp::Min, ..MinMax::default() }),
-    },
-    Preset {
-        label: "Abs max",
-        class: minmax::CLASS,
-        build: |_| NativeBlock::MinMax(MinMax { op: MinMaxOp::AbsMax, ..MinMax::default() }),
-    },
-    Preset {
-        label: "Abs",
-        class: minmax::CLASS,
-        build: |channels| NativeBlock::MinMax(MinMax { op: MinMaxOp::Abs, inputs: channels }),
-    },
-    Preset { label: "Aux ADC", class: aux_adc::CLASS, build: REGISTRY[23].1 },
-    Preset {
-        label: "Volume pot",
-        class: aux_adc::CLASS,
-        build: |_| NativeBlock::AuxAdc(AuxAdc::volume_pot(0)),
-    },
-    Preset { label: "GPIO input", class: gpio::IN_CLASS, build: REGISTRY[24].1 },
-    Preset { label: "GPIO code", class: gpio::IN_CLASS, build: |_| NativeBlock::GpioIn(GpioIn::code(2)) },
-    Preset { label: "GPIO output", class: gpio::OUT_CLASS, build: REGISTRY[25].1 },
+    ),
+    preset("Max", minmax::CLASS, |_| NativeBlock::MinMax(MinMax::default())),
+    preset("Min", minmax::CLASS, |_| NativeBlock::MinMax(MinMax { op: MinMaxOp::Min, ..MinMax::default() })),
+    preset("Abs max", minmax::CLASS, |_| {
+        NativeBlock::MinMax(MinMax { op: MinMaxOp::AbsMax, ..MinMax::default() })
+    }),
+    preset("Abs", minmax::CLASS, |channels| {
+        NativeBlock::MinMax(MinMax { op: MinMaxOp::Abs, inputs: channels })
+    }),
+    preset("Aux ADC", aux_adc::CLASS, |_| NativeBlock::AuxAdc(AuxAdc::default())),
+    described(
+        "Volume pot",
+        aux_adc::CLASS,
+        "A pot on aux ADC 0 with an audio taper and smoothing: feed it to a gain's control input.",
+        |_| NativeBlock::AuxAdc(AuxAdc::volume_pot(0)),
+    ),
+    preset("GPIO input", gpio::IN_CLASS, |_| NativeBlock::GpioIn(GpioIn::default())),
+    described(
+        "GPIO code",
+        gpio::IN_CLASS,
+        "Two pins read as one number 0..3 (pin k weighs 2^k), e.g. a mux index.",
+        |_| NativeBlock::GpioIn(GpioIn::code(2)),
+    ),
+    preset("GPIO output", gpio::OUT_CLASS, |_| NativeBlock::GpioOut(GpioOut::default())),
 ];
 
 /// An oscillator preset.
@@ -298,16 +518,36 @@ fn osc(shape: oscillator::Shape) -> NativeBlock {
     NativeBlock::Oscillator(Oscillator::with_shape(shape))
 }
 
+/// The preset labelled `label`.
+pub fn preset_by_label(label: &str) -> Option<&'static Preset> {
+    PRESETS.iter().find(|p| p.label == label)
+}
+
 /// Every registered native class, in toolbox order.
 pub fn classes() -> impl Iterator<Item = &'static str> {
-    REGISTRY.iter().map(|(c, _)| *c)
+    REGISTRY.iter().map(|i| i.class)
+}
+
+/// Every registered native block, in toolbox order.
+pub fn infos() -> &'static [NativeInfo] {
+    REGISTRY
+}
+
+/// The registry entry of native `class`, if registered.
+pub fn info(class: &str) -> Option<&'static NativeInfo> {
+    REGISTRY.iter().find(|i| i.class == class)
+}
+
+/// The native block that replaces SigmaStudio class `class` in the toolbox, if any.
+pub fn replaced_by(class: &str) -> Option<&'static NativeInfo> {
+    REGISTRY.iter().find(|i| i.replaces.contains(&class))
 }
 
 impl NativeBlock {
     /// Default settings of native `class` with `channels` channels (0 is taken as 1; blocks without
     /// channels ignore it). `None` if `class` is not a registered native block.
     pub fn default_for(class: &str, channels: u16) -> Option<NativeBlock> {
-        REGISTRY.iter().find(|(c, _)| *c == class).map(|(_, f)| f(channels.max(1)))
+        PRESETS.iter().find(|p| p.class == class).map(|p| (p.build)(channels.max(1)))
     }
 
     /// The block's generator.
@@ -390,6 +630,74 @@ pub struct Body {
     pub layout: String,
 }
 
+/// A setting of a native block shown as a checkbox, count or choice in a generic settings panel
+/// (sliders are [`NativeControl`]s). Values are integers: a count, 0 / 1 for a flag, an index into
+/// a choice's options.
+///
+/// A **structural** setting (channel count, linking, topology) can change the program, so changing
+/// it on a running board means a full download. A **tunable** one (mute, invert) only changes the
+/// parameter words in `coeffs`, so Live tuning writes them with a safeload.
+#[derive(Debug, Clone, PartialEq)]
+pub struct NativeSetting {
+    /// Label shown next to the setting (`"Channels"`, `"Invert 2"`).
+    pub label: String,
+    /// What values it takes.
+    pub kind: SettingKind,
+    /// Hover help.
+    pub help: &'static str,
+    /// Whether changing it can change the program (see above).
+    pub structural: bool,
+    /// For a tunable setting, the indices (coefficient declaration order) of the coefficients it
+    /// writes; empty for a structural one.
+    pub coeffs: Vec<usize>,
+}
+
+impl NativeSetting {
+    /// A structural setting.
+    pub fn structural(label: impl Into<String>, kind: SettingKind, help: &'static str) -> NativeSetting {
+        NativeSetting { label: label.into(), kind, help, structural: true, coeffs: Vec::new() }
+    }
+
+    /// A tunable setting writing coefficients `coeffs`.
+    pub fn tunable(
+        label: impl Into<String>,
+        kind: SettingKind,
+        help: &'static str,
+        coeffs: Vec<usize>,
+    ) -> NativeSetting {
+        NativeSetting { label: label.into(), kind, help, structural: false, coeffs }
+    }
+
+    /// The channel-count setting every multi-channel block starts with.
+    pub(crate) fn channels(max: u16) -> NativeSetting {
+        NativeSetting::structural(
+            "Channels",
+            SettingKind::Count { min: 1, max: max as u32 },
+            "Inputs and outputs, one per channel. Removing channels drops their wires.",
+        )
+    }
+
+    /// The largest value this setting takes.
+    pub fn max(&self) -> u32 {
+        match &self.kind {
+            SettingKind::Count { max, .. } => *max,
+            SettingKind::Flag => 1,
+            SettingKind::Choice(o) => o.len().saturating_sub(1) as u32,
+        }
+    }
+}
+
+/// The values a [`NativeSetting`] takes.
+#[derive(Debug, Clone, PartialEq)]
+pub enum SettingKind {
+    /// A count in `min..=max`.
+    Count { min: u32, max: u32 },
+    /// Off (0) or on (1).
+    Flag,
+    /// One of these options (by index).
+    Choice(Vec<String>),
+}
+
 /// One user-facing control of a native block: the Rust-side sibling of
 /// [`crate::params::Control`], for blocks whose settings are not in SigmaStudio's schema.
 #[derive(Debug, Clone, PartialEq)]
@@ -457,6 +765,20 @@ pub trait NativeGen {
 
     /// The equivalent SigmaStudio cell graph (see [`Reference`]).
     fn reference(&self) -> Reference;
+
+    /// Settings shown as checkboxes, counts or choices (see [`NativeSetting`]): the structural
+    /// ones, and the tunable on / off switches (mute, invert).
+    fn settings(&self) -> Vec<NativeSetting>;
+
+    /// The current value of setting `k` (in [`NativeGen::settings`] order).
+    fn setting_value(&self, k: usize) -> Option<u32>;
+
+    /// Set setting `k` (clamped to its range); returns whether `k` exists.
+    fn set_setting(&mut self, k: usize, value: u32) -> bool;
+
+    /// Bring every setting into range (a corrupt or hand-edited file): structural values clamped,
+    /// non-finite tunables reset to their defaults. A valid block is left unchanged.
+    fn sanitize(&mut self);
 }
 
 /// The `spi_map` name of native coefficient `name` in the `ord`-th (1-based, emission order)
@@ -592,7 +914,13 @@ pub(crate) fn cell_body(cell: &CellInstance) -> Option<Result<Body, String>> {
     match &cell.native {
         Some(b) => Some(check_class(cell, b).and_then(|_| b.generator().body())),
         None if is_native(&cell.cell_type) => {
-            Some(Err(format!("{} (cell {}): missing block settings", cell.cell_type, cell.id)))
+            // A class this build doesn't register comes from a newer version's file.
+            let why = if info(&cell.cell_type).is_some() {
+                ""
+            } else {
+                " (a native block this version doesn't know: saved by a newer adau-editor?)"
+            };
+            Some(Err(format!("{} (cell {}): missing block settings{why}", cell.cell_type, cell.id)))
         }
         None => None,
     }
@@ -611,6 +939,46 @@ mod tests {
             b.generator().body().unwrap();
         }
         assert!(NativeBlock::default_for("Native.Nope", 1).is_none());
+        for i in infos() {
+            assert!(info(i.class).is_some() && !i.name.is_empty() && !i.description.is_empty());
+            for r in i.replaces {
+                assert!(!is_native(r), "{} replaces a SigmaStudio class, not {r}", i.class);
+                // A catalog class, or one of the compiler's synthetic hardware inputs.
+                let synthetic = [crate::compile::AUX_ADC_INPUT_CLASS, crate::compile::GPIO_INPUT_CLASS];
+                assert!(
+                    crate::catalog::params(r).is_some() || synthetic.contains(r),
+                    "{r} is not a cell class"
+                );
+                assert_eq!(replaced_by(r).map(|x| x.class), Some(i.class));
+            }
+        }
+        assert_eq!(replaced_by("SWGain1940DBAlg").map(|i| i.class), Some(volume::CLASS));
+        assert!(replaced_by("ExtSWGainDB").is_none(), "an externally controlled gain is not a volume");
+    }
+
+    /// Every block's settings stay in range and a sanitized default is unchanged.
+    #[test]
+    fn settings_are_clamped_and_sanitize_keeps_valid_blocks() {
+        for class in classes() {
+            let mut b = NativeBlock::default_for(class, 2).unwrap();
+            let before = b.clone();
+            b.generator_mut().sanitize();
+            assert_eq!(b, before, "{class}");
+            let g = b.generator_mut();
+            for (k, s) in g.settings().iter().enumerate() {
+                assert_eq!(s.structural, s.coeffs.is_empty(), "{class}: {}", s.label);
+                // An earlier setting can remove a later one (a select pin removes Selected).
+                if k >= g.settings().len() {
+                    continue;
+                }
+                assert!(g.set_setting(k, u32::MAX));
+                // The range can depend on other settings (a delay line's length on the channels).
+                let hi = g.settings()[k].max();
+                assert_eq!(g.setting_value(k), Some(hi), "{class}: {}", s.label);
+                assert!(g.body().is_ok(), "{class}: {} at its maximum", s.label);
+            }
+            assert!(!g.set_setting(g.settings().len(), 0));
+        }
     }
 
     #[test]
@@ -623,6 +991,36 @@ mod tests {
             }
         }
         assert!(classes().all(|c| PRESETS.iter().any(|p| p.class == c)));
+        for (k, p) in PRESETS.iter().enumerate() {
+            assert!(info(p.class).is_some(), "{}: unregistered class {}", p.label, p.class);
+            assert!(PRESETS[..k].iter().all(|q| q.label != p.label), "{}: label used twice", p.label);
+            assert_eq!(preset_by_label(p.label).map(|q| q.class), Some(p.class));
+        }
+        // A class's default is its first preset.
+        assert_eq!(
+            NativeBlock::default_for(eq::CLASS, 2),
+            Some(NativeBlock::Eq(Equalizer::parametric(2, 5)))
+        );
+    }
+
+    /// Tunable settings (mute, invert) are parameter-only: the structure key stays, and only the
+    /// coefficients they name change.
+    #[test]
+    fn tunable_settings_only_write_their_coefficients() {
+        for p in PRESETS {
+            let b = (p.build)(3);
+            let g = b.generator();
+            for (k, s) in g.settings().iter().enumerate().filter(|(_, s)| !s.structural) {
+                let mut t = b.clone();
+                let v = g.setting_value(k).unwrap();
+                assert!(t.generator_mut().set_setting(k, 1 - v.min(1)), "{}: {}", p.label, s.label);
+                assert_eq!(t.generator().structure_key(), g.structure_key(), "{}: {}", p.label, s.label);
+                let (old, new) = (g.coeff_values(), t.generator().coeff_values());
+                let changed: Vec<usize> = (0..old.len()).filter(|&i| old[i] != new[i]).collect();
+                assert!(!changed.is_empty(), "{}: {} changes nothing", p.label, s.label);
+                assert!(changed.iter().all(|i| s.coeffs.contains(i)), "{}: {}", p.label, s.label);
+            }
+        }
     }
 
     #[test]

@@ -20,7 +20,10 @@
 //! comparison is a structural `State` SigmaStudio sets per instance, whose variants aren't
 //! captured.
 
-use super::{channels, own_reference, Body, NativeBlock, NativeControl, NativeGen, Reference};
+use super::{
+    channels, own_reference, Body, NativeBlock, NativeControl, NativeGen, NativeSetting, Reference,
+    SettingKind,
+};
 use crate::schematic::{Ic, PinRef};
 use serde::{Deserialize, Serialize};
 
@@ -53,6 +56,10 @@ pub enum CompareMode {
     /// The input is not zero (a logic buffer).
     NonZero,
 }
+
+/// Every mode, in the Mode setting's order.
+const MODES: [CompareMode; 4] =
+    [CompareMode::Above, CompareMode::Crossing, CompareMode::Zero, CompareMode::NonZero];
 
 /// Settings of a [`CLASS`] block.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -286,6 +293,56 @@ impl NativeGen for Compare {
             None => return false,
         }
         true
+    }
+
+    /// Channels, Mode, Hysteresis (all structural).
+    fn settings(&self) -> Vec<NativeSetting> {
+        vec![
+            NativeSetting::channels(MAX_CHANNELS),
+            NativeSetting::structural(
+                "Mode",
+                SettingKind::Choice(
+                    ["Above threshold", "Crossing", "Is zero", "Is not zero"]
+                        .into_iter()
+                        .map(String::from)
+                        .collect(),
+                ),
+                "What sets the output.",
+            ),
+            NativeSetting::structural(
+                "Hysteresis",
+                SettingKind::Flag,
+                "Above threshold only: turn off again only below threshold − hysteresis.",
+            ),
+        ]
+    }
+
+    fn setting_value(&self, k: usize) -> Option<u32> {
+        match k {
+            0 => Some(self.channels as u32),
+            1 => MODES.iter().position(|m| *m == self.mode).map(|p| p as u32),
+            2 => Some(self.hysteresis as u32),
+            _ => None,
+        }
+    }
+
+    fn set_setting(&mut self, k: usize, value: u32) -> bool {
+        match k {
+            0 => self.channels = channels::clamp(value),
+            1 => self.mode = MODES[(value as usize).min(MODES.len() - 1)],
+            2 => self.hysteresis = value != 0,
+            _ => return false,
+        }
+        true
+    }
+
+    fn sanitize(&mut self) {
+        self.channels = channels::clamp(self.channels as u32);
+        let d = Compare::default();
+        channels::finite(&mut self.threshold, d.threshold);
+        channels::finite(&mut self.hysteresis_width, d.hysteresis_width);
+        self.hysteresis_width = self.hysteresis_width.max(0.0);
+        self.bit = self.bit.min(27);
     }
 
     /// See the module table.

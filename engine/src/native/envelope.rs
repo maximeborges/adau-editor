@@ -19,7 +19,7 @@
 //! writes the compiler can't express) and the level detectors whose level only feeds SigmaStudio's
 //! display.
 
-use super::{channels, Body, NativeControl, NativeGen, Reference};
+use super::{channels, Body, NativeControl, NativeGen, NativeSetting, Reference, SettingKind};
 use crate::schematic::Ic;
 use serde::{Deserialize, Serialize};
 
@@ -47,6 +47,14 @@ pub enum EnvelopeDetector {
     /// inter-sample peaks (`MonoEnvelopeAccuratePeakAlg`).
     AccuratePeak,
 }
+
+/// Every detector, in the Detector setting's order.
+const DETECTORS: [EnvelopeDetector; 4] = [
+    EnvelopeDetector::Rms,
+    EnvelopeDetector::Average,
+    EnvelopeDetector::Peak,
+    EnvelopeDetector::AccuratePeak,
+];
 
 impl EnvelopeDetector {
     /// The SigmaStudio cell.
@@ -189,6 +197,46 @@ impl NativeGen for Envelope {
             }
             None => false,
         }
+    }
+
+    /// Channels, Detector (both structural).
+    fn settings(&self) -> Vec<NativeSetting> {
+        vec![
+            NativeSetting::channels(MAX_CHANNELS),
+            NativeSetting::structural(
+                "Detector",
+                SettingKind::Choice(
+                    ["RMS", "Average", "Peak", "Accurate peak"].into_iter().map(String::from).collect(),
+                ),
+                "RMS: smoothed mean square. Average: running average of |x|. Peak: |x|. Accurate \
+                 peak: also catches peaks between samples.",
+            ),
+        ]
+    }
+
+    fn setting_value(&self, k: usize) -> Option<u32> {
+        match k {
+            0 => Some(self.channels as u32),
+            1 => DETECTORS.iter().position(|d| *d == self.detector).map(|p| p as u32),
+            _ => None,
+        }
+    }
+
+    fn set_setting(&mut self, k: usize, value: u32) -> bool {
+        match k {
+            0 => self.channels = channels::clamp(value),
+            1 => self.detector = DETECTORS[(value as usize).min(DETECTORS.len() - 1)],
+            _ => return false,
+        }
+        true
+    }
+
+    fn sanitize(&mut self) {
+        self.channels = channels::clamp(self.channels as u32);
+        let d = Envelope::default();
+        channels::finite(&mut self.rms_tc_dbps, d.rms_tc_dbps);
+        channels::finite(&mut self.hold_ms, d.hold_ms);
+        channels::finite(&mut self.decay_dbps, d.decay_dbps);
     }
 
     /// One SigmaStudio envelope cell per channel (P1 in, P2 out).

@@ -7,7 +7,7 @@
 //! takes one parameter word instead of N; an unlinked one compiles to exactly the reference's
 //! program.
 
-use super::{Body, NativeControl, NativeGen, Reference};
+use super::{Body, NativeControl, NativeGen, NativeSetting, Reference, SettingKind};
 use crate::schematic::{Ic, PinRef};
 use serde::{Deserialize, Serialize};
 
@@ -19,6 +19,11 @@ pub const MAX_CHANNELS: u16 = 8;
 
 /// SigmaStudio's cell for one channel; its gain control and encoding are reused verbatim.
 const REFERENCE_CLASS: &str = "Gain1940AlgNS";
+
+/// SigmaStudio cells this block fully covers: only the plain gain. The slewed gains
+/// (`SWGain1940DBAlg`, `ExtSWGainDB`) ramp towards their target and the external-control one
+/// takes its gain from a pin, which this block doesn't do.
+pub(crate) const REPLACES: &[&str] = &[REFERENCE_CLASS];
 
 /// Settings of a [`CLASS`] block.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -178,6 +183,62 @@ impl NativeGen for Gain {
         true
     }
 
+    fn settings(&self) -> Vec<NativeSetting> {
+        vec![
+            NativeSetting::channels(MAX_CHANNELS),
+            NativeSetting::structural(
+                "Linked",
+                SettingKind::Flag,
+                "One gain for every channel (one parameter word), or one gain per channel.",
+            ),
+        ]
+    }
+
+    fn setting_value(&self, k: usize) -> Option<u32> {
+        match k {
+            0 => Some(self.channels as u32),
+            1 => Some(self.linked as u32),
+            _ => None,
+        }
+    }
+
+    fn set_setting(&mut self, k: usize, value: u32) -> bool {
+        match k {
+            0 => {
+                self.channels = value.clamp(1, MAX_CHANNELS as u32) as u16;
+                self.channel_gains_db.truncate(self.channels as usize);
+            }
+            1 => {
+                let linked = value != 0;
+                if linked == self.linked {
+                    return true;
+                }
+                // Each channel starts from the gain it had: unlinking spreads the shared gain,
+                // linking keeps channel 1's.
+                if linked {
+                    self.gain_db = self.channel_gain_db(0);
+                    self.channel_gains_db.clear();
+                } else {
+                    self.channel_gains_db = vec![self.gain_db; self.channels as usize];
+                }
+                self.linked = linked;
+            }
+            _ => return false,
+        }
+        true
+    }
+
+    fn sanitize(&mut self) {
+        self.channels = self.channels.clamp(1, MAX_CHANNELS);
+        self.channel_gains_db.truncate(self.channels as usize);
+        let default = Gain::default().gain_db;
+        for g in std::iter::once(&mut self.gain_db).chain(self.channel_gains_db.iter_mut()) {
+            if !g.is_finite() {
+                *g = default;
+            }
+        }
+    }
+
     fn reference(&self) -> Reference {
         let mut ic = Ic::new();
         let mut r = Reference::default();
@@ -244,5 +305,22 @@ mod tests {
         assert_eq!(l.controls().len(), 1);
         assert!(l.set_control(0, -3.0) && !l.set_control(1, 0.0));
         assert_eq!(l.coeff_values(), vec![linear(-3.0)]);
+    }
+
+    #[test]
+    fn linking_keeps_each_channels_gain() {
+        let mut g = Gain { channels: 3, gain_db: -6.0, ..Gain::default() };
+        assert!(g.set_setting(1, 0));
+        assert_eq!(g.channel_gains_db, [-6.0; 3]);
+        g.set_control(1, -12.0);
+        g.set_control(0, -3.0);
+        assert!(g.set_setting(1, 1));
+        assert_eq!((g.gain_db, g.channel_gains_db.len()), (-3.0, 0));
+        assert!(g.set_setting(0, 2) && g.channels == 2);
+        assert!(g.set_setting(0, 0) && g.channels == 1, "clamped to one channel");
+        let mut bad =
+            Gain { channels: 300, gain_db: f64::NAN, linked: false, channel_gains_db: vec![1.0; 20] };
+        bad.sanitize();
+        assert_eq!((bad.channels, bad.gain_db, bad.channel_gains_db.len()), (MAX_CHANNELS, 0.0, 8));
     }
 }

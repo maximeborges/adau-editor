@@ -22,7 +22,7 @@
 //! output gain is the level (pink): class A, sample for sample, across level and on/off changes.
 
 use super::source;
-use super::{channels, Body, NativeControl, NativeGen, Reference};
+use super::{channels, Body, NativeControl, NativeGen, NativeSetting, Reference, SettingKind};
 use crate::schematic::{Ic, PinRef};
 use serde::{Deserialize, Serialize};
 
@@ -247,13 +247,12 @@ impl NativeGen for Noise {
     }
 
     fn controls(&self) -> Vec<NativeControl> {
-        vec![source::level(vec![1]), channels::switch("On".into(), true, vec![1])]
+        vec![source::level(vec![1])]
     }
 
     fn control_value(&self, k: usize) -> Option<f64> {
         match k {
             0 => Some(self.level_db),
-            1 => Some(if self.on { 1.0 } else { 0.0 }),
             _ => None,
         }
     }
@@ -261,10 +260,46 @@ impl NativeGen for Noise {
     fn set_control(&mut self, k: usize, value: f64) -> bool {
         match k {
             0 => self.level_db = value,
-            1 => self.on = channels::on(value),
             _ => return false,
         }
         true
+    }
+
+    /// Color, Channels (structural), On (tunable: the level word).
+    fn settings(&self) -> Vec<NativeSetting> {
+        vec![
+            NativeSetting::structural(
+                "Color",
+                SettingKind::Choice(vec!["White".into(), "Pink".into()]),
+                "White: flat spectrum. Pink: -3 dB per octave (SigmaStudio's pink filter).",
+            ),
+            NativeSetting::channels(MAX_CHANNELS),
+            NativeSetting::tunable(
+                "On",
+                SettingKind::Flag,
+                "Output the signal (off: silence, a parameter write).",
+                vec![1],
+            ),
+        ]
+    }
+
+    fn setting_value(&self, k: usize) -> Option<u32> {
+        [(self.color == Color::Pink) as u32, self.channels as u32, self.on as u32].get(k).copied()
+    }
+
+    fn set_setting(&mut self, k: usize, value: u32) -> bool {
+        match k {
+            0 => self.color = if value == 0 { Color::White } else { Color::Pink },
+            1 => self.channels = channels::clamp(value),
+            2 => self.on = value != 0,
+            _ => return false,
+        }
+        true
+    }
+
+    fn sanitize(&mut self) {
+        self.channels = channels::clamp(self.channels as u32);
+        channels::finite(&mut self.level_db, Noise::default().level_db);
     }
 
     /// Per channel `WhiteNAlgNew` (channel 1) or `WhiteNAlgNew2` (its seed), enabled, into a

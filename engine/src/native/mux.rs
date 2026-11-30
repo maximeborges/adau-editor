@@ -22,7 +22,7 @@
 //! sample for sample.
 
 use super::crossfade::DC_CLASS;
-use super::{Body, NativeControl, NativeGen, Reference};
+use super::{Body, NativeControl, NativeGen, NativeSetting, Reference, SettingKind};
 use crate::schematic::{Ic, PinRef};
 use serde::{Deserialize, Serialize};
 
@@ -44,6 +44,25 @@ pub const MAX_OUTPUTS: u16 = 16;
 const MUX_REF: &str = "DCinputmuxAlg";
 const SLEW_MUX_REF: &str = "DCinputmuxAlgSlew";
 const DEMUX_REF: &str = "IndexDemuxAlg";
+
+/// SigmaStudio cells [`Mux`] fully covers: the index muxes (mono, stereo, clickless) and the
+/// clickless switch muxes, whose code it runs or matches.
+pub(crate) const MUX_REPLACES: &[&str] =
+    &[MUX_REF, "DCinputmux_stereo_Alg", SLEW_MUX_REF, "monoMuxSwSlew", "StMuxSwSlew"];
+
+/// SigmaStudio cells [`Demux`] fully covers.
+pub(crate) const DEMUX_REPLACES: &[&str] = &[DEMUX_REF, "StereoIndexDemuxAlg"];
+
+/// The tunable "Selected" setting: one of `n` sources or destinations, named `what 1..n`, writing
+/// the index word (coefficient 0).
+fn selected_setting(what: &str, n: u16) -> NativeSetting {
+    NativeSetting::tunable(
+        "Selected",
+        SettingKind::Choice((1..=n.max(1)).map(|k| format!("{what} {k}")).collect()),
+        "Which one is routed (a parameter write, live-tunable).",
+        vec![0],
+    )
+}
 
 /// The 28.0 index word SigmaStudio writes for selection `k` (k LSBs of a 5.23 word).
 pub(crate) fn index_word(k: u16) -> f64 {
@@ -87,19 +106,6 @@ fn slew_words(rate: u8) -> [f64; 2] {
     let ctx = crate::params::Ctx::new(crate::filter::FS_DEFAULT, 1);
     crate::params::apply(SLEW_MUX_REF, &[rate.clamp(6, 22) as f64], ctx, &mut p);
     p
-}
-
-fn select_control(n: usize) -> NativeControl {
-    NativeControl {
-        label: "Select".into(),
-        unit: None,
-        min: 0.0,
-        max: (n - 1) as f64,
-        hard_min: 0.0,
-        hard_max: (n - 1) as f64,
-        default: 0.0,
-        coeffs: vec![0],
-    }
 }
 
 /// Settings of a [`MUX_CLASS`] block.
@@ -271,13 +277,11 @@ impl NativeGen for Mux {
         )
     }
 
+    /// The clickless slew rate; the selection is the "Selected" setting.
     fn controls(&self) -> Vec<NativeControl> {
         let mut c = Vec::new();
-        if !self.select_pin {
-            c.push(select_control(self.inputs.max(1) as usize));
-        }
         if self.clickless {
-            let at = c.len();
+            let at = usize::from(!self.select_pin);
             c.push(NativeControl {
                 label: "Slew rate".into(),
                 unit: None,
@@ -293,20 +297,73 @@ impl NativeGen for Mux {
     }
 
     fn control_value(&self, k: usize) -> Option<f64> {
-        match (self.select_pin, k) {
-            (false, 0) => Some(self.select as f64),
-            (false, 1) | (true, 0) if self.clickless => Some(self.slew as f64),
+        (k == 0 && self.clickless).then_some(self.slew as f64)
+    }
+
+    fn set_control(&mut self, k: usize, value: f64) -> bool {
+        if k != 0 || !self.clickless {
+            return false;
+        }
+        self.slew = value.round().clamp(6.0, 22.0) as u8;
+        true
+    }
+
+    /// Channels, Inputs, Clickless, Select pin (structural), then Selected (tunable, unless the
+    /// index comes from the pin).
+    fn settings(&self) -> Vec<NativeSetting> {
+        let mut s = vec![
+            NativeSetting::channels(MAX_CHANNELS),
+            NativeSetting::structural(
+                "Inputs",
+                SettingKind::Count { min: 2, max: MAX_INPUTS as u32 },
+                "Sources per channel.",
+            ),
+            NativeSetting::structural(
+                "Clickless",
+                SettingKind::Flag,
+                "Crossfade to the new source (SigmaStudio's clickless mux) instead of switching at once.",
+            ),
+            NativeSetting::structural(
+                "Select pin",
+                SettingKind::Flag,
+                "Read the index (0 = the first source) from a first input pin instead of the panel.",
+            ),
+        ];
+        if !self.select_pin {
+            s.push(selected_setting("Input", self.inputs));
+        }
+        s
+    }
+
+    fn setting_value(&self, k: usize) -> Option<u32> {
+        let v = [self.channels, self.inputs, self.clickless as u16, self.select_pin as u16];
+        match k {
+            k if k < v.len() => Some(v[k] as u32),
+            4 if !self.select_pin => Some(self.index() as u32),
             _ => None,
         }
     }
 
-    fn set_control(&mut self, k: usize, value: f64) -> bool {
-        match (self.select_pin, k) {
-            (false, 0) => self.select = value.round().clamp(0.0, u16::MAX as f64) as u16,
-            (false, 1) | (true, 0) if self.clickless => self.slew = value.round().clamp(6.0, 22.0) as u8,
+    fn set_setting(&mut self, k: usize, value: u32) -> bool {
+        match k {
+            0 => self.channels = value.clamp(1, MAX_CHANNELS as u32) as u16,
+            1 => {
+                self.inputs = value.clamp(2, MAX_INPUTS as u32) as u16;
+                self.select = self.index();
+            }
+            2 => self.clickless = value != 0,
+            3 => self.select_pin = value != 0,
+            4 if !self.select_pin => self.select = value.min(self.inputs as u32 - 1) as u16,
             _ => return false,
         }
         true
+    }
+
+    fn sanitize(&mut self) {
+        self.channels = self.channels.clamp(1, MAX_CHANNELS);
+        self.inputs = self.inputs.clamp(2, MAX_INPUTS);
+        self.select = self.index();
+        self.slew = self.slew.clamp(6, 22);
     }
 
     fn reference(&self) -> Reference {
@@ -467,24 +524,69 @@ impl NativeGen for Demux {
         )
     }
 
+    /// None: the selection is the "Selected" setting.
     fn controls(&self) -> Vec<NativeControl> {
-        if self.select_pin {
-            Vec::new()
-        } else {
-            vec![select_control(self.outputs.max(1) as usize)]
+        Vec::new()
+    }
+
+    fn control_value(&self, _: usize) -> Option<f64> {
+        None
+    }
+
+    fn set_control(&mut self, _: usize, _: f64) -> bool {
+        false
+    }
+
+    /// Channels, Outputs, Select pin (structural), then Selected (tunable, unless the index
+    /// comes from the pin).
+    fn settings(&self) -> Vec<NativeSetting> {
+        let mut s = vec![
+            NativeSetting::channels(MAX_CHANNELS),
+            NativeSetting::structural(
+                "Outputs",
+                SettingKind::Count { min: 2, max: MAX_OUTPUTS as u32 },
+                "Destinations per channel.",
+            ),
+            NativeSetting::structural(
+                "Select pin",
+                SettingKind::Flag,
+                "Read the index (0 = the first output) from a first input pin instead of the panel.",
+            ),
+        ];
+        if !self.select_pin {
+            s.push(selected_setting("Output", self.outputs));
+        }
+        s
+    }
+
+    fn setting_value(&self, k: usize) -> Option<u32> {
+        match k {
+            0 => Some(self.channels as u32),
+            1 => Some(self.outputs as u32),
+            2 => Some(self.select_pin as u32),
+            3 if !self.select_pin => Some(self.select.min(self.outputs.saturating_sub(1)) as u32),
+            _ => None,
         }
     }
 
-    fn control_value(&self, k: usize) -> Option<f64> {
-        (k == 0 && !self.select_pin).then_some(self.select as f64)
-    }
-
-    fn set_control(&mut self, k: usize, value: f64) -> bool {
-        if k != 0 || self.select_pin {
-            return false;
+    fn set_setting(&mut self, k: usize, value: u32) -> bool {
+        match k {
+            0 => self.channels = value.clamp(1, MAX_CHANNELS as u32) as u16,
+            1 => {
+                self.outputs = value.clamp(2, MAX_OUTPUTS as u32) as u16;
+                self.select = self.select.min(self.outputs - 1);
+            }
+            2 => self.select_pin = value != 0,
+            3 if !self.select_pin => self.select = value.min(self.outputs as u32 - 1) as u16,
+            _ => return false,
         }
-        self.select = value.round().clamp(0.0, u16::MAX as f64) as u16;
         true
+    }
+
+    fn sanitize(&mut self) {
+        self.channels = self.channels.clamp(1, MAX_CHANNELS);
+        self.outputs = self.outputs.clamp(2, MAX_OUTPUTS);
+        self.select = self.select.min(self.outputs - 1);
     }
 
     fn reference(&self) -> Reference {
@@ -543,13 +645,20 @@ mod tests {
     fn select_is_clamped_and_tunable() {
         let mut m = Mux { inputs: 3, select: 9, clickless: true, ..Mux::default() };
         assert_eq!(m.coeff_values()[0], index_word(2));
-        assert_eq!(m.controls().len(), 2);
-        assert!(m.set_control(1, 8.0) && m.slew == 8);
-        m.select_pin = true;
+        assert_eq!(m.setting_value(4), Some(2));
+        assert_eq!(
+            m.settings()[4].kind,
+            SettingKind::Choice(vec!["Input 1".into(), "Input 2".into(), "Input 3".into()])
+        );
+        assert!(m.set_setting(4, 1) && m.select == 1 && m.coeff_values()[0] == index_word(1));
         assert_eq!(m.controls().len(), 1);
-        assert_eq!(m.controls()[0].coeffs, [0, 1]);
-        let d = Demux { outputs: 4, select: 7, ..Demux::default() };
+        assert_eq!(m.controls()[0].coeffs, [1, 2]);
+        assert!(m.set_control(0, 8.0) && m.slew == 8);
+        m.select_pin = true;
+        assert_eq!((m.controls()[0].coeffs.as_slice(), m.settings().len()), (&[0, 1][..], 4));
+        let mut d = Demux { outputs: 4, select: 7, ..Demux::default() };
         assert_eq!(d.coeff_values(), [index_word(3)]);
-        assert!(Demux { select_pin: true, ..Demux::default() }.controls().is_empty());
+        assert!(d.set_setting(1, 2) && d.select == 1, "fewer outputs keep the selection in range");
+        assert!(Demux { select_pin: true, ..Demux::default() }.settings().len() == 3);
     }
 }

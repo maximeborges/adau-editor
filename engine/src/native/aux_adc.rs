@@ -20,7 +20,9 @@
 //! `shiftright23` / `shiftleft23` low word, as SigmaStudio's own cells use them; the aux-ADC
 //! reading's range (0..1 assumed) is **not confirmed on hardware** (docs/HARDWARE-TEST-PLAN.md).
 
-use super::{own_reference, Body, NativeBlock, NativeControl, NativeGen, Reference};
+use super::{
+    own_reference, Body, NativeBlock, NativeControl, NativeGen, NativeSetting, Reference, SettingKind,
+};
 use crate::compile::AUX_ADC_INPUT_CLASS;
 use crate::schematic::{Ic, PinRef};
 use serde::{Deserialize, Serialize};
@@ -241,6 +243,52 @@ impl NativeGen for AuxAdc {
             _ => return false,
         }
         true
+    }
+
+    /// Channel, Taper, Smoothing (all structural).
+    fn settings(&self) -> Vec<NativeSetting> {
+        vec![
+            NativeSetting::structural(
+                "Channel",
+                SettingKind::Choice((0..=MAX_CHANNEL).map(|c| format!("ADC{c}")).collect()),
+                "The aux-ADC input (set its pin to aux ADC in the hardware settings).",
+            ),
+            NativeSetting::structural(
+                "Taper",
+                SettingKind::Choice(vec!["Linear".into(), "Log (audio)".into()]),
+                "Linear: the reading as is. Log: an audio taper over Range dB, for a volume pot.",
+            ),
+            NativeSetting::structural(
+                "Smoothing",
+                SettingKind::Flag,
+                "Smooth the reading (a one-pole low-pass).",
+            ),
+        ]
+    }
+
+    fn setting_value(&self, k: usize) -> Option<u32> {
+        [self.channel as u32, (self.taper == Taper::Log) as u32, self.smoothing as u32].get(k).copied()
+    }
+
+    fn set_setting(&mut self, k: usize, value: u32) -> bool {
+        match k {
+            0 => self.channel = value.min(MAX_CHANNEL as u32) as u8,
+            1 => self.taper = if value == 0 { Taper::Linear } else { Taper::Log },
+            2 => self.smoothing = value != 0,
+            _ => return false,
+        }
+        true
+    }
+
+    fn sanitize(&mut self) {
+        self.channel = self.channel.min(MAX_CHANNEL);
+        let d = AuxAdc::default();
+        if !(self.log_range_db.is_finite() && self.log_range_db >= 0.0) {
+            self.log_range_db = d.log_range_db;
+        }
+        if !(self.smoothing_ms.is_finite() && self.smoothing_ms > 0.0) {
+            self.smoothing_ms = d.smoothing_ms;
+        }
     }
 
     /// Plain: the `AuxADCInput` cell. With a taper or smoothing: the block itself.

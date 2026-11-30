@@ -26,7 +26,7 @@
 //! coefficient, as SigmaStudio users wire it; disabled, it costs nothing. It is not folded into the
 //! last section's B coefficients yet (cross-block folding is milestone S2).
 
-use super::{gain, Body, NativeControl, NativeGen, Reference};
+use super::{channels, gain, Body, NativeControl, NativeGen, NativeSetting, Reference, SettingKind};
 use crate::filter::{sigma_eq, Biquad, FS_DEFAULT};
 use crate::schematic::{Ic, PinRef};
 use serde::{Deserialize, Serialize};
@@ -45,6 +45,22 @@ const REF_MAX_CHANNELS: usize = 6;
 
 /// Most sections one SigmaStudio EQ cell grows to.
 const REF_MAX_UNITS: usize = 15;
+
+/// SigmaStudio cells this block fully covers: the whole `EQ1940` family in both precisions.
+pub(crate) const REPLACES: &[&str] = &[
+    "EQ1940Single",
+    "EQ1940Dual",
+    "EQ1940Triple",
+    "EQ1940Quad",
+    "EQ1940Penta",
+    "EQ1940Hexa",
+    "EQ1940SingleS",
+    "EQ1940DualS",
+    "EQ1940TripleS",
+    "EQ1940QuadS",
+    "EQ1940PentaS",
+    "EQ1940HexaS",
+];
 
 /// Arithmetic precision of every section. Structural.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
@@ -536,6 +552,79 @@ impl NativeGen for Equalizer {
         }
     }
 
+    /// Channels, Precision, Bands, Output gain: all structural. A band's type, width unit and
+    /// bypass are tunable but per band, so they are edited with the band (the editor's EQ band
+    /// panel), not listed here.
+    fn settings(&self) -> Vec<NativeSetting> {
+        vec![
+            NativeSetting::channels(MAX_CHANNELS),
+            NativeSetting::structural(
+                "Precision",
+                SettingKind::Choice(vec!["Single".into(), "Double".into()]),
+                "Double precision keeps low-frequency bands quiet (10 instructions per band and \
+                 channel instead of 6, 3 more data words).",
+            ),
+            NativeSetting::structural(
+                "Bands",
+                SettingKind::Count { min: 1, max: MAX_BANDS as u32 },
+                "Biquad sections in the cascade. New bands start flat; removing bands drops the last.",
+            ),
+            NativeSetting::structural(
+                "Output gain",
+                SettingKind::Flag,
+                "A gain stage after the last band (one shared parameter word).",
+            ),
+        ]
+    }
+
+    fn setting_value(&self, k: usize) -> Option<u32> {
+        match k {
+            0 => Some(self.channels as u32),
+            1 => Some(self.dp() as u32),
+            2 => Some(self.bands.len() as u32),
+            3 => Some(self.output_gain as u32),
+            _ => None,
+        }
+    }
+
+    fn set_setting(&mut self, k: usize, value: u32) -> bool {
+        match k {
+            0 => self.channels = channels::clamp(value),
+            1 => self.precision = if value == 0 { Precision::Single } else { Precision::Double },
+            2 => {
+                let n = (value as usize).clamp(1, MAX_BANDS);
+                // New bands are flat bells where an n-band parametric EQ would put them.
+                let spread = Equalizer::parametric(1, n).bands;
+                while self.bands.len() < n {
+                    let f = spread[self.bands.len()].freq_hz;
+                    self.bands.push(Band::new(BandType::Peaking, f, 0.0));
+                }
+                self.bands.truncate(n);
+            }
+            3 => self.output_gain = value != 0,
+            _ => return false,
+        }
+        true
+    }
+
+    fn sanitize(&mut self) {
+        self.channels = channels::clamp(self.channels as u32);
+        self.bands.truncate(MAX_BANDS);
+        if self.bands.is_empty() {
+            self.bands.push(Band::default());
+        }
+        for b in &mut self.bands {
+            let d = Band::new(b.kind, 1000.0, 0.0);
+            channels::finite(&mut b.freq_hz, d.freq_hz);
+            channels::finite(&mut b.gain_db, d.gain_db);
+            channels::finite(&mut b.level_db, d.level_db);
+            if !b.q.is_finite() {
+                (b.q, b.width) = (d.q, d.width);
+            }
+        }
+        channels::finite(&mut self.output_gain_db, 0.0);
+    }
+
     fn reference(&self) -> Reference {
         // Settings `body` rejects have no reference (`native::lower` reports the body error).
         if self.body().is_err() {
@@ -626,5 +715,25 @@ mod tests {
         assert_eq!(e.control_value(8), Some(-6.0));
         assert!(!e.set_control(9, 0.0));
         assert_eq!(e.structure_key(), key);
+    }
+
+    #[test]
+    fn band_count_setting_keeps_existing_bands() {
+        let mut e = Equalizer::tone(1);
+        let tone = e.bands.clone();
+        assert!(e.set_setting(2, 5) && e.bands.len() == 5);
+        assert_eq!(e.bands[..2], tone[..]);
+        assert!(e.bands[2..].iter().all(|b| b.kind == BandType::Peaking && b.gain_db == 0.0));
+        assert!(e.set_setting(2, 0) && e.bands == tone[..1], "at least one band");
+        assert!(e.set_setting(1, 0) && e.precision == Precision::Single);
+        let mut bad = Equalizer { channels: 0, bands: Vec::new(), output_gain_db: f64::NAN, ..e.clone() };
+        bad.bands.push(Band {
+            q: f64::INFINITY,
+            freq_hz: f64::NAN,
+            ..Band::new(BandType::LowShelf, 1.0, 0.0)
+        });
+        bad.sanitize();
+        assert_eq!((bad.channels, bad.output_gain_db), (1, 0.0));
+        assert_eq!(bad.bands[0], Band::new(BandType::LowShelf, 1000.0, 0.0));
     }
 }

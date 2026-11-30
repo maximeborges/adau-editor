@@ -14,7 +14,10 @@
 //!   hardware**: the block writes 1.0 (5.23) for high, the level a high input pin reads
 //!   (docs/HARDWARE-TEST-PLAN.md).
 
-use super::{channels, own_reference, Body, NativeBlock, NativeControl, NativeGen, Reference};
+use super::{
+    channels, own_reference, Body, NativeBlock, NativeControl, NativeGen, NativeSetting, Reference,
+    SettingKind,
+};
 use crate::compile::GPIO_INPUT_CLASS;
 use crate::schematic::{Ic, PinRef};
 use serde::{Deserialize, Serialize};
@@ -198,6 +201,77 @@ impl NativeGen for GpioIn {
         true
     }
 
+    /// Pins (count), then each pin's MP number, then Output (all structural).
+    fn settings(&self) -> Vec<NativeSetting> {
+        let mut s = vec![NativeSetting::structural(
+            "Pins",
+            SettingKind::Count { min: 1, max: MAX_PIN as u32 + 1 },
+            "Pins read (set them as GPIO inputs in the hardware settings).",
+        )];
+        for k in 0..self.pins.len() {
+            s.push(NativeSetting::structural(
+                format!("Pin {}", k + 1),
+                SettingKind::Choice((0..=MAX_PIN).map(|p| format!("MP{p}")).collect()),
+                "The multipurpose pin (picking one already used swaps the two).",
+            ));
+        }
+        s.push(NativeSetting::structural(
+            "Output",
+            SettingKind::Choice(vec!["One level per pin".into(), "One code".into()]),
+            "A level per pin, or one number with pin k weighing 2^k (e.g. a mux index).",
+        ));
+        s
+    }
+
+    fn setting_value(&self, k: usize) -> Option<u32> {
+        let n = self.pins.len();
+        match k {
+            0 => Some(n as u32),
+            k if k <= n => Some(self.pins[k - 1] as u32),
+            k if k == n + 1 => Some((self.output == GpioOutput::Code) as u32),
+            _ => None,
+        }
+    }
+
+    fn set_setting(&mut self, k: usize, value: u32) -> bool {
+        let n = self.pins.len();
+        match k {
+            0 => {
+                let want = value.clamp(1, MAX_PIN as u32 + 1) as usize;
+                self.pins.truncate(want);
+                while self.pins.len() < want {
+                    let free = (0..=MAX_PIN).find(|p| !self.pins.contains(p)).unwrap_or(0);
+                    self.pins.push(free);
+                }
+            }
+            k if k <= n => {
+                let p = value.min(MAX_PIN as u32) as u8;
+                if let Some(other) = self.pins.iter().position(|&q| q == p) {
+                    self.pins[other] = self.pins[k - 1];
+                }
+                self.pins[k - 1] = p;
+            }
+            k if k == n + 1 => self.output = if value == 0 { GpioOutput::Levels } else { GpioOutput::Code },
+            _ => return false,
+        }
+        true
+    }
+
+    /// Pins in range, without repeats, at least one.
+    fn sanitize(&mut self) {
+        let mut seen = Vec::new();
+        for p in self.pins.iter().map(|&p| p.min(MAX_PIN)) {
+            if !seen.contains(&p) {
+                seen.push(p);
+            }
+        }
+        if seen.is_empty() {
+            seen.push(0);
+        }
+        self.pins = seen;
+        self.bit = self.bit.min(MAX_BIT);
+    }
+
     /// Per pin a `GPIOInput` → `BufferAlg`; levels share one grown `BufferAlg` (one `output1`),
     /// a code gives each pin its own buffer weight and sums them in an `AdderAlg`.
     fn reference(&self) -> Reference {
@@ -321,6 +395,42 @@ impl NativeGen for GpioOut {
         }
         self.threshold = value;
         true
+    }
+
+    /// Pin, Compare (both structural).
+    fn settings(&self) -> Vec<NativeSetting> {
+        vec![
+            NativeSetting::structural(
+                "Pin",
+                SettingKind::Choice((0..=MAX_PIN).map(|p| format!("MP{p}")).collect()),
+                "The multipurpose pin driven. It must be set as a GPIO output in Hardware ▸ \
+                 multipurpose pins, or nothing comes out.",
+            ),
+            NativeSetting::structural(
+                "Compare",
+                SettingKind::Flag,
+                "Drive the pin high while the input is above Threshold, instead of writing the \
+                 input word as is.",
+            ),
+        ]
+    }
+
+    fn setting_value(&self, k: usize) -> Option<u32> {
+        [self.pin as u32, self.compare as u32].get(k).copied()
+    }
+
+    fn set_setting(&mut self, k: usize, value: u32) -> bool {
+        match k {
+            0 => self.pin = value.min(MAX_PIN as u32) as u8,
+            1 => self.compare = value != 0,
+            _ => return false,
+        }
+        true
+    }
+
+    fn sanitize(&mut self) {
+        self.pin = self.pin.min(MAX_PIN);
+        channels::finite(&mut self.threshold, GpioOut::default().threshold);
     }
 
     /// No SigmaStudio equivalent: the block itself.

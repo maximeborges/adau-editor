@@ -11,7 +11,7 @@
 //! program. SigmaStudio's slider can't reach 0 (its hard minimum is -100 dB), but the target word
 //! can hold it, so the reference is still `SWGain1940DBAlg` alone, with its target written as 0.
 
-use super::{channels, Body, NativeControl, NativeGen, Reference};
+use super::{channels, Body, NativeControl, NativeGen, NativeSetting, Reference, SettingKind};
 use crate::schematic::{Ic, PinRef};
 use serde::{Deserialize, Serialize};
 
@@ -20,6 +20,10 @@ pub const CLASS: &str = "Native.Volume";
 
 /// SigmaStudio's cell; its control formulas (`db_to_lin` target, `2^-step` slew) are reused.
 const REFERENCE_CLASS: &str = "SWGain1940DBAlg";
+
+/// SigmaStudio cells this block fully covers: the slider-controlled clickless gain. The external
+/// control variant (`ExtSWGainDB`) takes its gain from a pin, which this block doesn't do.
+pub(crate) const REPLACES: &[&str] = &[REFERENCE_CLASS];
 
 /// Settings of a [`CLASS`] block.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -174,7 +178,7 @@ impl NativeGen for Volume {
         format!("{CLASS} channels={} linked={}", self.channels, self.linked)
     }
 
-    /// Volume (one, or one per channel), then Step, then Mute.
+    /// Volume (one, or one per channel), then Slew. Mute is a tunable flag setting.
     fn controls(&self) -> Vec<NativeControl> {
         let r = self.ramps();
         let mut c: Vec<NativeControl> = (0..r)
@@ -185,7 +189,6 @@ impl NativeGen for Volume {
             })
             .collect();
         c.push(channels::control_like(REFERENCE_CLASS, 1, "Slew".into(), vec![r]));
-        c.push(channels::switch("Mute".into(), false, (0..r).collect()));
         c
     }
 
@@ -194,7 +197,6 @@ impl NativeGen for Volume {
         match k {
             k if k < r => Some(self.channel_gain_db(k)),
             k if k == r => Some(self.slew_step),
-            k if k == r + 1 => Some(if self.muted { 1.0 } else { 0.0 }),
             _ => None,
         }
     }
@@ -213,12 +215,68 @@ impl NativeGen for Volume {
             }
         } else if k == r {
             self.slew_step = value;
-        } else if k == r + 1 {
-            self.muted = channels::on(value);
         } else {
             return false;
         }
         true
+    }
+
+    /// Channels, Linked (structural), Muted (tunable: every target word).
+    fn settings(&self) -> Vec<NativeSetting> {
+        vec![
+            NativeSetting::channels(channels::MAX_CHANNELS),
+            NativeSetting::structural(
+                "Linked",
+                SettingKind::Flag,
+                "One volume and one ramp for every channel, or one per channel (one parameter word \
+                 each, the slew shared).",
+            ),
+            NativeSetting::tunable(
+                "Muted",
+                SettingKind::Flag,
+                "Ramp every channel to silence (and back to its volume when unticked).",
+                (0..self.ramps()).collect(),
+            ),
+        ]
+    }
+
+    fn setting_value(&self, k: usize) -> Option<u32> {
+        [self.channels as u32, self.linked as u32, self.muted as u32].get(k).copied()
+    }
+
+    fn set_setting(&mut self, k: usize, value: u32) -> bool {
+        match k {
+            0 => {
+                self.channels = channels::clamp(value);
+                self.channel_gains_db.truncate(self.channels as usize);
+            }
+            1 => {
+                let linked = value != 0;
+                if linked != self.linked {
+                    // Each channel starts from the volume it had: unlinking spreads the shared
+                    // volume, linking keeps channel 1's.
+                    if linked {
+                        self.gain_db = self.channel_gain_db(0);
+                        self.channel_gains_db.clear();
+                    } else {
+                        self.channel_gains_db = vec![self.gain_db; self.channels as usize];
+                    }
+                    self.linked = linked;
+                }
+            }
+            2 => self.muted = value != 0,
+            _ => return false,
+        }
+        true
+    }
+
+    fn sanitize(&mut self) {
+        self.channels = channels::clamp(self.channels as u32);
+        self.channel_gains_db.truncate(self.channels as usize);
+        let d = Volume::default();
+        channels::finite(&mut self.gain_db, d.gain_db);
+        channels::finite(&mut self.slew_step, d.slew_step);
+        self.channel_gains_db.iter_mut().for_each(|g| channels::finite(g, d.gain_db));
     }
 
     /// Linked: one grown `SWGain1940DBAlg` (pins `P2k+1` in, `P2k+2` out per channel). Unlinked:
@@ -275,12 +333,13 @@ mod tests {
         let mut v = Volume { channels: 3, linked: false, gain_db: -6.0, ..Volume::default() };
         assert_eq!(v.coeff_values().len(), 4, "3 targets + one shared step");
         assert_eq!(v.coeff_values()[3], 2f64.powi(-12));
-        assert!(v.set_control(4, 1.0) && v.muted);
-        assert_eq!(&v.coeff_values()[..3], [0.0; 3]);
         let key = v.structure_key();
-        assert!(v.set_control(3, 8.0) && v.set_control(1, -20.0) && !v.set_control(5, 0.0));
+        assert!(v.set_setting(2, 1) && v.muted);
+        assert_eq!(&v.coeff_values()[..3], [0.0; 3]);
+        assert!(v.set_control(3, 8.0) && v.set_control(1, -20.0) && !v.set_control(4, 0.0));
         assert_eq!(v.structure_key(), key);
         assert_eq!(v.control_value(3), Some(8.0));
-        assert_eq!(v.controls()[4].coeffs, [0, 1, 2]);
+        assert_eq!(v.settings()[2].coeffs, [0, 1, 2]);
+        assert!(v.set_setting(1, 1) && v.linked && v.gain_db == -6.0, "linking keeps channel 1's volume");
     }
 }

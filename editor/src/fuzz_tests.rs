@@ -93,6 +93,13 @@ fn rich_doc() -> project::ProjectFile {
         {
             app.set_native_setting(i, 0, 2);
         }
+        // The crossover as a phase-aligned 4-way (raising the ways from 2 turns it on): its plot
+        // draws the bands, their sum and its phase.
+        if sigma100::native::PRESETS[p].label == "Crossover" {
+            app.set_native_setting(i, 1, 4);
+            let Some(sigma100::native::NativeBlock::Crossover(x)) = &app.nodes[i].native else { panic!() };
+            assert!(x.aligned());
+        }
         if sigma100::native::PRESETS[p].label == "Tone" {
             app.set_native_setting(i, 3, 1);
         }

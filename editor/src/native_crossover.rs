@@ -8,7 +8,7 @@
 
 use super::*;
 use crate::properties::{crossover_plot, xo_band_color, XoPlotBand};
-use sigma100::filter::{CrossoverType, FS_DEFAULT};
+use sigma100::filter::{self, CrossoverType, FS_DEFAULT};
 use sigma100::native::crossover::{self, Crossover};
 use sigma100::native::NativeBlock;
 
@@ -25,6 +25,27 @@ pub(crate) fn pin_moves(old: &Crossover, new: &Crossover) -> (Vec<Option<usize>>
         })
         .collect();
     (ins, outs)
+}
+
+/// The Phase-aligned option of a crossover of 3 ways or more: available when every corner has
+/// Linkwitz-Riley slopes, the same on both sides.
+fn phase_aligned_checkbox(ui: &mut egui::Ui, x: &mut Crossover) {
+    let can = x.can_phase_align();
+    let mut help = String::from(
+        "The bands add up to a flat response: the lower bands get a little extra phase shift so \
+         they line up with the higher ones. Uses a little more DSP time.",
+    );
+    if x.splits.iter().any(|s| s.low_pass.ty.allpass_is_difference()) {
+        help += "\n\nWith Linkwitz-Riley 12 or 36 slopes, invert every other band.";
+    }
+    let mut on = x.phase_aligned && can;
+    let r = ui
+        .add_enabled(can, egui::Checkbox::new(&mut on, "Phase-aligned"))
+        .on_hover_text(help)
+        .on_disabled_hover_text("Needs Linkwitz-Riley slopes, the same on both sides of every corner.");
+    if r.changed() {
+        x.phase_aligned = on;
+    }
 }
 
 impl App {
@@ -92,11 +113,12 @@ impl App {
             }
         }
         let mut edited = x.clone();
+        let chains = x.chains();
         if let Some((h, hz)) = crossover_plot(
             ui,
             ("native_xover_handle", id),
             &bands,
-            &|b, f| x.band_response_db(b, f),
+            &|f| filter::crossover_chain_responses(&chains, f, FS_DEFAULT),
             &handles,
         ) {
             let (k, high) = handle_of[h];
@@ -124,6 +146,9 @@ impl App {
                 }
             }
         });
+        if nb > 2 {
+            phase_aligned_checkbox(ui, &mut edited);
+        }
         let freq = |ui: &mut egui::Ui, d: &mut Crossover, k: usize, high: bool| {
             let s = &d.splits[k];
             let mut hz = if s.linked || !high { s.low_pass.freq } else { s.high_pass.freq };
@@ -270,6 +295,32 @@ mod tests {
         let mono: Vec<_> = after.iter().filter(|((c, _), _)| *c == 0).cloned().collect();
         assert_eq!(band_wires(&app, g), mono);
         assert_eq!(app.wires.iter().filter(|w| w.to.0 == g).count(), 1);
+        let _ = std::fs::remove_dir_all(cfg);
+    }
+
+    /// Raising a 2-way crossover to more ways turns phase alignment on, so its bands add up flat;
+    /// the plotted sum (the bands' complex sum) follows polarity, gain and the alignment.
+    #[test]
+    fn raised_crossovers_are_phase_aligned_and_the_sum_shows_it() {
+        let (mut app, cfg) = test_app("aligned");
+        let g = crossover_doc(&mut app, Crossover::two_way(1));
+        app.set_native_setting(g, 1, 4);
+        let x = crossover_of(&app, g).clone();
+        assert!(x.phase_aligned && x.aligned());
+        assert!(app.build_ic().cells.iter().any(|c| c.cell_type == crossover::CLASS));
+        let corner = x.splits[0].low_pass.freq;
+        for f in [30.0, corner, 2000.0, 5000.0, 15_000.0] {
+            assert!(x.sum_response(f).db().abs() < 0.05, "{f} Hz");
+        }
+        let mut t = x.clone();
+        t.bands[1].invert = true;
+        assert!(t.sum_response(corner).db() < -10.0, "an inverted band notches the sum");
+        let mut t = x.clone();
+        t.bands[3].gain_db = 6.0;
+        assert!((t.sum_response(15_000.0).db() - 6.0).abs() < 0.2);
+        let parallel = Crossover { phase_aligned: false, ..x.clone() };
+        let dip = (1..400).map(|k| parallel.sum_response(20.0 * 1.02f64.powi(k)).db()).fold(0.0, f64::min);
+        assert!(dip < -1.0, "parallel sum dips {dip} dB");
         let _ = std::fs::remove_dir_all(cfg);
     }
 

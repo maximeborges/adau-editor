@@ -113,12 +113,6 @@ impl CrossoverDesign {
             _ => (Some(self.xo.high.freq), None),
         }
     }
-
-    /// Magnitude response (dB) of output band `band` at `f` Hz — the exact sections that compile
-    /// (band gain included; polarity does not change magnitude).
-    pub(crate) fn mag_db(&self, band: usize, f: f64) -> f64 {
-        self.xo.band_response_db(band, f)
-    }
 }
 
 /// On-disk forms of [`CrossoverDesign`]: the current one, and the per-band list written by

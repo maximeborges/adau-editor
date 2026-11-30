@@ -1337,7 +1337,7 @@ impl App {
             ui,
             ("xover_handle", self.nodes[i].id),
             &bands,
-            &|bi, f| design.mag_db(bi, f),
+            &|f| design.xo.band_responses(f),
             &handles,
         )
         .map(|(k, hz)| (corners[k].0, hz));
@@ -2655,14 +2655,19 @@ pub(crate) struct XoPlotBand {
     pub(crate) hi: Option<f64>,
 }
 
+/// The colour of a crossover plot's summed response.
+const XO_SUM_COLOR: Color32 = Color32::from_gray(235);
+
 /// A crossover's response plot: log frequency (10 Hz..20 kHz) by dB (−30..+20), each band's
-/// shaded passband and curve (`mag(band, f)`), and the corner `handles` (frequency, colour) on
-/// the 0 dB line. Returns the handle being dragged and the frequency it is dragged to.
+/// shaded passband and magnitude, the bands' sum (from their complex responses, so gains,
+/// polarity and phase all show), and the corner `handles` (frequency, colour) on the 0 dB line;
+/// below it, the sum's phase. `resp(f)` gives every band's complex response at `f` Hz. Returns
+/// the handle being dragged and the frequency it is dragged to.
 pub(crate) fn crossover_plot(
     ui: &mut egui::Ui,
     id: impl std::hash::Hash + std::fmt::Debug + Copy,
     bands: &[XoPlotBand],
-    mag: &dyn Fn(usize, f64) -> f64,
+    resp: &dyn Fn(f64) -> Vec<filter::Complex>,
     handles: &[(f64, Color32)],
 ) -> Option<(usize, f64)> {
     // Frequency axis (log) and dB axis bounds, matching SigmaStudio's crossover view.
@@ -2670,12 +2675,15 @@ pub(crate) fn crossover_plot(
     const F_MAX: f64 = 20_000.0;
     const DB_MIN: f64 = -30.0;
     const DB_MAX: f64 = 20.0;
-    // Reserve a plot area and paint into it.
+    const SAMPLES: usize = 220;
+    // Reserve the magnitude and phase areas and paint into them.
     let avail_w = ui.available_width();
-    let plot_h = 180.0;
-    let (rect, _resp) = ui.allocate_exact_size(Vec2::new(avail_w, plot_h), Sense::hover());
+    let (rect, _resp) = ui.allocate_exact_size(Vec2::new(avail_w, 180.0), Sense::hover());
+    let (phase_rect, _) = ui.allocate_exact_size(Vec2::new(avail_w, 64.0), Sense::hover());
     let p = ui.painter_at(rect);
+    let pp = ui.painter_at(phase_rect);
     p.rect_filled(rect, 3.0, Color32::from_rgb(24, 26, 32));
+    pp.rect_filled(phase_rect, 3.0, Color32::from_rgb(24, 26, 32));
 
     // log-frequency X mapping and dB Y mapping over the plot rect.
     let lf_min = F_MIN.log10();
@@ -2692,24 +2700,25 @@ pub(crate) fn crossover_plot(
         let t = (db - DB_MIN) / (DB_MAX - DB_MIN);
         rect.bottom() - t as f32 * rect.height()
     };
+    let py_of = |deg: f64| -> f32 {
+        phase_rect.center().y - (deg / 180.0) as f32 * (phase_rect.height() / 2.0 - 3.0)
+    };
 
     let grid = Color32::from_gray(60);
     let grid_lbl = Color32::from_gray(130);
+    let label = |p: &egui::Painter, pos: Pos2, align: egui::Align2, text: String, color: Color32| {
+        draw_text(p, pos, align, text, 9.0, 1.0, color, true);
+    };
     // vertical frequency grid at decade + 1-2-5 steps
     for &f in &[10.0, 20.0, 50.0, 100.0, 200.0, 500.0, 1000.0, 2000.0, 5000.0, 10000.0, 20000.0] {
         let x = x_of(f);
         p.line_segment([Pos2::new(x, rect.top()), Pos2::new(x, rect.bottom())], Stroke::new(1.0_f32, grid));
-        let lbl = if f >= 1000.0 { format!("{}k", (f / 1000.0) as i32) } else { format!("{}", f as i32) };
-        draw_text(
-            &p,
-            Pos2::new(x + 1.0, rect.bottom() - 1.0),
-            egui::Align2::LEFT_BOTTOM,
-            lbl,
-            9.0,
-            1.0,
-            grid_lbl,
-            true,
+        pp.line_segment(
+            [Pos2::new(x, phase_rect.top()), Pos2::new(x, phase_rect.bottom())],
+            Stroke::new(1.0_f32, grid),
         );
+        let lbl = if f >= 1000.0 { format!("{}k", (f / 1000.0) as i32) } else { format!("{}", f as i32) };
+        label(&p, Pos2::new(x + 1.0, rect.bottom() - 1.0), egui::Align2::LEFT_BOTTOM, lbl, grid_lbl);
     }
     // horizontal dB grid every 10 dB
     let mut db = DB_MIN;
@@ -2717,22 +2726,50 @@ pub(crate) fn crossover_plot(
         let y = y_of(db);
         let col = if (db).abs() < 0.01 { Color32::from_gray(90) } else { grid };
         p.line_segment([Pos2::new(rect.left(), y), Pos2::new(rect.right(), y)], Stroke::new(1.0_f32, col));
-        draw_text(
-            &p,
-            Pos2::new(rect.left() + 2.0, y - 1.0),
-            egui::Align2::LEFT_BOTTOM,
-            // The bottom edge carries the frequency labels; don't stack a dB label on them.
-            if db > DB_MIN + 0.1 { format!("{} dB", db as i32) } else { String::new() },
-            9.0,
-            1.0,
-            grid_lbl,
-            true,
-        );
+        // The bottom edge carries the frequency labels; don't stack a dB label on them.
+        if db > DB_MIN + 0.1 {
+            label(
+                &p,
+                Pos2::new(rect.left() + 2.0, y - 1.0),
+                egui::Align2::LEFT_BOTTOM,
+                format!("{} dB", db as i32),
+                grid_lbl,
+            );
+        }
         db += 10.0;
     }
+    // Phase grid: 0 and ±90°, labelled; ±180° are the edges.
+    for deg in [-90.0, 0.0, 90.0] {
+        let y = py_of(deg);
+        let col = if deg == 0.0 { Color32::from_gray(90) } else { grid };
+        pp.line_segment(
+            [Pos2::new(phase_rect.left(), y), Pos2::new(phase_rect.right(), y)],
+            Stroke::new(1.0_f32, col),
+        );
+        label(
+            &pp,
+            Pos2::new(phase_rect.left() + 2.0, y - 1.0),
+            egui::Align2::LEFT_BOTTOM,
+            format!("{deg:+}°").replace("+0", "0"),
+            grid_lbl,
+        );
+    }
+    // Drawn last over the phase curve, on a backing so the curve never hides it.
+    let phase_title = |pp: &egui::Painter| {
+        let galley = pp.layout_no_wrap("Phase of the sum".into(), egui::FontId::proportional(10.0), grid_lbl);
+        let pos = Pos2::new(phase_rect.right() - 5.0 - galley.size().x, phase_rect.top() + 2.0);
+        let back = Color32::from_rgba_unmultiplied(24, 26, 32, 230);
+        pp.rect_filled(Rect::from_min_size(pos, galley.size()).expand(2.0), 2.0, back);
+        pp.galley(pos, galley, grid_lbl);
+    };
 
-    // shaded passband + response curve per band
-    const SAMPLES: usize = 220;
+    // Every band's response at each plotted frequency, once.
+    let freqs: Vec<f64> =
+        (0..=SAMPLES).map(|s| 10f64.powf(lf_min + s as f64 / SAMPLES as f64 * (lf_max - lf_min))).collect();
+    let resps: Vec<Vec<filter::Complex>> = freqs.iter().map(|&f| resp(f)).collect();
+    let clamp_db = |db: f64| if db.is_finite() { db } else { DB_MIN - 5.0 }.clamp(DB_MIN - 5.0, DB_MAX + 5.0);
+
+    // shaded passband + magnitude per band
     for (bi, band) in bands.iter().enumerate() {
         let (col, lo, hi) = (band.color, band.lo, band.hi);
         let shade = Rect::from_min_max(
@@ -2740,14 +2777,39 @@ pub(crate) fn crossover_plot(
             Pos2::new(x_of(hi.unwrap_or(F_MAX).clamp(F_MIN, F_MAX)), y_of(0.0)),
         );
         p.rect_filled(shade, 0.0, Color32::from_rgba_unmultiplied(col.r(), col.g(), col.b(), 22));
-        let pts: Vec<Pos2> = (0..=SAMPLES)
-            .map(|s| {
-                let f = 10f64.powf(lf_min + s as f64 / SAMPLES as f64 * (lf_max - lf_min));
-                Pos2::new(x_of(f), y_of(mag(bi, f).clamp(DB_MIN - 5.0, DB_MAX + 5.0)))
+        let pts: Vec<Pos2> = freqs
+            .iter()
+            .zip(&resps)
+            .map(|(&f, r)| {
+                Pos2::new(x_of(f), y_of(clamp_db(r.get(bi).map_or(f64::NEG_INFINITY, |h| h.db()))))
             })
             .collect();
         p.add(egui::Shape::line(pts, Stroke::new(1.6_f32, col)));
     }
+    // The sum, over the bands, and its phase (wrapped to ±180°, the line broken at each wrap).
+    let sums: Vec<filter::Complex> = resps.iter().map(|r| r.iter().copied().sum()).collect();
+    let pts: Vec<Pos2> =
+        freqs.iter().zip(&sums).map(|(&f, h)| Pos2::new(x_of(f), y_of(clamp_db(h.db())))).collect();
+    p.add(egui::Shape::line(pts, Stroke::new(2.0_f32, XO_SUM_COLOR)));
+    let mut run: Vec<Pos2> = Vec::new();
+    let mut last = None;
+    for (&f, h) in freqs.iter().zip(&sums) {
+        let deg = h.phase_deg();
+        if last.is_some_and(|l: f64| (deg - l).abs() > 180.0) {
+            pp.add(egui::Shape::line(std::mem::take(&mut run), Stroke::new(1.6_f32, XO_SUM_COLOR)));
+        }
+        if h.abs() > 1e-6 {
+            run.push(Pos2::new(x_of(f), py_of(deg)));
+            last = Some(deg);
+        }
+    }
+    pp.add(egui::Shape::line(run, Stroke::new(1.6_f32, XO_SUM_COLOR)));
+    phase_title(&pp);
+    // Legend: the sum's line and name in the top-right corner.
+    let lx = rect.right() - 8.0;
+    let ly = rect.top() + 9.0;
+    p.line_segment([Pos2::new(lx - 46.0, ly), Pos2::new(lx - 30.0, ly)], Stroke::new(2.0_f32, XO_SUM_COLOR));
+    label(&p, Pos2::new(lx - 26.0, ly), egui::Align2::LEFT_CENTER, "Sum".into(), XO_SUM_COLOR);
 
     // ---- draggable corner-frequency handles on the 0 dB line (Link Enable moves the partner) ----
     let y0 = y_of(0.0);

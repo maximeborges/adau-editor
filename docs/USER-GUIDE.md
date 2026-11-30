@@ -337,23 +337,40 @@ buttons to change their number of inputs, outputs or channels.
   coefficients on the DSP. Its outputs are grouped by channel (stereo 2-way: Low 1, High 1, Low 2,
   High 2), so changing the way count renumbers them; wires stay on their channel and band. A
   stereo 6-way crossover fills all 12 outputs of the ADAU1701; see the instruction budget below.
-  Linkwitz-Riley bands meet at −6 dB, but with more than two ways the bands don't add back to a
-  perfectly flat sum near the corners (each band is only its own two filters, as in SigmaStudio's
-  3-way): the closer the corners, the larger the deviation (about 0.1 dB at 250 Hz / 3 kHz, about
-  1.3 dB at the 4-way's starting corners, 120 Hz, 600 Hz and 3.5 kHz).
 
-  | Ways | Instructions per channel, Linkwitz-Riley 24 (single / double precision) | Linkwitz-Riley 48 |
-  |---|---|---|
-  | 2 | 30 / 42 | 58 / 82 |
-  | 3 | 59 / 83 | 115 / 163 |
-  | 4 | 88 / 124 | 172 / 244 |
-  | 5 | 117 / 165 | 229 / 325 |
-  | 6 | 146 / 206 | 286 / 406 |
+  The plot shows each band in its colour and, in white, the **Sum**: what the bands add up to when
+  the speaker's drivers play together (ignoring the drivers themselves), with every band's gain,
+  Invert and phase taken into account. Below it, the phase of the sum. An inverted band, a gain or
+  a corner moved apart shows up there at once.
 
-  The program holds 1016 instructions in all.
+  **Phase-aligned** (3 ways and more): the bands add up to a flat sum. Without it, Linkwitz-Riley
+  bands still meet at −6 dB at each corner, but with three or more ways the bands further away
+  add in a different phase and the sum dips between close corners (−4.7 dB around 150 Hz for a
+  4-way at 80 Hz, 200 Hz and 1.2 kHz; about 1.3 dB at the 4-way's starting corners, 120 Hz,
+  600 Hz and 3.5 kHz). Phase-aligned, the lower bands get a little extra phase shift so they line
+  up with the higher ones: the sum is flat (within 0.05 dB) and only its phase turns, like a
+  2-way's. It is on when you raise a crossover from 2 ways to more; crossovers from older projects
+  keep it off, so they sound as before. It needs Linkwitz-Riley slopes, the same on both sides of
+  every corner (otherwise it is greyed out); with Linkwitz-Riley 12 or 36, invert every other
+  band, as you would on a 2-way. The bands above the second one are very slightly steeper below
+  their low corner (they also pass through the lower corners' high-passes): typically under
+  0.1 dB down to their −6 dB point with corners two octaves apart, up to 0.6 dB with corners an
+  octave apart. It takes a little more DSP time (below).
+
+  | Ways | Instructions per channel, Linkwitz-Riley 24 (single / double precision) | Phase-aligned | Linkwitz-Riley 48 |
+  |---|---|---|---|
+  | 2 | 30 / 42 | (same) | 58 / 82 |
+  | 3 | 59 / 83 | 66 / 93 | 115 / 163 |
+  | 4 | 88 / 124 | 109 / 154 | 172 / 244 |
+  | 5 | 117 / 165 | 159 / 225 | 229 / 325 |
+  | 6 | 146 / 206 | 216 / 306 | 286 / 406 |
+
+  The program holds 1016 instructions in all. A phase-aligned stereo 6-way with Linkwitz-Riley 48
+  everywhere in double precision doesn't fit (single precision or 5 ways do).
 - **Crossover (SigmaStudio)** cells (under **Show SigmaStudio cells**): SigmaStudio's 2-way and
   3-way crossovers, each edge with its own type, corner and gain, plus Invert where SigmaStudio
-  offers it. **Link Enable** ties neighbouring corners together. **Channels** (1–8) splits several
+  offers it; the plot shows the Sum and its phase too. **Link Enable** ties neighbouring corners
+  together. **Channels** (1–8) splits several
   signals with one cell, all channels sharing its settings; 1 channel is SigmaStudio's own
   crossover.
 - **EQ cells** and the **Parametric EQ (multi-band)**: per band choose peaking, shelves, low/high

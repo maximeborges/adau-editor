@@ -537,10 +537,14 @@ pub(crate) fn feed_open_inputs(ic: &mut Ic, zero: u32) {
         let pins: Vec<u16> = match c.boundary {
             Some(Boundary::Out { .. }) => vec![1],
             Some(Boundary::In { .. }) => Vec::new(),
+            // One template build per cell: `cell_pins` / `schematic_pin` would each build it
+            // again, per input, which dominated `build_ic` for documents of native blocks.
             None => {
-                let ins = compile::cell_pins(c).map_or(0, |(i, _)| i);
-                (0..ins as u16)
-                    .filter_map(|k| compile::schematic_pin(c, compile::PinId::In(k)).ok())
+                let layout = compile::pin_layout(c).unwrap_or_default();
+                let ins = layout.iter().filter(|p| matches!(p, compile::PinId::In(_))).count() as u16;
+                (0..ins)
+                    .filter_map(|k| layout.iter().position(|&p| p == compile::PinId::In(k)))
+                    .map(|i| i as u16 + 1)
                     .collect()
             }
         };

@@ -127,6 +127,10 @@ pub struct WireDoc {
     pub to: PinDoc,
     pub elbow: bool,
     pub bend: Option<f32>,
+    /// A 90° wire's explicit route in world coordinates (see `Wire::route`); empty = the single
+    /// vertical placed by `bend`.
+    #[serde(default)]
+    pub route: Vec<f32>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -337,12 +341,14 @@ mod tests {
                     to: PinDoc { node: 1, pin: 0 },
                     elbow: true,
                     bend: None,
+                    route: Vec::new(),
                 },
                 WireDoc {
                     from: PinDoc { node: 1, pin: 0 },
                     to: PinDoc { node: 2, pin: 0 },
                     elbow: false,
                     bend: Some(0.3),
+                    route: vec![10.0, 20.0, 30.0],
                 },
             ],
             HardwareDoc { emit_registers: true, registers: vec![RegisterDoc { addr: 0x081C, value: 0x1C }] },
@@ -357,6 +363,7 @@ mod tests {
         assert_eq!(back.to_bytes(), p.to_bytes());
         assert_eq!(back.nodes.len(), 3);
         assert_eq!(back.wires[1].bend, Some(0.3));
+        assert_eq!(back.wires[1].route, [10.0, 20.0, 30.0]);
         assert!(matches!(&back.nodes[1].kind, KindDoc::Cell { class } if class == "EQ1940Single"));
     }
 

@@ -18,7 +18,7 @@ fn add(app: &mut App, kind: Kind, x: f32) -> usize {
 }
 
 fn wire(app: &mut App, from: PinAddr, to: PinAddr) {
-    app.wires.push(Wire { from, to, elbow: false, bend: None });
+    app.wires.push(Wire { from, to, elbow: false, bend: None, route: Vec::new() });
 }
 
 /// In ch0 → EQ1940Single (`b`) → DAC0; returns the EQ node.

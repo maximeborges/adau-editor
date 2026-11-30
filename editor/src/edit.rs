@@ -217,6 +217,7 @@ impl App {
             .filter_map(|mut w| {
                 w.from.node = *id_map.get(&w.from.node)?;
                 w.to.node = *id_map.get(&w.to.node)?;
+                crate::route::translate_route(&mut w.route, offset);
                 Some(w)
             })
             .collect();

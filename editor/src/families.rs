@@ -1063,7 +1063,7 @@ mod tests {
         app.add_node_at(Kind::Out { digout: 9 }, Pos2::new(400.0, 80.0));
         assert_eq!((app.nodes[1].ins, app.nodes[1].outs), (2, 2));
         for (from, to) in [((0, 0), (1, 0)), ((0, 1), (1, 1)), ((1, 0), (2, 0)), ((1, 1), (3, 0))] {
-            app.wires.push(Wire { from, to, elbow: false, bend: None });
+            app.wires.push(Wire { from, to, elbow: false, bend: None, route: Vec::new() });
         }
         let (fam, _) = general_curve_family(&lim.default).unwrap();
         app.nodes[1].gcurve = Some(sigma100::curves::GeneralCurve::compressor(fam, -20.0, 4.0, false));
@@ -1112,10 +1112,22 @@ mod tests {
                     app.add_node_at(Kind::Cell(from.to_string()), Pos2::new(200.0, 0.0));
                     app.add_node_at(Kind::Out { digout: 8 }, Pos2::new(400.0, 0.0));
                     if app.nodes[1].ins > 0 {
-                        app.wires.push(Wire { from: (0, 0), to: (1, 0), elbow: false, bend: None });
+                        app.wires.push(Wire {
+                            from: (0, 0),
+                            to: (1, 0),
+                            elbow: false,
+                            bend: None,
+                            route: Vec::new(),
+                        });
                     }
                     if app.nodes[1].outs > 0 {
-                        app.wires.push(Wire { from: (1, 0), to: (2, 0), elbow: false, bend: None });
+                        app.wires.push(Wire {
+                            from: (1, 0),
+                            to: (2, 0),
+                            elbow: false,
+                            bend: None,
+                            route: Vec::new(),
+                        });
                     }
                     app.swap_class(1, to);
                     assert!(matches!(&app.nodes[1].kind, Kind::Cell(c) if c == to), "{id}: {from} → {to}");

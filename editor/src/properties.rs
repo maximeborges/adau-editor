@@ -182,9 +182,10 @@ impl App {
                         self.wires[wi].elbow = elbow;
                     }
                     if self.wires[wi].elbow {
-                        ui.add_enabled_ui(self.wires[wi].bend.is_some(), |ui| {
-                            if ui.button("Re-center elbow").on_hover_text("Drag the elbow's vertical segment on the canvas to move it").clicked() {
-                                self.wires[wi].bend = None;
+                        let w = &mut self.wires[wi];
+                        ui.add_enabled_ui(w.bend.is_some() || !w.route.is_empty(), |ui| {
+                            if ui.button("Reset route").on_hover_text("Back to one centred vertical. On the canvas, drag a segment to move it; dragging the segment next to a pin adds two corners").clicked() {
+                                (w.bend, w.route) = (None, Vec::new());
                             }
                         });
                     }

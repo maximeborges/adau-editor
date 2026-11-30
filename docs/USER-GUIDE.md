@@ -31,7 +31,10 @@ The window has four areas:
 4. **Wire** by dragging from an output pin (right edge of a cell, blue) to an input pin (left edge,
    green). An output can feed several inputs; an input takes one wire (wiring into an input that already has
    one replaces it). Click a wire to select it
-   (Del removes it); drag a selected wire's vertical segment to re-route it.
+   (Del removes it). Double-click a wire to switch it between straight and 90° routing. Drag any
+   segment of a selected 90° wire to move it; dragging the segment next to a pin adds two corners
+   there, so a wire can take as many bends as it needs. Dragging a segment onto a parallel one merges
+   them away; **Reset route** in Properties goes back to a single centred bend.
 5. Press **Compile**. The status bar shows the data/coefficient RAM used, or an error such as
    `Multiplication (#7): input 1 ("Input") is not connected`; the cell at fault is selected.
 
@@ -487,6 +490,8 @@ Also available in **Help ▸ Keyboard & Mouse Shortcuts** (on macOS, Cmd replace
 | Double-click a sub-diagram, Esc | Open it, leave it |
 | Del | Delete selection |
 | Drag output pin → input pin | Wire two cells |
+| Double-click a wire | Straight / 90° routing |
+| Drag a selected wire's segment | Move it (next to a pin: add two corners) |
 | Left-drag on empty canvas | Box-select |
 | Right-drag | Pan |
 | Mouse wheel | Zoom |

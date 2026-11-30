@@ -72,8 +72,8 @@ fn rich_doc() -> project::ProjectFile {
     app.add_node_at(Kind::In { mode: InMode::I2s }, Pos2::ZERO);
     app.add_node_at(Kind::Out { digout: 8 }, Pos2::ZERO);
     let last = app.nodes.len();
-    app.wires.push(Wire { from: (last - 2, 0), to: (0, 0), elbow: true, bend: Some(0.3) });
-    app.wires.push(Wire { from: (0, 0), to: (last - 1, 0), elbow: false, bend: None });
+    app.wires.push(Wire { from: (last - 2, 0), to: (0, 0), elbow: true, bend: Some(0.3), route: Vec::new() });
+    app.wires.push(Wire { from: (0, 0), to: (last - 1, 0), elbow: false, bend: None, route: Vec::new() });
     // A sub-diagram nested in another, with ports (parent links, slots, labels).
     app.sel_nodes = vec![0, 3];
     app.group_selection();
@@ -233,7 +233,13 @@ fn hostile_documents_load_and_render() {
         for _ in 0..r.below(6) {
             let pin = |r: &mut Rng| project::PinDoc { node: r.below(20) as u32, pin: r.next() as u16 };
             let (from, to) = (pin(&mut r), pin(&mut r));
-            doc.wires.push(project::WireDoc { from, to, elbow: r.chance(50), bend: Some(r.value() as f32) });
+            doc.wires.push(project::WireDoc {
+                from,
+                to,
+                elbow: r.chance(50),
+                bend: Some(r.value() as f32),
+                route: Vec::new(),
+            });
         }
         for _ in 0..r.below(4) {
             doc.hardware

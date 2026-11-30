@@ -438,13 +438,19 @@ impl App {
                     self.nodes[idx].params = vec![b.b0, b.b1, b.b2, b.adau_a1(), b.adau_a2()];
                 }
             }
-            self.wires.push(Wire { from: (prev, 0), to: (idx, 0), elbow: true, bend: None });
+            self.wires.push(Wire {
+                from: (prev, 0),
+                to: (idx, 0),
+                elbow: true,
+                bend: None,
+                route: Vec::new(),
+            });
             prev = idx;
             x += dx;
         }
         let out = self.nodes.len();
         self.add_node_at(Kind::Out { digout: 8 }, Pos2::new(x, y));
-        self.wires.push(Wire { from: (prev, 0), to: (out, 0), elbow: true, bend: None });
+        self.wires.push(Wire { from: (prev, 0), to: (out, 0), elbow: true, bend: None, route: Vec::new() });
 
         self.sel_nodes.clear();
         self.needs_fit = true;

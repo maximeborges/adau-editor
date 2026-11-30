@@ -42,6 +42,7 @@ mod properties;
 #[cfg(test)]
 #[path = "../../engine/tests/common/re_testdata.rs"]
 mod re_testdata;
+mod route;
 mod selector;
 mod settings;
 mod simulation;
@@ -196,7 +197,7 @@ struct App {
     sel_wires: Vec<usize>,                   // selected wire indices
     marquee: Option<(Pos2, Pos2)>,           // active left-drag selection box (screen coords)
     drag_wire: Option<(usize, usize, bool)>, // in-progress wire drag: (node, pin, is_output)
-    elbow_drag: Option<usize>,               // wire index whose elbow is being dragged (selected wire only)
+    route_drag: Option<route::RouteDrag>,    // a selected wire's segment being dragged
     filter: String,
     status: String,
     /// The status string last rendered — compared each frame to detect a change (→ flash the bar).
@@ -416,7 +417,7 @@ impl App {
             sel_wires: Vec::new(),
             marquee: None,
             drag_wire: None,
-            elbow_drag: None,
+            route_drag: None,
             filter: String::new(),
             status: format!("{} cells available. Drop cells, wire pins, Compile.", ncells),
             status_shown: String::new(),
@@ -536,8 +537,8 @@ impl App {
         self.nodes[1].pos = Pos2::new(620.0, 170.0);
         self.nodes[2].pos = Pos2::new(840.0, 170.0);
         self.nodes[1].params = vec![0.986212, -1.972424, 1.972234, 1.0, -1.0];
-        self.wires.push(Wire { from: (0, 4), to: (1, 0), elbow: true, bend: None }); // In P5 → EQ in
-        self.wires.push(Wire { from: (1, 0), to: (2, 0), elbow: true, bend: None }); // EQ out → Out in
+        self.wires.push(Wire { from: (0, 4), to: (1, 0), elbow: true, bend: None, route: Vec::new() }); // In P5 → EQ in
+        self.wires.push(Wire { from: (1, 0), to: (2, 0), elbow: true, bend: None, route: Vec::new() }); // EQ out → Out in
         self.sel_nodes = vec![2];
         self.needs_fit = true;
         self.compile();
@@ -1031,8 +1032,8 @@ mod tests {
         app.add_node_at(Kind::Cell("MultAlg".into()), Pos2::new(0.0, 0.0));
         let culprit = app.nodes.len() - 1;
         // Two wires driving the same input (an open input is fine: it compiles as SigmaStudio does).
-        app.wires.push(Wire { from: (0, 0), to: (culprit, 0), elbow: false, bend: None });
-        app.wires.push(Wire { from: (0, 1), to: (culprit, 0), elbow: false, bend: None });
+        app.wires.push(Wire { from: (0, 0), to: (culprit, 0), elbow: false, bend: None, route: Vec::new() });
+        app.wires.push(Wire { from: (0, 1), to: (culprit, 0), elbow: false, bend: None, route: Vec::new() });
         app.sel_nodes.clear();
         app.compile();
         assert!(app.status.starts_with("Compile error:"), "{}", app.status);

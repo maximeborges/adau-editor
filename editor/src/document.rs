@@ -154,7 +154,9 @@ pub(crate) fn resolve_wires(
             index.get(&w.from.node).map(|&i| (i, w.from.pin as usize)).filter(|&(i, p)| p < nodes[i].outs);
         let to = index.get(&w.to.node).map(|&i| (i, w.to.pin as usize)).filter(|&(i, p)| p < nodes[i].ins);
         match (from, to) {
-            (Some(from), Some(to)) => out.push(Wire { from, to, elbow: w.elbow, bend: w.bend }),
+            (Some(from), Some(to)) => {
+                out.push(Wire { from, to, elbow: w.elbow, bend: w.bend, route: w.route })
+            }
             _ => dropped += 1,
         }
     }
@@ -248,7 +250,13 @@ impl App {
         let wires = self
             .wires
             .iter()
-            .map(|w| WireDoc { from: pin(w.from), to: pin(w.to), elbow: w.elbow, bend: w.bend })
+            .map(|w| WireDoc {
+                from: pin(w.from),
+                to: pin(w.to),
+                elbow: w.elbow,
+                bend: w.bend,
+                route: w.route.clone(),
+            })
             .collect();
         let hardware = HardwareDoc {
             emit_registers: self.hw.emit_registers,
@@ -319,7 +327,7 @@ impl App {
         self.sel_wires.clear();
         self.marquee = None;
         self.drag_wire = None;
-        self.elbow_drag = None;
+        self.route_drag = None;
         let ids: Vec<u32> = self.nodes.iter().map(|n| n.id).collect();
         self.popups.retain(|id| ids.contains(id));
         self.compile();
@@ -337,7 +345,7 @@ impl App {
         self.sel_wires.clear();
         self.marquee = None;
         self.drag_wire = None;
-        self.elbow_drag = None;
+        self.route_drag = None;
         self.popups.clear();
         self.last = None;
         self.on_device.clear();
@@ -667,7 +675,13 @@ mod tests {
         app.add_node_at(Kind::Cell("AdderAlg".into()), Pos2::new(50.0, 60.0));
         let adder = app.nodes.len() - 1;
         app.apply_repeat(adder, 4);
-        app.wires.push(Wire { from: (1, 0), to: (adder, 3), elbow: false, bend: Some(0.25) });
+        app.wires.push(Wire {
+            from: (1, 0),
+            to: (adder, 3),
+            elbow: false,
+            bend: Some(0.25),
+            route: Vec::new(),
+        });
         app.hw.emit_registers = !app.hw.emit_registers;
 
         let bytes = app.to_doc().to_bytes();
@@ -702,7 +716,13 @@ mod tests {
             let pos = Pos2::new((i % 20) as f32 * 150.0, (i / 20) as f32 * 120.0);
             app.add_node_at(Kind::Cell(kinds[i % kinds.len()].into()), pos);
             if i > 0 && app.nodes[i - 1].outs > 0 && app.nodes[i].ins > 0 {
-                app.wires.push(Wire { from: (i - 1, 0), to: (i, 0), elbow: false, bend: None });
+                app.wires.push(Wire {
+                    from: (i - 1, 0),
+                    to: (i, 0),
+                    elbow: false,
+                    bend: None,
+                    route: Vec::new(),
+                });
             }
         }
         app.saved_sig = app.doc_sig();
@@ -745,12 +765,14 @@ mod tests {
             to: project::PinDoc { node: 99, pin: 0 },
             elbow: false,
             bend: None,
+            route: Vec::new(),
         });
         doc.wires.push(project::WireDoc {
             from: project::PinDoc { node: 1, pin: 7 },
             to: project::PinDoc { node: 2, pin: 0 },
             elbow: false,
             bend: None,
+            route: Vec::new(),
         });
         let mut loaded = App::new();
         assert_eq!(loaded.apply_doc(doc), 2);

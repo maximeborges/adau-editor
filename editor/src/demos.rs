@@ -158,7 +158,7 @@ fn add(app: &mut App, kind: Kind, x: f32, y: f32) -> usize {
 }
 
 fn wire(app: &mut App, from: PinAddr, to: PinAddr) {
-    app.wires.push(Wire { from, to, elbow: true, bend: None });
+    app.wires.push(Wire { from, to, elbow: true, bend: None, route: Vec::new() });
 }
 
 /// The port node of switch `s` on `input` side, `slot`, in `case`.

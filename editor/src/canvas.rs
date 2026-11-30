@@ -163,18 +163,6 @@ pub(crate) fn draw_text(
     p.add(shape);
 }
 
-/// Screen-space points describing a wire from output `a` to input `b`. Straight wires are the two
-/// endpoints; elbow wires add a vertical mid-segment (a → midX·a.y → midX·b.y → b) for 90° routing.
-/// `midx` is the vertical segment's screen X (None → midpoint between the pins).
-pub(crate) fn wire_points(a: Pos2, b: Pos2, elbow: bool, midx: Option<f32>) -> Vec<Pos2> {
-    if elbow && (a.y - b.y).abs() > 0.5 {
-        let mx = midx.unwrap_or((a.x + b.x) * 0.5);
-        vec![a, Pos2::new(mx, a.y), Pos2::new(mx, b.y), b]
-    } else {
-        vec![a, b]
-    }
-}
-
 impl App {
     /// Delete all selected nodes and wires (plus any wire touching a deleted node), then re-index.
     pub(crate) fn delete_selection(&mut self) {
@@ -210,10 +198,8 @@ impl App {
             if w.from.0 >= self.nodes.len() || w.to.0 >= self.nodes.len() || !self.in_scope(w.to.0) {
                 continue;
             }
-            let a = w2s(self.nodes[w.from.0].out_pin_pos(w.from.1));
-            let b = w2s(self.nodes[w.to.0].in_pin_pos(w.to.1));
-            let midx = w.bend.map(|t| a.x + t * (b.x - a.x));
-            let pts = wire_points(a, b, w.elbow, midx);
+            let Some(pts) = self.wire_points(w) else { continue };
+            let pts: Vec<Pos2> = pts.into_iter().map(w2s).collect();
             let d = pts.windows(2).map(|s| dist_point_segment(p, s[0], s[1])).fold(f32::MAX, f32::min);
             if d <= tol && best.is_none_or(|(_, bd)| d < bd) {
                 best = Some((wi, d));
@@ -346,38 +332,36 @@ impl App {
         let origin = cmin + self.pan;
         let w2s = |w: Pos2| origin + w.to_vec2() * z;
 
-        // wires (under nodes) — selected ones highlighted; 90° wires get a draggable elbow handle
+        // wires (under nodes) — selected ones highlighted; 90° wires get draggable segment handles
         for (wi, w) in self.wires.iter().enumerate() {
             if w.from.0 >= self.nodes.len() || w.to.0 >= self.nodes.len() || !self.in_scope(w.to.0) {
                 continue;
             }
-            let a = w2s(self.nodes[w.from.0].out_pin_pos(w.from.1));
-            let b = w2s(self.nodes[w.to.0].in_pin_pos(w.to.1));
+            let Some(pts) = self.wire_points(w) else { continue };
+            let pts: Vec<Pos2> = pts.into_iter().map(w2s).collect();
             let selected = self.sel_wires.contains(&wi);
             let (col, wdt) = if selected {
                 (Color32::from_rgb(120, 200, 255), 3.5 * z)
             } else {
                 (Color32::from_rgb(230, 200, 60), 2.0 * z)
             };
-            let midx = w.bend.map(|t| a.x + t * (b.x - a.x));
-            let pts = wire_points(a, b, w.elbow, midx);
-            for seg in pts.windows(2) {
-                painter.line_segment([seg[0], seg[1]], Stroke::new(wdt, col));
-            }
-            // Elbow grab handle — drawn ONLY on the selected wire (dragging is handled via `bg`
+            painter.add(egui::Shape::line(
+                route::rounded(&pts, route::CORNER_RADIUS * z),
+                Stroke::new(wdt, col),
+            ));
+            // Segment grab handles — drawn ONLY on the selected wire (dragging is handled via `bg`
             // below, not a widget, so it doesn't intercept clicks/double-clicks on the segment).
-            if selected && w.elbow && (a.y - b.y).abs() > 0.5 {
-                let mx = midx.unwrap_or((a.x + b.x) * 0.5);
-                let (y0, y1) = (a.y.min(b.y), a.y.max(b.y));
-                painter.circle_filled(
-                    Pos2::new(mx, (y0 + y1) * 0.5),
-                    (3.0 * z).clamp(3.0, 5.0),
-                    Color32::from_rgb(120, 200, 255),
-                );
-                if let Some(c) = cursor {
-                    if (c.x - mx).abs() <= 6.0 && c.y >= y0 && c.y <= y1 {
-                        ui.ctx().set_cursor_icon(egui::CursorIcon::ResizeHorizontal);
-                    }
+            if selected && w.elbow {
+                for s in pts.windows(2).filter(|s| s[0].distance(s[1]) > 12.0) {
+                    let mid = s[0] + (s[1] - s[0]) * 0.5;
+                    painter.circle_filled(mid, (3.0 * z).clamp(3.0, 5.0), Color32::from_rgb(120, 200, 255));
+                }
+                if let Some((_, horizontal)) = cursor.and_then(|c| self.route_segment_at(wi, c, &w2s)) {
+                    ui.ctx().set_cursor_icon(if horizontal {
+                        egui::CursorIcon::ResizeVertical
+                    } else {
+                        egui::CursorIcon::ResizeHorizontal
+                    });
                 }
             }
         }
@@ -674,51 +658,37 @@ impl App {
                     self.nodes[n].pos += d;
                 }
             }
+            self.translate_routes(&self.sel_nodes.clone(), d);
         }
 
-        // ---- LEFT-drag on empty space: drag the selected wire's elbow if the press lands on its
-        //      vertical segment, else marquee-select ----
+        // ---- LEFT-drag on empty space: drag a segment of the selected wire if the press lands on
+        //      it, else marquee-select. Hit-test where the button went down, not where the pointer
+        //      is once egui decides it's a drag (a few px later), or a quick drag misses the wire. ----
         if bg.drag_started_by(egui::PointerButton::Primary) {
-            self.elbow_drag = None;
-            // does the drag start on the selected wire's elbow vertical segment?
-            if let (Some(c), 1) = (cursor, self.sel_wires.len()) {
-                let wi = self.sel_wires[0];
-                if let Some(w) = self.wires.get(wi) {
-                    if w.elbow && w.from.0 < self.nodes.len() && w.to.0 < self.nodes.len() {
-                        let a = w2s(self.nodes[w.from.0].out_pin_pos(w.from.1));
-                        let b = w2s(self.nodes[w.to.0].in_pin_pos(w.to.1));
-                        if (a.y - b.y).abs() > 0.5 {
-                            let mx = w.bend.map(|t| a.x + t * (b.x - a.x)).unwrap_or((a.x + b.x) * 0.5);
-                            let (y0, y1) = (a.y.min(b.y), a.y.max(b.y));
-                            if (c.x - mx).abs() <= 6.0 && c.y >= y0 - 2.0 && c.y <= y1 + 2.0 {
-                                self.elbow_drag = Some(wi);
-                            }
-                        }
-                    }
+            let press = ui.input(|i| i.pointer.press_origin()).or(cursor);
+            self.route_drag = match (press, &self.sel_wires[..]) {
+                (Some(p), &[wi]) => {
+                    self.route_segment_at(wi, p, &w2s).and_then(|(seg, _)| self.begin_route_drag(wi, seg))
                 }
-            }
-            if self.elbow_drag.is_none() {
+                _ => None,
+            };
+            if self.route_drag.is_none() {
                 self.marquee = cursor.map(|c| (c, c));
             }
         }
         if bg.dragged_by(egui::PointerButton::Primary) {
-            if let Some(wi) = self.elbow_drag {
-                // slide the elbow, storing the position as a ratio between the pins
-                if let (Some(c), Some(w)) = (cursor, self.wires.get(wi)) {
-                    if w.from.0 < self.nodes.len() && w.to.0 < self.nodes.len() {
-                        let a = w2s(self.nodes[w.from.0].out_pin_pos(w.from.1));
-                        let b = w2s(self.nodes[w.to.0].in_pin_pos(w.to.1));
-                        let span = b.x - a.x;
-                        let t = if span.abs() > 1.0 { ((c.x - a.x) / span).clamp(0.0, 1.0) } else { 0.5 };
-                        self.wires[wi].bend = Some(t);
-                    }
+            if let Some(d) = self.route_drag {
+                if let Some(c) = cursor {
+                    self.drag_route(d, ((c - origin) / z).to_pos2(), z);
                 }
             } else if let (Some(m), Some(c)) = (self.marquee.as_mut(), cursor) {
                 m.1 = c;
             }
         }
         if bg.drag_stopped_by(egui::PointerButton::Primary) {
-            self.elbow_drag = None;
+            if let Some(d) = self.route_drag.take() {
+                self.end_route_drag(d);
+            }
         }
         if let Some((a, b)) = self.marquee {
             let r = Rect::from_two_pos(a, b);
@@ -814,7 +784,7 @@ impl App {
                     // An input takes exactly one signal (sum via an Adder/Mixer, not two wires):
                     // drop any existing wire into this input, then connect (i.e. replace).
                     self.wires.retain(|w| w.to != to);
-                    self.wires.push(Wire { from, to, elbow: true, bend: None });
+                    self.wires.push(Wire { from, to, elbow: true, bend: None, route: Vec::new() });
                 }
                 self.drag_wire = None;
             }

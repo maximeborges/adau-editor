@@ -568,7 +568,7 @@ mod tests {
     }
 
     fn wire(app: &mut App, from: PinAddr, to: PinAddr) {
-        app.wires.push(Wire { from, to, elbow: true, bend: None });
+        app.wires.push(Wire { from, to, elbow: true, bend: None, route: Vec::new() });
     }
 
     /// In → index mux (2 inputs, GPIO selector) → DAC0.

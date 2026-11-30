@@ -938,6 +938,11 @@ pub(crate) struct Wire {
     // (None = auto-centred at 0.5). Storing a ratio — not an absolute X — keeps the elbow
     // proportionally placed when either attached node moves. Draggable on the canvas.
     pub(crate) bend: Option<f32>,
+    // Explicit 90° route in world coordinates, alternating x, y, x, … (odd count): see
+    // `route::ortho_points`. Empty = one vertical placed by `bend`. Absolute rather than a ratio
+    // because several corners have no natural span to be proportional to; moving both ends together
+    // translates it (`App::translate_routes`).
+    pub(crate) route: Vec<f32>,
 }
 
 impl App {
@@ -1193,8 +1198,8 @@ mod tests {
             let eq = app.nodes.len() - 1;
             app.add_node_at(Kind::Out { digout: d }, Pos2::ZERO);
             let out = app.nodes.len() - 1;
-            app.wires.push(Wire { from: (0, 0), to: (eq, 0), elbow: false, bend: None });
-            app.wires.push(Wire { from: (eq, 0), to: (out, 0), elbow: false, bend: None });
+            app.wires.push(Wire { from: (0, 0), to: (eq, 0), elbow: false, bend: None, route: Vec::new() });
+            app.wires.push(Wire { from: (eq, 0), to: (out, 0), elbow: false, bend: None, route: Vec::new() });
         }
         let prog = compile::compile_ic(&app.build_ic()).expect("compiles");
         let _ = std::fs::remove_dir_all(cfg);
@@ -1239,12 +1244,24 @@ mod tests {
             app.add_node_at(Kind::Cell(e.class.clone()), Pos2::ZERO);
             let (ins, outs) = (app.nodes[1].ins, app.nodes[1].outs);
             for i in 0..ins {
-                app.wires.push(Wire { from: (0, i % IN_CHANNELS), to: (1, i), elbow: false, bend: None });
+                app.wires.push(Wire {
+                    from: (0, i % IN_CHANNELS),
+                    to: (1, i),
+                    elbow: false,
+                    bend: None,
+                    route: Vec::new(),
+                });
             }
             for o in 0..outs.min(12) {
                 app.add_node_at(Kind::Out { digout: o as u16 }, Pos2::ZERO);
                 let out = app.nodes.len() - 1;
-                app.wires.push(Wire { from: (1, o), to: (out, 0), elbow: false, bend: None });
+                app.wires.push(Wire {
+                    from: (1, o),
+                    to: (out, 0),
+                    elbow: false,
+                    bend: None,
+                    route: Vec::new(),
+                });
             }
             if let Err(err) = compile::compile_ic(&app.build_ic()) {
                 failures.push(format!("{}: {err}", e.class));
@@ -1381,8 +1398,8 @@ mod tests {
         app.add_node_at(Kind::In { mode: InMode::I2s }, Pos2::ZERO);
         app.add_node_at(Kind::Cell("MultCtrlDelGrowAlg".into()), Pos2::ZERO);
         app.add_node_at(Kind::Out { digout: 8 }, Pos2::ZERO);
-        app.wires.push(Wire { from: (0, 0), to: (1, 0), elbow: false, bend: None });
-        app.wires.push(Wire { from: (1, 0), to: (2, 0), elbow: false, bend: None });
+        app.wires.push(Wire { from: (0, 0), to: (1, 0), elbow: false, bend: None, route: Vec::new() });
+        app.wires.push(Wire { from: (1, 0), to: (2, 0), elbow: false, bend: None, route: Vec::new() });
         let short = compile::compile_ic(&app.build_ic()).unwrap().data_used;
         app.nodes[1].max_delay = Some(1000);
         let long = compile::compile_ic(&app.build_ic()).unwrap().data_used;
@@ -1400,8 +1417,8 @@ mod tests {
         app.add_node_at(Kind::In { mode: InMode::I2s }, Pos2::ZERO);
         app.add_node_at(Kind::Cell("MultCtrlDelGrowAlg".into()), Pos2::ZERO);
         app.add_node_at(Kind::Out { digout: 8 }, Pos2::ZERO);
-        app.wires.push(Wire { from: (0, 0), to: (1, 0), elbow: false, bend: None });
-        app.wires.push(Wire { from: (1, 0), to: (2, 0), elbow: false, bend: None });
+        app.wires.push(Wire { from: (0, 0), to: (1, 0), elbow: false, bend: None, route: Vec::new() });
+        app.wires.push(Wire { from: (1, 0), to: (2, 0), elbow: false, bend: None, route: Vec::new() });
         let base = compile::compile_ic(&app.build_ic()).unwrap().data_used;
         let set_delay = |app: &mut App, samples: f64| {
             app.nodes[1].controls[0] = samples;
@@ -1488,12 +1505,24 @@ mod tests {
             let (ins, outs) = (app.nodes[i].ins, app.nodes[i].outs);
             let src = app.nodes.len() - 1;
             for k in 0..ins {
-                app.wires.push(Wire { from: (src, k % IN_CHANNELS), to: (i, k), elbow: false, bend: None });
+                app.wires.push(Wire {
+                    from: (src, k % IN_CHANNELS),
+                    to: (i, k),
+                    elbow: false,
+                    bend: None,
+                    route: Vec::new(),
+                });
             }
             for o in 0..outs {
                 app.add_node_at(Kind::Out { digout: o as u16 }, Pos2::ZERO);
                 let out = app.nodes.len() - 1;
-                app.wires.push(Wire { from: (i, o), to: (out, 0), elbow: false, bend: None });
+                app.wires.push(Wire {
+                    from: (i, o),
+                    to: (out, 0),
+                    elbow: false,
+                    bend: None,
+                    route: Vec::new(),
+                });
             }
             compile::compile_ic(&app.build_ic()).unwrap_or_else(|e| panic!("{class}: {e}"));
         }

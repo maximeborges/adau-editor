@@ -130,6 +130,7 @@ pub(crate) fn document_from_import(
             to: PinDoc { node: to.cell, pin: tp },
             elbow: true,
             bend: None,
+            route: Vec::new(),
         });
     }
     let mut hw = HardwareConfig::default();

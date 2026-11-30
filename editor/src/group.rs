@@ -400,7 +400,7 @@ impl App {
         // Container pins come from its ports: lay them out before wiring the container.
         self.refresh_groups();
         for (from, to) in extra {
-            self.wires.push(Wire { from, to, elbow: true, bend: None });
+            self.wires.push(Wire { from, to, elbow: true, bend: None, route: Vec::new() });
         }
         self.sel_nodes = vec![g];
         self.sel_wires.clear();
@@ -683,7 +683,7 @@ mod tests {
         for (from, to) in
             [((0, 0), (1, 0)), ((1, 0), (2, 0)), ((2, 0), (4, 0)), ((1, 0), (3, 0)), ((3, 0), (5, 0))]
         {
-            app.wires.push(Wire { from, to, elbow: true, bend: None });
+            app.wires.push(Wire { from, to, elbow: true, bend: None, route: Vec::new() });
         }
     }
 

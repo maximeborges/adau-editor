@@ -857,7 +857,9 @@ mod tests {
         app.apply_repeat(mux, 4); // select + 3 inputs
         let out = add(&mut app, Kind::Out { digout: 8 }, 400.0);
         let dc = add(&mut app, Kind::Cell("DCInpAlg".into()), -200.0);
-        let w = |app: &mut App, from, to| app.wires.push(Wire { from, to, elbow: true, bend: None });
+        let w = |app: &mut App, from, to| {
+            app.wires.push(Wire { from, to, elbow: true, bend: None, route: Vec::new() })
+        };
         w(&mut app, (dc, 0), (mux, 0));
         for k in 0..3 {
             w(&mut app, (inp, k), (mux, k + 1));
@@ -942,9 +944,9 @@ mod tests {
         let out = add(&mut app, Kind::Out { digout: 8 }, 400.0);
         app.set_mux_selector(mux, Selector { mode: SelectorMode::Panel, active: 1, ..Default::default() });
         for k in 0..2 {
-            app.wires.push(Wire { from: (inp, k), to: (mux, k), elbow: true, bend: None });
+            app.wires.push(Wire { from: (inp, k), to: (mux, k), elbow: true, bend: None, route: Vec::new() });
         }
-        app.wires.push(Wire { from: (mux, 0), to: (out, 0), elbow: true, bend: None });
+        app.wires.push(Wire { from: (mux, 0), to: (out, 0), elbow: true, bend: None, route: Vec::new() });
         let p = app.dspproj_project();
         let e = dspproj::export(&p, "panel").unwrap();
         assert!(!e.warnings.iter().any(|w| w.contains("left out")), "{:?}", e.warnings);
@@ -1054,15 +1056,27 @@ mod tests {
         app.set_mux_selector(mux, sel);
         let shown = app.nodes[mux].select_shown();
         if let Some(dc) = dc {
-            app.wires.push(Wire { from: (dc, 0), to: (mux, 0), elbow: true, bend: None });
+            app.wires.push(Wire { from: (dc, 0), to: (mux, 0), elbow: true, bend: None, route: Vec::new() });
         }
         let width = mux_width(class);
         for p in 0..3 * width {
-            app.wires.push(Wire { from: (inp, p), to: (mux, p + shown), elbow: true, bend: None });
+            app.wires.push(Wire {
+                from: (inp, p),
+                to: (mux, p + shown),
+                elbow: true,
+                bend: None,
+                route: Vec::new(),
+            });
         }
         for ch in 0..width {
             let out = add(app, Kind::Out { digout: 8 + ch as u16 }, 400.0);
-            app.wires.push(Wire { from: (mux, ch), to: (out, 0), elbow: true, bend: None });
+            app.wires.push(Wire {
+                from: (mux, ch),
+                to: (out, 0),
+                elbow: true,
+                bend: None,
+                route: Vec::new(),
+            });
         }
         mux
     }

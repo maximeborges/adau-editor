@@ -387,6 +387,12 @@ Compatible lowering; the cost ratchet (savings printed with `--nocapture`); pres
 
 Preset: **Delay**. A whole-sample delay, write-first, so a delay of 0 is a wire.
 
+## Compressor, limiter, noise gate (`Native.Compressor`, `native/compressor.rs`)
+
+Presets: **Compressor** (RMS, 4:1 above -20 dB, soft knee), **Limiter** (peak, 100:1 above -1 dB,
+200 dB/s recovery), **Noise gate** (peak, 1:10 expansion below -60 dB, 50 ms hold). Milestone N9
+step 1; all class A.
+
 | Setting | Kind | Meaning |
 |---|---|---|
 | `channels` (1..=8) | structural | inputs = outputs = channels |
@@ -456,6 +462,70 @@ not `x` samples; the obsolete `MultCtrlFracDelGrowAlg` adds a few samples on top
 `N = 8`). A native block
 needs that semantics confirmed (SigmaStudio's own output or a board) before it can say what its
 `delay` setting means.
+
+| `detector` (`Rms` / `Peak`) | structural | SigmaStudio's RMS or peak detector code |
+| `linked` | structural | one detector for every channel, or one per channel (ignored at 1 channel) |
+| `post_gain` | structural | SigmaStudio's post-gain stage (4 instructions per channel) |
+| `threshold_db`, `ratio`, `soft_knee`, `gate_db`, `gate_ratio` | tunable | the curve: 1:1, `ratio`:1 above the threshold, 1:`gate_ratio` below the gate |
+| `breakpoints` | tunable | 3+ free-form `(in dB, out dB)` points replace the parametric curve |
+| `rms_tc_dbps`, `hold_ms`, `decay_dbps` | tunable | SigmaStudio's RMS TC (RMS only), Hold and Decay |
+| `post_gain_db` | tunable | the post gain |
+
+- **Which SigmaStudio cells**: the "Lower Range, Standard Resolution" family, the cells every
+  other dynamics cell varies on:
+  - RMS: `MonoNoPostGain`, `MonoAlg` (post gain), `TwoChannelSingleDetectAlgNoGainFix`,
+    `TwoChannelSingleDetectAlgFix` (post gain);
+  - peak: `MonoChannelSingleDetectNoPost2prec`, `TwoChannelSingleDetectNoPost2prec`,
+    `TwoChannelSingleDetect2prec` (post gain).
+
+  Left out (checkbox-only): external detector / gain-output variants, full range (-90…+24 dB),
+  hi-resolution, combo, fast release, attack-hold-decay, the "Standard" three-breakpoint curve and
+  `limiterAlg`'s fixed curve; they are other cells, not settings of these.
+- **Body**: SigmaStudio's code verbatim per detector (RMS: double-precision one-pole mean square,
+  `db`; peak: `x²/4`, `db`; then hold, decay and the interpolated table lookup), then per channel
+  `gain × input` (and twice `√post gain`). **Linked** detection is SigmaStudio's stereo rule
+  extended to N: RMS detects the channels' mean (`2_POW_M1` at two channels, a ROM `2^-k` at 2^k,
+  else a `link` = 1/N coefficient), peak the largest `x²` (the stereo cell's compare-and-skip,
+  chained). Per-channel detectors are N copies of the mono code. With one channel, or two linked,
+  the program and parameter RAM are the SigmaStudio cell's word for word (tested); a mono peak
+  with post gain has no SigmaStudio cell.
+- **Curve**: `curves::GeneralCurve` (SigmaStudio's general compressor control, `SoftCurve` with a
+  75 % or 1 % knee) from the breakpoints or from threshold / ratio / gate, packed in the
+  detector's layout: RMS `[g0, g0, g1..g32]` (34 words, `GeneralCompressor`), peak `[g0..g32]` (33,
+  `CompressorPeak`). Scalars: SigmaStudio's own `rms_tc`, `post_gain_sqrt`, `hold_samples`,
+  `decay_rate` formulas.
+- **Shared words**: one table and one set of time constants for every detector, where N
+  SigmaStudio cells carry N copies (34 + 3 words instead of 37·N for N per-channel RMS detectors).
+- **Coefficients**: `curve_0..curve_33` (RMS) / `curve_0..curve_32` (peak), then `rms_tc` (RMS),
+  `post_gain`, `hold`, `decay`, `link`: `Compressor1_curve_0`, `Compressor2_decay`.
+- **Controls**: Threshold, Ratio, Soft knee, Gate, Gate ratio (each rewrites the table; setting
+  one drops free-form breakpoints), RMS TC (RMS), Hold, Decay, Post Gain (with a post gain).
+- **Reference**: one channel or per channel: `MonoNoPostGain` / `MonoAlg` /
+  `MonoChannelSingleDetectNoPost2prec` per channel; linked stereo: the stereo cell; linked beyond
+  two channels (no SigmaStudio cell): RMS `SingleCtrlMixer1940` (1/N) →
+  `N_ChannelStereoDetectInNoGainB`, peak `AbsMaxAlg` → `MonoChannelSeparateDetectNoPost2prec` per
+  channel. A post gain the cell lacks is two `Gain1940AlgNS` at `√gain` per channel.
+- **Replaces**: `MonoNoPostGain`, `MonoAlg`, `TwoChannelSingleDetectAlgNoGainFix`,
+  `TwoChannelSingleDetectAlgFix`, `MonoChannelSingleDetectNoPost2prec`,
+  `TwoChannelSingleDetectNoPost2prec`, `TwoChannelSingleDetect2prec`; functionally (linked N
+  channels) `N_ChannelStereoDetectInNoGainB` and `MonoChannelSeparateDetectNoPost2prec` fed by a
+  mixer / abs-max.
+- **Simulator**: the static curve depends on the simulator's `db` model (`1 + log2(v)/32`,
+  [SIMULATOR.md](SIMULATOR.md)); a sine of amplitude A sits at `6·log2(A)` ≈ dBFS peak on the
+  curve's axis for both detectors.
+- **Cost**: the reference cells' instructions and data (fewer where the reference needs a mixer,
+  an abs-max or post-gain cells); parameter words one cell's worth whatever the channel count.
+- **Tests** (`engine/tests/native_dynamics.rs`): class A at 1, 2, 3 and 8 channels × RMS / peak ×
+  linked / per channel × post gain, over bursts that attack, hold and decay, across three Live
+  edits (threshold, ratio, hold, decay; free-form breakpoints, knee, RMS TC, post gain; gate) as
+  `param_diff`s; the SigmaStudio cells word for word; hazard-clean; the static curve measured in
+  the simulator against `curves.rs` (RMS and peak, compressor / limiter / gate curves, ±0.05 dB);
+  hold and decay from a step response, linked ducking; one table for N channels; tunables keep
+  `same_layout`; the `spi_map` snapshot; serde; Compatible lowering = the hand-built SigmaStudio
+  design; cost ratchet; bad settings are errors.
+- **Next steps**: N-channel detection modes SigmaStudio doesn't have (class C: sum / max of RMS,
+  per-channel RMS then max), attack smoothing (`MonoExtraDetectAttackHoldDecay_B`), external
+  detector input (side-chain) and gain output pins, full-range / hi-res tables, lookahead.
 
 ## Adding a block: checklist
 

@@ -67,7 +67,7 @@ pub(crate) fn control_like(class: &str, k: usize, label: String, coeffs: Vec<usi
 
 /// A `'static` unit string ([`NativeControl::unit`]) for a reference control's unit.
 fn unit(u: &str) -> Option<&'static str> {
-    ["dB", "FS", "Hz", "ms"].into_iter().find(|k| *k == u)
+    ["dB", "dB/s", "FS", "Hz", "ms"].into_iter().find(|k| *k == u)
 }
 
 /// An on / off control (mute, invert): 0 = off, 1 = on, no unit.

@@ -79,7 +79,7 @@ native versions exist).
 | N6 | Mixer, Crossfade, Mux, Demux (`Native.Mixer`, `Native.Crossfade`, `Native.Mux`, `Native.Demux`) | N2 | engine ✅ / editor ⏳ |
 | N7 | Delay ([NATIVE.md](NATIVE.md#delay-nativedelay-nativedelayrs)), Fractional delay | N2 | Delay: engine ✅ / editor ⏳ · Fractional delay ⏳ (control semantics unconfirmed) |
 | N8 | Sources | N2 | ⏳ |
-| N9 | Dynamics (port SigmaStudio bodies first, then linked N-ch) | N2 | ⏳ |
+| N9 | Dynamics: `Native.Compressor` (RMS / peak, linked N-ch, gate via the curve; [NATIVE.md](NATIVE.md#compressor-limiter-noise-gate-nativecompressor-nativecompressorrs)); next: side-chain, attack, other N-ch detection | N2 | engine step 1 ✅ / editor ⏳ |
 | N10 | GPIO in/out, Aux ADC, Meter tap, Signal detect, Compare, Min/Max | N2 | ⏳ |
 | N11 | Switch / Case and selectors emit native Mux / GPIO code | N6, N10 | ⏳ |
 | S1 | Hazard-aware NOP elision in Optimised mode, opt-in until hardware tests pass ([OPTIMISER.md](OPTIMISER.md#nop-elision-opt-in)) | H1 | ✅ (default on after HARDWARE-TEST-PLAN §9.8) |

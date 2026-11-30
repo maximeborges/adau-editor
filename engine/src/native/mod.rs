@@ -13,6 +13,7 @@
 
 mod channels;
 pub mod clipper;
+pub mod compressor;
 pub mod crossfade;
 pub mod dc;
 pub mod delay;
@@ -26,6 +27,7 @@ pub mod polarity;
 pub mod volume;
 
 pub use clipper::Clipper;
+pub use compressor::{Compressor, Detector};
 pub use crossfade::Crossfade;
 pub use dc::Dc;
 pub use delay::Delay;
@@ -84,6 +86,8 @@ pub enum NativeBlock {
     Demux(Demux),
     /// [`Delay`]: N-channel write-first whole-sample delay, one shared or N per-channel delays.
     Delay(Delay),
+    /// [`Compressor`]: N-channel compressor / limiter / gate, RMS or peak, linked or per channel.
+    Compressor(Compressor),
 }
 
 /// Default settings of a block with the given channel count.
@@ -106,6 +110,7 @@ const REGISTRY: &[(&str, DefaultFn)] = &[
     (mux::MUX_CLASS, |channels| NativeBlock::Mux(Mux { channels, ..Mux::default() })),
     (mux::DEMUX_CLASS, |channels| NativeBlock::Demux(Demux { channels, ..Demux::default() })),
     (delay::CLASS, |channels| NativeBlock::Delay(Delay { channels, ..Delay::default() })),
+    (compressor::CLASS, compressor::compressor_preset),
 ];
 
 /// A toolbox entry that places a registered class with preset settings. Several entries can share
@@ -156,6 +161,9 @@ pub const PRESETS: &[Preset] = &[
     },
     Preset { label: "Demux", class: mux::DEMUX_CLASS, build: REGISTRY[11].1 },
     Preset { label: "Delay", class: delay::CLASS, build: REGISTRY[12].1 },
+    Preset { label: "Compressor", class: compressor::CLASS, build: compressor::compressor_preset },
+    Preset { label: "Limiter", class: compressor::CLASS, build: compressor::limiter_preset },
+    Preset { label: "Noise gate", class: compressor::CLASS, build: compressor::gate_preset },
 ];
 
 /// Every registered native class, in toolbox order.
@@ -186,6 +194,7 @@ impl NativeBlock {
             NativeBlock::Mux(m) => m,
             NativeBlock::Demux(d) => d,
             NativeBlock::Delay(g) => g,
+            NativeBlock::Compressor(g) => g,
         }
     }
 
@@ -205,6 +214,7 @@ impl NativeBlock {
             NativeBlock::Mux(m) => m,
             NativeBlock::Demux(d) => d,
             NativeBlock::Delay(g) => g,
+            NativeBlock::Compressor(g) => g,
         }
     }
 

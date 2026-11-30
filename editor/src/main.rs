@@ -33,6 +33,7 @@ mod hardware_panel;
 mod history;
 mod import;
 mod monitor;
+mod native;
 mod node;
 mod pins;
 mod project;
@@ -755,6 +756,13 @@ impl App {
                 // Synthetic aux-ADC input: a source cell carrying its channel in params[0]; the
                 // engine's cell_template generates the `coeff[AUX_ADC_ch]` read body.
                 Kind::Cell(n) if is_hw_input(n) => Some(ic.add(n, node.params.clone())),
+                // Native blocks compile from their settings (the engine lowers them to SigmaStudio
+                // cells in Compatible mode). An unsupported placeholder goes in without settings,
+                // so the compile reports it on this node instead of silently dropping it.
+                Kind::Cell(n) if sigma100::native::is_native(n) => Some(match &node.native {
+                    Some(b) => ic.add_native(b.clone()),
+                    None => ic.add(n, Vec::new()),
+                }),
                 // crossover cells carry a design (engine generates their biquad body from it);
                 // all other cells (incl. EQ + first-order, whose coeffs are already baked into
                 // params) use add.
@@ -848,14 +856,16 @@ impl App {
             let mut mode = self.compiler;
             ui.radio_value(&mut mode, CompilerMode::Compatible, "Compatible (SigmaStudio-exact)").on_hover_text(
                 "SigmaStudio's own cell code, byte for byte: what SigmaStudio itself would build. \
-                 The safe default.",
+                 Native blocks are built as the SigmaStudio cells they replace, so every parameter \
+                 name and address is SigmaStudio's. The safe default.",
             );
             ui.radio_value(&mut mode, CompilerMode::Optimised, "Optimised").on_hover_text(
                 "Fewer instructions and RAM words for the same sound: shared crossfades (stereo / multi-output \
                  clickless muxes), fused GPIO selectors, unused cells dropped; a Delay of 0 samples is a true \
                  pass-through (SigmaStudio's delay plays stale data at 0). Checked against Compatible in a \
-                 DSP simulator, not by SigmaStudio. Parameter addresses differ from Compatible (external \
-                 controllers must use this program's map).",
+                 DSP simulator, not by SigmaStudio. Native blocks use their own code (e.g. a linked Gain \
+                 takes one parameter word for all its channels). Parameter names and addresses differ \
+                 from Compatible (external controllers must use this program's map).",
             );
             if mode != self.compiler {
                 self.compiler = mode;

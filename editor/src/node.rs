@@ -136,6 +136,12 @@ pub(crate) struct Node {
     pub(crate) selector: Option<Selector>,
     /// Names of an index multiplexer's inputs (one per selectable input; empty = default).
     pub(crate) input_labels: Vec<String>,
+    /// A native block's settings (`Native.*` cells, see `native.rs`); `None` for everything else
+    /// and for an unsupported placeholder.
+    pub(crate) native: Option<sigma100::native::NativeBlock>,
+    /// An unsupported native block's settings exactly as loaded (a block from a newer version),
+    /// written back unchanged on save.
+    pub(crate) native_raw: Option<project::RawValue>,
 }
 
 impl Node {
@@ -268,6 +274,8 @@ impl Node {
             switch: None,
             selector: None,
             input_labels: Vec::new(),
+            native: None,
+            native_raw: None,
         }
     }
 
@@ -727,6 +735,12 @@ impl Node {
             }
             Kind::PortIn { .. } | Kind::PortOut { .. } => self.label.clone(),
             Kind::Cell(_) if !self.label.is_empty() => self.label.clone(),
+            Kind::Cell(n) if self.is_native_placeholder() => {
+                format!("{} (unsupported)", n.strip_prefix(sigma100::native::PREFIX).unwrap_or(n))
+            }
+            Kind::Cell(_) if self.native.is_some() => {
+                crate::native::native_title(self.native.as_ref().unwrap())
+            }
             Kind::Cell(n) if is_multiband_eq(n) => "Parametric EQ".to_string(),
             Kind::Cell(n) if is_aux_adc_input(n) => {
                 let ch = self.params.first().copied().unwrap_or(0.0) as u16;
@@ -849,6 +863,20 @@ impl Node {
                 let label = if active { format!("▶ {name}") } else { name.clone() };
                 let state = if active { ", the selected input" } else { "" };
                 (label, format!("{n} input {} “{name}”{state} (P{pn})", k + 1))
+            }
+            Kind::Cell(n) if sigma100::native::is_native(n) => {
+                let pn = App::engine_pin(self, is_input, p);
+                let side = if is_input { "input" } else { "output" };
+                let label = self
+                    .native
+                    .as_ref()
+                    .and_then(|b| {
+                        let (ins, outs) = b.generator().pins();
+                        (if is_input { ins } else { outs }).get(p).cloned()
+                    })
+                    .unwrap_or_else(|| format!("{} {}", if is_input { "In" } else { "Out" }, p + 1));
+                let title = self.title();
+                (label.clone(), format!("{title} {side}: {label} (P{pn})"))
             }
             Kind::Cell(n) if is_multiband_eq(n) => {
                 let pn = App::engine_pin(self, is_input, p);
@@ -1070,7 +1098,14 @@ impl App {
             switch: None,
             selector: None,
             input_labels: Vec::new(),
+            native: None,
+            native_raw: None,
         };
+        // A native block starts with its default settings; its pins and parameters follow them.
+        if let Kind::Cell(n) = &node.kind {
+            node.native = sigma100::native::NativeBlock::default_for(n, 1);
+        }
+        node.refresh_native();
         let input = matches!(node.kind, Kind::PortIn { .. });
         if let Kind::PortIn { slot } | Kind::PortOut { slot } = &mut node.kind {
             *slot = self.next_port_slot(node.parent, input);
@@ -1165,6 +1200,10 @@ impl App {
             return p;
         }
         match &node.kind {
+            // Native blocks number their inputs first, then their outputs (`native::lower` relies on
+            // it); their pin counts come from their settings, not a class-wide layout.
+            Kind::Cell(class) if sigma100::native::is_native(class) && is_input => (pin + 1) as u16,
+            Kind::Cell(class) if sigma100::native::is_native(class) => (node.ins + pin + 1) as u16,
             Kind::Cell(class) => sigma100::support::schematic_pin(class, node.repeat, is_input, pin),
             _ if is_input => (pin + 1) as u16,
             _ => (node.ins + pin + 1) as u16,

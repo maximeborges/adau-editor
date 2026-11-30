@@ -51,17 +51,35 @@ everything. Left-drag on empty canvas draws a selection box; drag a cell by its 
 
 ### Which cells are offered
 
-By default the Toolbox only lists cells that compile on the ADAU1701. Cells SigmaStudio keeps only
-for old projects, and cells this version cannot build yet, appear greyed out when you tick
-**Show legacy & unsupported**; hovering one explains why. Cells written for other Analog Devices
-chips (e.g. AD1940 hardware-volume gains, the reverbs) are never listed.
+The Toolbox mixes two kinds of blocks:
+
+- **Native blocks** are adau-editor's own, with their own code generators: one block takes any
+  channel count and shares its settings across channels where that makes sense. They are listed
+  first in their category. So far there is one, **Gain** (Gain & Mute): 1 to 8 channels, one
+  shared gain (**Linked**, one parameter word) or one gain per channel. Its Properties show its
+  settings (Channels, Linked) and one slider per gain; changing the channel count keeps the wires
+  of the channels that remain. More native blocks will follow (see
+  [internals/NATIVE-PLAN.md](internals/NATIVE-PLAN.md)).
+- **SigmaStudio cells**: SigmaStudio's own cells, compiled byte for byte as SigmaStudio does.
+
+By default the Toolbox only lists blocks that compile on the ADAU1701, and hides the SigmaStudio
+cells a native block fully replaces (Gain (no slew) → native Gain), cells SigmaStudio keeps only
+for old projects, duplicates of another cell, and cells this version cannot build yet. Tick
+**Show SigmaStudio cells** to list them, greyed; hovering one explains why it is hidden. Projects
+using them (yours, or imported from SigmaStudio, which always keep their SigmaStudio cells) load
+and compile either way. Cells written for other Analog Devices chips (e.g. AD1940 hardware-volume
+gains, the reverbs) are never listed.
+
+A project saved by a newer adau-editor may contain a native block this version doesn't know. It
+still opens: the block shows as "*Name* (unsupported)" with a "!" note, keeps its wires, and is
+saved back unchanged, but the project can't be compiled until you remove it or update.
 
 Star (☆) an entry to add it to Favorites.
 
 ### One entry, many variants
 
 Cells that SigmaStudio ships in many near-identical versions appear once. **Limiter / Compressor**
-covers every RMS, peak and peak+RMS limiter/compressor, and **Gain**, **Mute**, **Filter - 2nd
+covers every RMS, peak and peak+RMS limiter/compressor, and **Clickless Gain**, **Mute**, **Filter - 2nd
 order**, **Crossover**, **Mixer**, **Splitter**, the oscillators and others work the same way. The
 entry places a sensible default (for Limiter / Compressor: stereo RMS, 3:1 above -10 dB). Pick
 the exact variant in Properties: Detector, Channels, Curve, Range and so on for a limiter,
@@ -312,7 +330,9 @@ for node in project["nodes"]:
   length, so you can sweep it down to 0 during Live tuning as a parameter-only change (one extra
   instruction per Delay block).
 - **Compatible** builds exactly what SigmaStudio would, byte for byte (pick it to compare with a
-  SigmaStudio build). SigmaStudio's whole-sample
+  SigmaStudio build). Native blocks are built as the SigmaStudio cells they replace (a 2-channel
+  Gain as two Gain (no slew) cells), so every parameter name and address is SigmaStudio's; the
+  block's Properties say so. SigmaStudio's whole-sample
   Delay can't do 0: it reads its line before writing it, so at 0 it plays stale data (another
   cell's samples, or its own input ~43 ms late). The block gets a "!" note and a ⚠ next to the
   field; use 1 sample or Optimised. The Fractional Delay is a wire at 0 in both modes.
@@ -329,7 +349,9 @@ back, see [HARDWARE-TEST-PLAN.md](HARDWARE-TEST-PLAN.md#9-pipeline-rules)). The 
 tell the difference (it gives a NOP no effect either way).
 
 Optimised output has no SigmaStudio reference; it is checked against Compatible in a DSP simulator
-(same output, sample for sample). Things to know: parameter addresses differ from Compatible (an MCU
+(same output, sample for sample). Native blocks use their own code here, with their own parameter
+names (`Gain1_gain`, `Gain2_gain_ch3`, see [internals/NATIVE.md](internals/NATIVE.md)). Things to
+know: parameter addresses differ from Compatible (an MCU
 or ESP32 writing parameters by address must use the Optimised program's map), and meters on merged
 or dropped cells go away. Details: [internals/OPTIMISER.md](internals/OPTIMISER.md).
 
@@ -511,6 +533,6 @@ state (on Windows, also which driver it uses).
 | `no I2C device answered at 0x34` | The USBi works, but the board doesn't answer: check the cable to the board's control port and the board's power. |
 | **Live** or **Meters** won't switch on | The board isn't running the current program. Press **Download (live)** first. |
 | `Compile error: … is not connected` | Every input of a cell needs a wire; the cell at fault is selected. |
-| A cell you need isn't in the Toolbox | Tick **Show legacy & unsupported** and hover it to see why it's unavailable. |
+| A cell you need isn't in the Toolbox | Tick **Show SigmaStudio cells** and hover it to see why it's hidden. |
 | A file dialog doesn't appear (Linux) | The dialogs use the desktop portal (`xdg-desktop-portal`) or `zenity`; install one of them. |
 | Project won't open: "format version … not supported" | The file was saved by a different version of adau-editor. |

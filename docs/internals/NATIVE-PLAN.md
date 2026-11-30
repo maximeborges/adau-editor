@@ -42,6 +42,11 @@ Status markers: ✅ done · 🚧 in progress · ⏳ not started.
   default); a generic controls panel driven by the block's controls, reusing the existing EQ,
   crossover and curve editors; a native toolbox tree, with "Show SigmaStudio cells" replacing
   "Show legacy & unsupported". Later: **Convert to native**, simulator-verified, never automatic.
+  The toolbox migrates gradually: each block names the SigmaStudio classes it fully replaces
+  (`NativeInfo::replaces`), and only those are hidden by default.
+- **Later idea**: user-assigned coefficient names (a block named "Woofer trim" exporting
+  `Woofer_trim_gain`), instead of the per-class ordinal (`Gain1_gain`) that shifts when a block of
+  the same class is added before it.
 - **Compiler modes**: Compatible lowers native blocks to their SigmaStudio reference (exact,
   hardware-proven code); Optimised uses the generators, then the existing rewrites (which keep
   applying to SigmaStudio cells).
@@ -72,7 +77,7 @@ native versions exist).
 | M0 | Multi-corner wires; multi-channel crossover; export removal | – | ✅ |
 | H1 | Pipeline-hazard checker (`engine/src/hazard.rs`), corpus ratchet, NOP-mutation snapshot, `dis` annotations | – | ✅ |
 | N1 | Engine framework (`native/`, `NativeGen`, hooks, `reference()` lowering) + first block: Gain ([NATIVE.md](NATIVE.md)) | M0 | ✅ |
-| N2 | Editor framework (node / project fields, generic panel, native toolbox + checkbox, `build_ic`) | N1 | ⏳ |
+| N2 | Editor framework (node / project fields, generic panel, native toolbox + checkbox, `build_ic`) ([NATIVE.md](NATIVE.md#editor-side-editorsrcnativers)) | N1 | ✅ |
 | N3 | Gain family: Volume, Mute, Polarity, DC, Clipper ([NATIVE.md](NATIVE.md#gain-family-n3)), Output trim | N2 | engine ✅ (Output trim ⏳) · editor ⏳ |
 | N4 | EQ family: Parametric EQ, Filter, First-order, DC blocker, Tone (`Native.EQ` + presets, `Native.FirstOrder`) | N2 | engine ✅ / editor ⏳ |
 | N5 | Crossover as a native block (`Native.Crossover`: explicit `channels`, polarity folding, no input taps; [NATIVE.md](NATIVE.md#crossover-nativecrossover-nativecrossoverrs)) | N2 | engine ✅ / editor ⏳ |

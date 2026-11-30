@@ -3,20 +3,20 @@
 use super::*;
 
 /// The default Favorites set — a curated selection of genuinely-useful cells, all verified to exist
-/// in the catalog, plus the synthetic multi-band EQ.
+/// in the catalog, plus the synthetic multi-band EQ. Native blocks are keyed by preset label
+/// (`native:<label>`, see `toolbox::preset_key`).
 pub(crate) const DEFAULT_FAVORITES: &[&str] = &[
-    "family:gain",
-    "family:eq2",
-    "FistOrderSingle",
+    "native:Gain",
+    "native:Parametric EQ",
+    "native:First-order filter",
     MULTIBAND_EQ_CLASS,
-    "family:xover",
+    "native:Crossover 2-way",
     "MultAlg",
-    "AdderAlg",
-    "DCInpAlg",
-    "family:mute",
+    "native:Mixer 2→1",
+    "native:DC",
+    "native:Mute",
     "family:limiter",
 ];
-
 /// Path to the persisted UI preferences (`key=value` lines), alongside `favorites.txt`.
 pub(crate) fn ui_prefs_path() -> Option<std::path::PathBuf> {
     favorites_path().map(|p| p.with_file_name("ui.txt"))
@@ -271,7 +271,8 @@ pub(crate) fn load_favorites() -> Vec<String> {
 }
 
 /// Parse `favorites.txt`; a favorited family member (from before families existed) becomes its
-/// family entry, listed once.
+/// family entry, and a native class name (from before presets existed) its default preset, listed
+/// once.
 fn favorites_from(text: &str) -> Vec<String> {
     let mut favs: Vec<String> = Vec::new();
     for key in text.lines().map(str::trim).filter(|l| !l.is_empty() && !l.starts_with('#')).map(toolbox_key) {
@@ -363,6 +364,9 @@ mod tests {
         let favs =
             favorites_from("Gain1940AlgNS\nSWGain1940DBAlg\nMultAlg\n# note\nfamily:mute\nMuteNoSlewAlg\n");
         assert_eq!(favs, ["family:gain", "MultAlg", "family:mute"]);
+        // A native class saved by a build without presets becomes its default preset.
+        let favs = favorites_from("Native.Gain\nnative:Gain\nNative.EQ\nnative:Tone\n");
+        assert_eq!(favs, ["native:Gain", "native:Parametric EQ", "native:Tone"]);
     }
 
     #[test]

@@ -668,11 +668,13 @@ impl App {
     pub(crate) fn switch_budget(&self, s: usize) -> Option<(Vec<[u32; 3]>, [u32; 3])> {
         let d = self.nodes[s].switch.as_ref()?;
         let last = self.last.as_ref()?;
-        let owners = self.cell_owners();
+        let owners = self.compiled_cell_owners();
         let mut cases = vec![[0u32; 3]; d.cases.len()];
         let mut mux = [0u32; 3];
-        for (k, cost) in last.cell_cost.iter().enumerate() {
-            let Some(&i) = owners.get(k).filter(|&&i| i != NO_NODE) else { continue };
+        // By cell id, not position: the optimiser drops cells and Compatible lowering of native
+        // blocks adds some, so the program's cells don't line up with `cell_owners`.
+        for cost in &last.cell_cost {
+            let Some(&i) = owners.get(cost.cell as usize).filter(|&&i| i != NO_NODE) else { continue };
             let words = [cost.instructions as u32, cost.data as u32, cost.coeffs as u32];
             let slot =
                 if i == s { Some(&mut mux) } else { self.case_within(s, i).and_then(|c| cases.get_mut(c)) };

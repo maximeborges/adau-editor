@@ -273,11 +273,7 @@ impl App {
         if let Some(sp) = bg.dnd_release_payload::<Spawn>() {
             if let Some(c) = cursor {
                 let world = ((c - (cmin + self.pan)) / self.zoom).to_pos2();
-                let digout = self.next_free_digout();
-                self.add_node_at((*sp).clone().into_kind(digout), world);
-                if matches!(*sp, Spawn::Switch) {
-                    self.make_switch(self.nodes.len() - 1);
-                }
+                self.spawn_at((*sp).clone(), world);
             }
         }
         // Only when the canvas itself is under the pointer (not a window floating over it).

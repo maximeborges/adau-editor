@@ -28,6 +28,7 @@ pub(crate) const SC_SAVE_AS: egui::KeyboardShortcut =
 pub(crate) fn node_from_doc(mut d: project::NodeDoc) -> Node {
     use project::KindDoc;
     fold_mux_doc(&mut d);
+    let native = d.native.take();
     let kind = match d.kind {
         KindDoc::Input => Kind::In { mode: InMode::I2s },
         KindDoc::Output { digout } => Kind::Out { digout },
@@ -100,7 +101,10 @@ pub(crate) fn node_from_doc(mut d: project::NodeDoc) -> Node {
         }),
         selector: d.selector.filter(|_| mux),
         input_labels: if mux { d.input_labels } else { Vec::new() },
+        native: None,
+        native_raw: None,
     };
+    node.load_native(native);
     node.sanitize_selector();
     // Older files don't say how the curve was edited: a curve that isn't threshold/ratio-shaped was
     // drawn point by point.
@@ -250,6 +254,11 @@ impl App {
                 switch: n.switch.clone(),
                 selector: n.selector.clone(),
                 input_labels: n.input_labels.clone(),
+                native: n
+                    .native
+                    .clone()
+                    .map(NativeDoc::Known)
+                    .or_else(|| n.native_raw.clone().map(NativeDoc::Unknown)),
             })
             .collect();
         let pin = |(ni, p): PinAddr| PinDoc { node: self.nodes[ni].id, pin: p as u16 };
@@ -304,6 +313,7 @@ impl App {
         self.fix_scope();
         let index: std::collections::HashMap<u32, usize> =
             self.nodes.iter().enumerate().map(|(i, n)| (n.id, i)).collect();
+        crate::native::fit_placeholder_pins(&mut self.nodes, &index, &doc.wires);
         let (wires, dropped) = resolve_wires(&self.nodes, &index, doc.wires);
         self.wires = wires;
         let mut hw = HardwareConfig::default();

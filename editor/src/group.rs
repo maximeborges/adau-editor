@@ -252,9 +252,33 @@ impl App {
         ids
     }
 
-    /// The node index of engine cell `id` (a switch for its muxes).
+    /// The node index of engine cell `id` (a switch for its muxes), whichever compiler built it
+    /// (see [`App::compiled_cell_owners`]).
     pub(crate) fn node_of_cell(&self, id: u32) -> Option<usize> {
-        self.cell_owners().get(id as usize).copied().filter(|&i| i < self.nodes.len())
+        self.compiled_cell_owners().get(id as usize).copied().filter(|&i| i < self.nodes.len())
+    }
+
+    /// The node owning each cell id of the compiled program: [`App::cell_owners`], plus, in
+    /// Compatible mode, the extra SigmaStudio cells native blocks are lowered to
+    /// (`sigma100::native::lower`). The first reference cell keeps the native node's id; the others
+    /// take fresh ids after every `build_ic` id (which are `0..cell_owners().len()`), in emission
+    /// order, so they are appended here in the same order.
+    pub(crate) fn compiled_cell_owners(&self) -> Vec<usize> {
+        let mut owners = self.cell_owners();
+        if self.compiler != CompilerMode::Compatible {
+            return owners;
+        }
+        let mut seen = std::collections::HashSet::new();
+        let mut extra = Vec::new();
+        for &i in &owners {
+            let Some(b) = self.nodes.get(i).and_then(|n| n.native.as_ref()) else { continue };
+            if seen.insert(i) {
+                let n = b.generator().reference().ic.cells.len().saturating_sub(1);
+                extra.extend(std::iter::repeat_n(i, n));
+            }
+        }
+        owners.extend(extra);
+        owners
     }
 
     /// Show the diagram holding node `i` (e.g. to point at a compile error inside a sub-diagram).

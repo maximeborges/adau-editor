@@ -116,6 +116,133 @@ pub struct NodeDoc {
     /// Names of an index multiplexer's inputs (empty = default).
     #[serde(default)]
     pub input_labels: Vec<String>,
+    /// A native block's settings (`Native.*` cells only; see [`NativeDoc`]).
+    #[serde(default)]
+    pub native: Option<NativeDoc>,
+}
+
+/// A native block's settings as stored: `sigma100::native::NativeBlock`'s own encoding
+/// (`{"Gain": {...}}`), or, when this build can't read it (a block or a settings shape from a
+/// newer version), the value exactly as it was in the file. The node then loads as an unsupported
+/// placeholder and saving writes the value back unchanged, so opening and saving a newer project
+/// never loses its blocks. Untagged: decoding tries the known blocks first.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(untagged)]
+pub enum NativeDoc {
+    Known(sigma100::native::NativeBlock),
+    Unknown(RawValue),
+}
+
+/// Any MessagePack value, kept as decoded so it re-encodes to the same bytes (integer signs and
+/// float widths are preserved; `rmp_serde` writes every integer in its shortest form, as it did
+/// when the file was written). Used for data this build can't interpret but must not lose.
+#[derive(Debug, Clone, PartialEq)]
+pub enum RawValue {
+    Nil,
+    Bool(bool),
+    /// Non-negative integers (MessagePack `uint` and positive fixints).
+    U64(u64),
+    /// Negative integers.
+    I64(i64),
+    F32(f32),
+    F64(f64),
+    Str(String),
+    Bin(Vec<u8>),
+    Seq(Vec<RawValue>),
+    Map(Vec<(RawValue, RawValue)>),
+}
+
+impl Serialize for RawValue {
+    fn serialize<S: serde::Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+        use serde::ser::{SerializeMap, SerializeSeq};
+        match self {
+            RawValue::Nil => s.serialize_unit(),
+            RawValue::Bool(b) => s.serialize_bool(*b),
+            RawValue::U64(v) => s.serialize_u64(*v),
+            RawValue::I64(v) => s.serialize_i64(*v),
+            RawValue::F32(v) => s.serialize_f32(*v),
+            RawValue::F64(v) => s.serialize_f64(*v),
+            RawValue::Str(v) => s.serialize_str(v),
+            RawValue::Bin(v) => s.serialize_bytes(v),
+            RawValue::Seq(v) => {
+                let mut seq = s.serialize_seq(Some(v.len()))?;
+                for x in v {
+                    seq.serialize_element(x)?;
+                }
+                seq.end()
+            }
+            RawValue::Map(v) => {
+                let mut map = s.serialize_map(Some(v.len()))?;
+                for (k, x) in v {
+                    map.serialize_entry(k, x)?;
+                }
+                map.end()
+            }
+        }
+    }
+}
+
+impl<'de> Deserialize<'de> for RawValue {
+    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<RawValue, D::Error> {
+        struct V;
+        impl<'de> serde::de::Visitor<'de> for V {
+            type Value = RawValue;
+            fn expecting(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+                f.write_str("any MessagePack value")
+            }
+            fn visit_unit<E>(self) -> Result<RawValue, E> {
+                Ok(RawValue::Nil)
+            }
+            fn visit_none<E>(self) -> Result<RawValue, E> {
+                Ok(RawValue::Nil)
+            }
+            fn visit_some<D: serde::Deserializer<'de>>(self, d: D) -> Result<RawValue, D::Error> {
+                RawValue::deserialize(d)
+            }
+            fn visit_bool<E>(self, v: bool) -> Result<RawValue, E> {
+                Ok(RawValue::Bool(v))
+            }
+            fn visit_u64<E>(self, v: u64) -> Result<RawValue, E> {
+                Ok(RawValue::U64(v))
+            }
+            fn visit_i64<E>(self, v: i64) -> Result<RawValue, E> {
+                Ok(if v >= 0 { RawValue::U64(v as u64) } else { RawValue::I64(v) })
+            }
+            fn visit_f32<E>(self, v: f32) -> Result<RawValue, E> {
+                Ok(RawValue::F32(v))
+            }
+            fn visit_f64<E>(self, v: f64) -> Result<RawValue, E> {
+                Ok(RawValue::F64(v))
+            }
+            fn visit_str<E>(self, v: &str) -> Result<RawValue, E> {
+                Ok(RawValue::Str(v.to_string()))
+            }
+            fn visit_string<E>(self, v: String) -> Result<RawValue, E> {
+                Ok(RawValue::Str(v))
+            }
+            fn visit_bytes<E>(self, v: &[u8]) -> Result<RawValue, E> {
+                Ok(RawValue::Bin(v.to_vec()))
+            }
+            fn visit_byte_buf<E>(self, v: Vec<u8>) -> Result<RawValue, E> {
+                Ok(RawValue::Bin(v))
+            }
+            fn visit_seq<A: serde::de::SeqAccess<'de>>(self, mut a: A) -> Result<RawValue, A::Error> {
+                let mut v = Vec::new();
+                while let Some(x) = a.next_element()? {
+                    v.push(x);
+                }
+                Ok(RawValue::Seq(v))
+            }
+            fn visit_map<A: serde::de::MapAccess<'de>>(self, mut a: A) -> Result<RawValue, A::Error> {
+                let mut v = Vec::new();
+                while let Some(kv) = a.next_entry()? {
+                    v.push(kv);
+                }
+                Ok(RawValue::Map(v))
+            }
+        }
+        d.deserialize_any(V)
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -289,6 +416,7 @@ mod tests {
                     switch: None,
                     selector: None,
                     input_labels: Vec::new(),
+                    native: None,
                 },
                 NodeDoc {
                     id: 1,
@@ -313,6 +441,7 @@ mod tests {
                     switch: None,
                     selector: None,
                     input_labels: Vec::new(),
+                    native: None,
                 },
                 NodeDoc {
                     id: 2,
@@ -337,6 +466,7 @@ mod tests {
                     switch: None,
                     selector: None,
                     input_labels: Vec::new(),
+                    native: None,
                 },
             ],
             vec![

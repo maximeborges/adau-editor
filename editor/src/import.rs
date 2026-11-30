@@ -112,6 +112,8 @@ pub(crate) fn document_from_import(
                 switch: None,
                 selector: None,
                 input_labels: Vec::new(),
+                // SigmaStudio projects keep their SigmaStudio cells (no automatic conversion).
+                native: None,
             }
         })
         .collect();

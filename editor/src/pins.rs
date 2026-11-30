@@ -383,7 +383,11 @@ impl App {
 
     /// The hardware warnings involving node `i`.
     pub(crate) fn node_hw_notes(&self, i: usize) -> Vec<String> {
-        self.hw_notes.iter().filter(|n| n.nodes.contains(&i)).map(|n| n.text.clone()).collect()
+        let mut notes: Vec<String> =
+            self.hw_notes.iter().filter(|n| n.nodes.contains(&i)).map(|n| n.text.clone()).collect();
+        // An unsupported native block (from a newer version) gets the same "!" badge.
+        notes.extend(self.native_note(i));
+        notes
     }
 
     /// Configure the MP pins node `i` reads for that use (GPIO input, debounced / aux ADC + the

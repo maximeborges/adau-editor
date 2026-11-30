@@ -25,9 +25,13 @@ and milestones are in [NATIVE-PLAN.md](NATIVE-PLAN.md).
   | `structure_key` | names everything the program depends on |
   | `controls`, `control_value`, `set_control` | user-facing controls (`NativeControl`, the sibling of `params::Control`), each naming the coefficients it writes |
   | `reference` | the equivalent SigmaStudio cell graph (`native::Reference`) |
+  | `settings`, `setting_value`, `set_setting` | structural settings (`NativeSetting`: count, flag or choice), for the editor's generic panel |
+  | `sanitize` | clamp settings from a corrupt or hand-edited file |
 
-- **Registry**: `native::REGISTRY` maps each class to a default-settings constructor
-  (`NativeBlock::default_for(class, channels)`, `native::classes()`). Blocks without a channel
+- **Registry**: `native::REGISTRY` lists every block (`NativeInfo`): class, display name,
+  description, the SigmaStudio classes it fully replaces in the toolbox (`replaces`,
+  `native::replaced_by`) and its default settings (`NativeBlock::default_for(class, channels)`,
+  `native::classes()`, `native::info`). Blocks without a channel
   count (the mixer) ignore it.
 - **Presets**: `native::PRESETS` lists toolbox entries (label, class, settings for a channel count).
   Several entries share a class, so variants that only differ in settings (Filter and Tone are
@@ -64,6 +68,54 @@ and milestones are in [NATIVE-PLAN.md](NATIVE-PLAN.md).
 - **Readback taps**: none yet. The first block with a tap (Meter tap, waiting for
   [LIVE-READBACK-PLAN.md](LIVE-READBACK-PLAN.md)) adds a generator method and its hook in
   `compile::readback_out_pins`.
+
+## Editor side (`editor/src/native.rs`)
+
+- **Node**: a native block is a `Kind::Cell("Native.<Name>")` node with `Node.native:
+  Option<NativeBlock>`. Its pins come from `pins()` (`Node::refresh_native`; inputs first, then
+  outputs, so `App::engine_pin` numbers them `P1..` without a class lookup) and its `params` mirror
+  `coeff_values()` (informational: the engine compiles from the settings). Coefficient names, where
+  the editor shows them, come from `compile::coeff_names` on a cell carrying the real settings
+  (`Node::native_coeff_names`), not from the class-wide `support::coeff_names`.
+- **Project file**: `NodeDoc.native: Option<NativeDoc>` (`#[serde(default)]`, so format v1 is
+  unchanged for older files). `NativeDoc` is untagged: `Known(NativeBlock)` in the block's own
+  encoding (`{"Gain": {...}}`), else `Unknown(RawValue)`, any MessagePack value kept exactly as
+  decoded (integer signs and float widths preserved, so it re-encodes to the same bytes). A block
+  this build can't read (a newer version's block, or a settings shape it can't parse) loads as an
+  **unsupported placeholder**: `Node.native = None`, the raw value in `Node.native_raw`, pins taken
+  from the wires saved with it (`fit_placeholder_pins`, growing only, at most 64), title
+  "*Name* (unsupported)" and a "!" note (`App::native_note`). `build_ic` adds it without settings,
+  so the compile fails on that node with "a native block this version doesn't know" instead of
+  dropping it; saving (and undo snapshots) write the raw value back unchanged. Known settings are
+  `sanitize()`d on load; settings on a non-native node are dropped, and a registered class without
+  usable settings starts from its defaults.
+- **`build_ic`**: `ic.add_native(settings)`. Compatible mode lowers it in the engine.
+- **Cell → node mapping**: `build_ic` ids are `0..cell_owners().len()`. Lowering keeps the native
+  cell's id for its first reference cell and gives the others fresh ids after that, in emission
+  order; `App::compiled_cell_owners` appends them (Compatible only), so `node_of_cell` (compile
+  errors, the switch budget, meters) maps every lowered cell back to its native node. The switch
+  budget now reads costs by cell id, not position.
+- **Panel** (`App::native_props`): generic, from the generator's metadata: structural settings
+  (`NativeGen::settings`: counts and choices as combos, flags as checkboxes; a change goes through
+  `App::set_native_setting`, which re-derives the pins and drops wires on removed pins) and
+  tunable controls (`NativeControl`: sliders with unit and range, through
+  `App::set_native_control`, so Live tuning sees a parameter-only diff). A note says how the
+  current compiler mode builds the block (Compatible: the SigmaStudio cells, with SigmaStudio's
+  names and addresses), and "Advanced" lists the coefficients.
+- **Toolbox**: native blocks are listed first in their category (`families::category`), with no
+  SigmaStudio folder. `NativeInfo::replaces` names the SigmaStudio classes a block fully covers;
+  those are hidden by default like legacy and duplicate cells, with a note naming the block. The
+  **Show SigmaStudio cells** checkbox (formerly "Show legacy & unsupported", same settings key)
+  lists all of them. Native Gain replaces only `Gain1940AlgNS`: the slewed and external-control
+  gains do something it doesn't, so the SigmaStudio gain family stays, retitled **Clickless Gain**
+  and placing its RC-slew variant. Imported SigmaStudio projects keep their SigmaStudio cells.
+- **Tests** (`editor/src/native.rs`): project round trips (1/2/8 channels, linked and unlinked,
+  identical bytes on re-save); the unknown-block placeholder (wires kept, compile error naming the
+  node, whole file and undo snapshot byte-identical); settings repair on load; channel removal
+  prunes only the removed channels' wires; both compiler modes simulate sample-identical to the
+  same document built from `Gain1940AlgNS` cells; lowered cells map back to their node; a gain
+  change is a one-word parameter diff. The fuzz `rich_doc` carries an unlinked 3-channel Gain (its
+  panel is rendered headlessly), and the toolbox tests cover the replaced cell and native entries.
 
 ## Coefficient names (`spi_map`)
 
@@ -806,7 +858,9 @@ pot** (log taper, 20 ms smoothing), **GPIO input**, **GPIO code** (MP0 + MP1 as 
 5. `reference()`: the SigmaStudio cells (local ids from 0), their internal nets, and where every
    native input and output lands.
 6. Register it: a `NativeBlock` variant, the `generator` / `generator_mut` arms, a `REGISTRY`
-   entry and its `PRESETS` entries.
+   entry (name, description, `replaces`: only SigmaStudio classes whose behaviour the block fully
+   covers) and its `PRESETS` entries, plus its toolbox category in the editor's
+   `families::category`.
 7. Tests in `engine/tests/native_<name>.rs`: simulator comparison with `reference()` (class A, B or
    C, stated), a mid-run `param_diff`, structure vs tunable, the `spi_map` snapshot, serde round trip
    and tolerance, Compatible lowering, the cost ratchet.

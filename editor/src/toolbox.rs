@@ -8,6 +8,9 @@ pub(crate) enum Spawn {
     In,
     Out,
     Cell(String),
+    /// A native block preset (index into `sigma100::native::PRESETS`): its class with the
+    /// preset's settings.
+    Native(usize),
     Group,
     Switch,
     PortIn,
@@ -21,6 +24,7 @@ impl Spawn {
             Spawn::In => Kind::In { mode: InMode::I2s },
             Spawn::Out => Kind::Out { digout },
             Spawn::Cell(n) => Kind::Cell(n),
+            Spawn::Native(p) => Kind::Cell(sigma100::native::PRESETS[p].class.to_string()),
             Spawn::Group | Spawn::Switch => Kind::Group,
             // the slot is assigned on creation (`App::add_node_at`)
             Spawn::PortIn => Kind::PortIn { slot: 0 },
@@ -29,7 +33,56 @@ impl Spawn {
     }
 }
 
+/// Favorites / reveal key prefix of a native preset entry (`native:<preset label>`).
+pub(crate) const NATIVE_KEY: &str = "native:";
+
+/// The toolbox key of native preset `p`.
+pub(crate) fn preset_key(p: usize) -> String {
+    format!("{NATIVE_KEY}{}", sigma100::native::PRESETS[p].label)
+}
+
+/// The preset a native class is listed under by default: its first (the registry default).
+fn default_preset(class: &str) -> Option<usize> {
+    sigma100::native::PRESETS.iter().position(|p| p.class == class)
+}
+
 impl App {
+    /// Place `sp` at `pos` (world coords): the node, a Switch's cases, a native preset's settings.
+    pub(crate) fn spawn_at(&mut self, sp: Spawn, pos: Pos2) {
+        let digout = self.next_free_digout();
+        self.add_node_at(sp.clone().into_kind(digout), pos);
+        self.spawned(sp);
+    }
+
+    /// Place `sp` near the centre of the view (a toolbox click).
+    pub(crate) fn spawn(&mut self, sp: Spawn) {
+        let digout = self.next_free_digout();
+        self.add_node(sp.clone().into_kind(digout));
+        self.spawned(sp);
+    }
+
+    /// What placing `sp` adds after the node itself (the node just added is the last one).
+    fn spawned(&mut self, sp: Spawn) {
+        let i = self.nodes.len() - 1;
+        match sp {
+            Spawn::Switch => self.make_switch(i),
+            Spawn::Native(p) => self.apply_preset(i, p),
+            _ => {}
+        }
+    }
+
+    /// Give native node `i` preset `p`'s settings (one channel). Only for a node just placed: its
+    /// pins are re-derived, and it has no wires yet.
+    pub(crate) fn apply_preset(&mut self, i: usize, p: usize) {
+        let Some(preset) = sigma100::native::PRESETS.get(p) else { return };
+        let Some(n) = self.nodes.get_mut(i) else { return };
+        if !matches!(&n.kind, Kind::Cell(c) if c == preset.class) {
+            return;
+        }
+        n.native = Some((preset.build)(1));
+        n.refresh_native();
+    }
+
     /// The first output (DAC0..3, then DIG0..7) no Output node uses yet, so placing several
     /// outputs doesn't route them all to the same DAC.
     pub(crate) fn next_free_digout(&self) -> u16 {
@@ -197,6 +250,14 @@ pub(crate) struct CatEntry {
     pub(crate) duplicate_of: Option<&'static str>,
     /// Why the cell can't be used yet (it doesn't compile), if so.
     pub(crate) problem: Option<String>,
+    /// A SigmaStudio cell a native block fully covers (that block's name): hidden like a legacy
+    /// cell, still loaded from projects and imports (see `sigma100::native::NativeInfo::replaces`).
+    pub(crate) replaced_by: Option<&'static str>,
+    /// A native block (our own code generator), listed first in its category.
+    pub(crate) native: bool,
+    /// The native preset this entry places (index into `sigma100::native::PRESETS`); several
+    /// entries can share a native class.
+    pub(crate) preset: Option<usize>,
     /// This entry stands for a whole family (see `families`); `class` is the variant it places.
     pub(crate) family: Option<&'static str>,
     /// The family this class is a variant of: the class is then reached through the family's entry
@@ -205,11 +266,21 @@ pub(crate) struct CatEntry {
 }
 
 impl CatEntry {
-    /// Favorites / reveal key: `family:<id>` for a family entry, else the class.
+    /// Favorites / reveal key: `family:<id>` for a family entry, `native:<label>` for a native
+    /// preset, else the class.
     pub(crate) fn key(&self) -> String {
-        match self.family {
-            Some(id) => format!("{FAMILY_KEY}{id}"),
-            None => self.class.clone(),
+        match (self.family, self.preset) {
+            (Some(id), _) => format!("{FAMILY_KEY}{id}"),
+            (None, Some(p)) => preset_key(p),
+            (None, None) => self.class.clone(),
+        }
+    }
+
+    /// What dragging or clicking this entry places.
+    pub(crate) fn spawn(&self) -> Spawn {
+        match self.preset {
+            Some(p) => Spawn::Native(p),
+            None => Spawn::Cell(self.class.clone()),
         }
     }
 
@@ -223,6 +294,7 @@ impl CatEntry {
         !self.legacy
             && !self.not_in_toolbox
             && self.duplicate_of.is_none()
+            && self.replaced_by.is_none()
             && !DISPLAY_ONLY.contains(&self.class.as_str())
             && self.problem.is_none()
     }
@@ -231,6 +303,13 @@ impl CatEntry {
     pub(crate) fn note(&self) -> Option<String> {
         if let Some(p) = &self.problem {
             return Some(format!("Not supported yet — doesn't compile:\n{p}"));
+        }
+        if let Some(native) = self.replaced_by {
+            return Some(format!(
+                "SigmaStudio cell, replaced by the native block {native}, which does the same and more: \
+                 use that instead (kept for imported projects; in Compatible mode {native} compiles to \
+                 SigmaStudio's own cells)."
+            ));
         }
         if self.legacy {
             return Some("Legacy cell (marked obsolete in SigmaStudio; kept for old projects).".into());
@@ -298,13 +377,20 @@ pub(crate) fn cell_title(class: &str) -> String {
     entry_for(class).map(|e| e.title.clone()).unwrap_or_else(|| display_name(class))
 }
 
-/// The catalog entry of a concrete class (never a family entry, which shares its default's class).
+/// The catalog entry of a concrete class (never a family entry, which shares its default's class;
+/// for a native class, its default preset's entry).
 pub(crate) fn entry_for(class: &str) -> Option<&'static CatEntry> {
-    catalog_entries().iter().find(|e| e.family.is_none() && e.class == class)
+    let preset = default_preset(class);
+    catalog_entries().iter().find(|e| e.family.is_none() && e.class == class && e.preset == preset)
 }
 
-/// The toolbox key that leads to `class`: its family's entry for a family variant, else itself.
+/// The toolbox key that leads to `class`: its family's entry for a family variant, a native class's
+/// default preset, else itself. Also maps a key saved by an older build: a native class name
+/// (`Native.Gain`) becomes its default preset's key.
 pub(crate) fn toolbox_key(class: &str) -> String {
+    if let Some(p) = default_preset(class) {
+        return preset_key(p);
+    }
     match family_of(class) {
         Some(f) => f.key(),
         None => class.to_string(),
@@ -631,7 +717,7 @@ fn compute_catalog() -> Vec<CatEntry> {
             continue;
         }
         // AD1940-only cells: SigmaStudio refuses to place them on an ADAU1701, so they're never
-        // offered — not even greyed under "Show legacy & unsupported".
+        // offered — not even greyed under "Show SigmaStudio cells".
         if !sigma100::support::for_adau1701(&c.name) {
             continue;
         }
@@ -647,7 +733,8 @@ fn compute_catalog() -> Vec<CatEntry> {
     bases.push("Auxiliary ADC input".into());
     paths.push(vec!["Sources".into()]);
     classes.push(GPIO_INPUT_CLASS.into());
-    bases.push("GPIO input".into());
+    // "GPIO input" is the native block that replaces it.
+    bases.push("GPIO input (single pin)".into());
     paths.push(vec!["Sources".into()]);
 
     let legacy: Vec<bool> = classes
@@ -707,15 +794,28 @@ fn compute_catalog() -> Vec<CatEntry> {
                 not_in_toolbox: sigma100::support::toolbox_hidden(class).is_some() && !legacy[i],
                 duplicate_of: duplicate_of(class),
                 problem,
+                replaced_by: sigma100::native::replaced_by(class).map(|n| n.name),
+                native: false,
+                preset: None,
                 family: None,
                 // The slewed index mux is a clickless Mux (folded into it on load), not an entry of its own.
                 member_of: fam.map(|f| f.id).or((class == "DCinputmuxAlgSlew").then_some("indexmux")),
             }
         })
         .collect();
-    // One entry per family, placing its default variant; searchable by every variant's words.
+    // One entry per family, placing its default variant (or, when a native block replaced it, the
+    // first variant that's still offered); searchable by every variant's words. A family whose every
+    // variant is replaced is hidden like them (still reachable with "Show SigmaStudio cells").
     for f in families() {
-        let Some(default) = out.iter().find(|e| e.class == f.default).cloned() else { continue };
+        let offered = |c: &str| sigma100::native::replaced_by(c).is_none();
+        let class = if offered(&f.default) {
+            f.default.as_str()
+        } else {
+            f.members.iter().map(|(c, _)| c.as_str()).find(|c| offered(c)).unwrap_or(&f.default)
+        };
+        let replaced_by =
+            (!offered(class)).then(|| sigma100::native::replaced_by(class).map(|n| n.name)).flatten();
+        let Some(default) = out.iter().find(|e| e.class == class).cloned() else { continue };
         let mut search = f.title.to_lowercase();
         for e in out.iter().filter(|e| e.member_of == Some(f.id)) {
             search.push(' ');
@@ -729,14 +829,60 @@ fn compute_catalog() -> Vec<CatEntry> {
             legacy: false,
             not_in_toolbox: false,
             duplicate_of: None,
+            replaced_by,
             family: Some(f.id),
             member_of: None,
             ..default
         });
     }
-    // group by tree path, then label — so the toolbox tree reads in order
+    // Native blocks: our own generators, no SigmaStudio counterpart in the catalog. One entry per
+    // preset; several presets can place the same class.
+    for (k, preset) in sigma100::native::PRESETS.iter().enumerate() {
+        let Some(info) = sigma100::native::info(preset.class) else { continue };
+        let replaced: Vec<String> = info.replaces.iter().map(|c| display_name(c)).collect();
+        out.push(CatEntry {
+            class: info.class.to_string(),
+            friendly: preset.label.to_string(),
+            title: preset.label.to_string(),
+            path: vec![category(info.class).to_string()],
+            search: format!(
+                "{} {} {} {} native {}",
+                preset.label,
+                info.class,
+                info.name,
+                preset.help(),
+                replaced.join(" ")
+            )
+            .to_lowercase(),
+            legacy: false,
+            not_in_toolbox: false,
+            duplicate_of: None,
+            problem: (preset.build)(1).generator().body().err(),
+            replaced_by: None,
+            native: true,
+            preset: Some(k),
+            family: None,
+            member_of: None,
+        });
+    }
+    // A SigmaStudio cell or family named like a native preset (Delay, Demux, Clipper) says where it
+    // comes from, so titles and folder labels stay unique.
+    let taken = |t: &str| sigma100::native::PRESETS.iter().any(|p| p.label == t);
+    for e in out.iter_mut().filter(|e| !e.native) {
+        for name in [&mut e.title, &mut e.friendly] {
+            if taken(name) {
+                name.push_str(" (SigmaStudio)");
+            }
+        }
+    }
+    // group by tree path, native blocks first, then label — so the toolbox tree reads in order
     let rank = |e: &CatEntry| CATEGORIES.iter().position(|c| e.path[0] == *c).unwrap_or(CATEGORIES.len());
-    out.sort_by(|a, b| rank(a).cmp(&rank(b)).then(a.friendly.to_lowercase().cmp(&b.friendly.to_lowercase())));
+    out.sort_by(|a, b| {
+        rank(a)
+            .cmp(&rank(b))
+            .then(b.native.cmp(&a.native))
+            .then(a.friendly.to_lowercase().cmp(&b.friendly.to_lowercase()))
+    });
     out
 }
 
@@ -785,7 +931,7 @@ pub(crate) fn tool_leaf(
     e: &CatEntry,
     label: &str,
     is_fav: bool,
-    pending: &mut Option<Kind>,
+    pending: &mut Option<Spawn>,
     toggle: &mut Option<String>,
 ) {
     ui.horizontal(|ui| {
@@ -799,13 +945,16 @@ pub(crate) fn tool_leaf(
             *toggle = Some(e.key());
         }
         let mut hover = format!("{}\n{}\n{}", e.title, e.class, e.path.join(" › "));
+        if let Some(p) = e.preset {
+            hover = format!("{}\n\n{hover}", sigma100::native::PRESETS[p].help());
+        }
         let mut text = egui::RichText::new(label);
         if let Some(note) = e.note() {
             hover = format!("{note}\n\n{hover}");
             text = text.color(Color32::from_gray(115)).italics();
         }
-        if tool_item_rich(ui, text, Spawn::Cell(e.class.clone()), Some(&hover)) {
-            *pending = Some(Kind::Cell(e.class.clone()));
+        if tool_item_rich(ui, text, e.spawn(), Some(&hover)) {
+            *pending = Some(e.spawn());
         }
     });
 }
@@ -838,7 +987,7 @@ pub(crate) fn render_tree(
     node: &TreeNode,
     catalog: &[CatEntry],
     favorites: &[String],
-    pending: &mut Option<Kind>,
+    pending: &mut Option<Spawn>,
     toggle: &mut Option<String>,
     reveal: Option<&RevealView>,
     depth: usize,
@@ -953,10 +1102,12 @@ impl App {
             });
             let hidden = self.catalog.iter().filter(|e| e.listed() && !e.available()).count();
             if ui
-                .checkbox(&mut self.show_unsupported, format!("Show legacy & unsupported ({hidden})"))
+                .checkbox(&mut self.show_unsupported, format!("Show SigmaStudio cells ({hidden})"))
                 .on_hover_text(
-                    "Also list cells SigmaStudio marks obsolete and cells this compiler can't build yet \
-                     (shown greyed; hover one for the reason).",
+                    "Also list the SigmaStudio cells kept out of the toolbox (shown greyed; hover one for \
+                     the reason): those a native block replaces, legacy cells SigmaStudio marks obsolete, \
+                     duplicates of another cell, and cells this compiler can't build yet. Projects using \
+                     them load and compile either way.",
                 )
                 .changed()
             {
@@ -965,7 +1116,7 @@ impl App {
             let show_all = self.show_unsupported;
             let show = |e: &CatEntry| show_all || e.available();
             let filt = self.filter.to_lowercase();
-            let mut pending: Option<Kind> = None;
+            let mut pending: Option<Spawn> = None;
             let mut toggle: Option<String> = None;
             egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
                 // ---- pinned Favorites group (always at the top). A favorite that isn't usable is
@@ -1035,8 +1186,8 @@ impl App {
             if let Some(c) = toggle {
                 self.toggle_favorite(&c);
             }
-            if let Some(k) = pending {
-                self.add_node(k);
+            if let Some(sp) = pending {
+                self.spawn(sp);
             }
         });
     }
@@ -1049,6 +1200,7 @@ impl App {
                     Spawn::In => "Input".to_string(),
                     Spawn::Out => "Output".to_string(),
                     Spawn::Cell(n) => cell_title(n),
+                    Spawn::Native(p) => sigma100::native::PRESETS[*p].label.to_string(),
                     Spawn::Group => "Sub-diagram".to_string(),
                     Spawn::Switch => "Switch / Case".to_string(),
                     Spawn::PortIn => "Port In".to_string(),
@@ -1123,14 +1275,16 @@ mod tests {
         assert_eq!(title("MuteNoSlewAlg"), "Mute — No Slew (Standard)");
         assert_eq!(title("DCinputmux_stereo_Alg"), "Mux — Stereo");
         assert_eq!(title("EQ1940Single"), "Filter - 2nd order (2x prec.)");
-        assert_eq!(title("MultCtrlDelGrowAlg"), "Delay");
+        assert_eq!(title("MultCtrlDelGrowAlg"), "Delay (SigmaStudio)", "the native Delay is \"Delay\"");
+        assert_eq!(title("ClipAlg"), "Clipper (SigmaStudio)");
         assert_eq!(title("DCInpAlg"), "DC input");
     }
 
     #[test]
     fn availability_tracks_obsolete_flag_and_compile_status() {
         let entry = |c: &str| catalog_entries().iter().find(|e| e.class == c).unwrap();
-        assert!(entry("EQ1940Single").available());
+        assert!(entry("MultAlg").available());
+        assert!(entry("EQ1940Single").replaced_by.is_some() && !entry("EQ1940Single").available());
         assert!(entry("TwoChannelSingleDetectAlg").legacy);
         assert!(!entry("TwoChannelSingleDetectAlg").available());
         assert!(
@@ -1138,7 +1292,8 @@ mod tests {
                 != sigma100::support::cell_status("StereoMixerAlg").is_ok()
         );
         assert!(entry(MULTIBAND_EQ_CLASS).available());
-        assert!(entry(AUX_ADC_INPUT_CLASS).available());
+        assert!(entry(AUX_ADC_INPUT_CLASS).replaced_by == Some("Aux ADC"), "the native Aux ADC replaces it");
+        assert!(entry(GPIO_INPUT_CLASS).replaced_by == Some("GPIO input"));
     }
 
     #[test]
@@ -1199,6 +1354,102 @@ mod tests {
             let e = catalog_entries().iter().find(|e| e.key() == *f).unwrap_or_else(|| panic!("{f} missing"));
             assert!(e.available(), "default favorite {f} is not available: {:?}", e.note());
         }
+    }
+
+    /// Native blocks are offered first in their category, one entry per preset; every SigmaStudio
+    /// cell a block replaces is hidden by default (with a note naming the block), reachable again
+    /// with "Show SigmaStudio cells", and still loads; a SigmaStudio family keeps an entry only while
+    /// one of its variants is still offered.
+    #[test]
+    fn native_blocks_hide_the_sigmastudio_cells_they_replace() {
+        let cat = catalog_entries();
+        let native = cat.iter().find(|e| e.key() == "native:Gain").unwrap();
+        assert!(native.native && native.available() && native.listed());
+        assert_eq!(native.class, sigma100::native::gain::CLASS);
+        assert_eq!((native.title.as_str(), native.path.as_slice()), ("Gain", &[CAT_GAIN.to_string()][..]));
+        assert!(native.search.contains("gain (no slew)"), "found by the name of the cell it replaces");
+        let tree = build_tree(cat, |e| e.available());
+        for (cat_name, leaves) in tree.children.iter().map(|(n, t)| (n, &t.leaves)) {
+            let first_sigma = leaves.iter().position(|&i| !cat[i].native).unwrap_or(leaves.len());
+            assert!(leaves[first_sigma..].iter().all(|&i| !cat[i].native), "{cat_name}: native blocks first");
+        }
+        assert_eq!(cat[tree.children[CAT_GAIN].leaves[0]].class, native.class);
+
+        for info in sigma100::native::infos() {
+            for &class in info.replaces {
+                let replaced = entry_for(class).unwrap();
+                assert_eq!(replaced.replaced_by, Some(info.name), "{class}");
+                assert!(!replaced.available(), "{class}");
+                assert!(replaced.note().unwrap().contains(&format!("native block {}", info.name)));
+            }
+        }
+        assert!(entry_for("ExtSWGainDB").unwrap().available(), "a pin-controlled gain has no native block");
+        // The gain family still offers its pin-controlled variant; the mute and 2nd-order filter
+        // families have nothing left and are hidden with their members.
+        let family = |id: &str| cat.iter().find(|e| e.family == Some(id)).unwrap();
+        assert!(family("gain").available() && family("gain").class == "ExtSWGainDB");
+        for id in ["mute", "eq2"] {
+            assert!(!family(id).available() && family(id).note().unwrap().contains("native block"), "{id}");
+        }
+
+        let cfg = std::env::temp_dir().join(format!("adau-editor-test-replaced-{}", std::process::id()));
+        std::env::set_var("XDG_CONFIG_HOME", &cfg);
+        let mut app = App::new();
+        app.show_unsupported = false;
+        assert!(!app.variant_offered("Gain1940AlgNS") && !app.variant_offered("SWGain1940DBAlg"));
+        assert!(app.variant_offered("ExtSWGainDB"));
+        app.show_unsupported = true;
+        assert!(app.variant_offered("Gain1940AlgNS"), "shown with Show SigmaStudio cells");
+        let shown = build_tree(cat, |e| app.show_unsupported || e.available());
+        assert!(shown.children[CAT_GAIN].leaves.iter().any(|&i| cat[i].family == Some("mute")));
+        // Projects keep loading and compiling them.
+        for class in ["Gain1940AlgNS", "EQ1940Dual", "DCInpAlg"] {
+            app.add_node_at(Kind::Cell(class.into()), Pos2::ZERO);
+            assert_eq!(app.nodes.last().unwrap().title(), entry_for(class).unwrap().title);
+        }
+        compile::compile_ic(&app.build_ic()).expect("replaced cells still compile");
+        let _ = std::fs::remove_dir_all(cfg);
+    }
+
+    /// Every preset is one toolbox entry keyed `native:<label>`, and placing it (drag or click)
+    /// gives a node of its class with the preset's settings.
+    #[test]
+    fn native_presets_place_their_class_with_their_settings() {
+        use sigma100::native::PRESETS;
+        let cat = catalog_entries();
+        let cfg = std::env::temp_dir().join(format!("adau-editor-test-presets-{}", std::process::id()));
+        std::env::set_var("XDG_CONFIG_HOME", &cfg);
+        let mut app = App::new();
+        for (k, p) in PRESETS.iter().enumerate() {
+            let e = cat.iter().find(|e| e.key() == format!("native:{}", p.label)).unwrap();
+            assert_eq!((e.preset, e.class.as_str(), e.title.as_str()), (Some(k), p.class, p.label));
+            assert!(e.available() && e.listed(), "{}", p.label);
+            assert!(matches!(e.spawn(), Spawn::Native(q) if q == k));
+            for drop in [false, true] {
+                if drop {
+                    app.spawn_at(e.spawn(), Pos2::new(10.0, 10.0));
+                } else {
+                    app.spawn(e.spawn());
+                }
+                let n = app.nodes.last().unwrap();
+                assert!(matches!(&n.kind, Kind::Cell(c) if c == p.class), "{}", p.label);
+                assert_eq!(n.native.as_ref(), Some(&(p.build)(1)), "{}", p.label);
+                let (ins, outs) = (p.build)(1).generator().pins();
+                assert_eq!((n.ins, n.outs), (ins.len(), outs.len()), "{}", p.label);
+                assert_eq!(n.params, (p.build)(1).generator().coeff_values(), "{}", p.label);
+            }
+        }
+        // Several presets share a class: the class's own entry (canvas title, reveal) is its first.
+        assert_eq!(entry_for(sigma100::native::eq::CLASS).unwrap().title, "Parametric EQ");
+        assert_eq!(toolbox_key(sigma100::native::first_order::CLASS), "native:First-order filter");
+        // A favorite saved as a native class name (before presets) maps to its default preset.
+        assert_eq!(toolbox_key(sigma100::native::gain::CLASS), "native:Gain");
+        assert_eq!(toolbox_key("family:gain"), "family:gain", "other keys are kept");
+        // The DC blocker preset titles its node after itself.
+        let dc = PRESETS.iter().position(|p| p.label == "DC blocker").unwrap();
+        app.spawn(Spawn::Native(dc));
+        assert_eq!(app.nodes.last().unwrap().title(), "DC blocker");
+        let _ = std::fs::remove_dir_all(cfg);
     }
 
     #[test]

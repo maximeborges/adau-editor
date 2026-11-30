@@ -65,12 +65,18 @@ fn rich_doc() -> project::ProjectFile {
         "StereoMixerAlg",
         "DCInpAlg",
         "DCinputmux_stereo_Alg",
+        sigma100::native::gain::CLASS,
     ];
     for (k, c) in classes.iter().enumerate() {
         app.add_node_at(Kind::Cell(c.to_string()), Pos2::new(40.0 * k as f32, 30.0 * k as f32));
     }
     // A stereo crossover (channel count stored in `repeat`).
     app.set_crossover_channels(0, 2);
+    // A 3-channel native gain with per-channel gains (its panel shows one slider per channel).
+    let gain = classes.len() - 1;
+    app.set_native_setting(gain, 0, 3);
+    app.set_native_setting(gain, 1, 0);
+    app.set_native_control(gain, 2, -7.5);
     app.add_node_at(Kind::In { mode: InMode::I2s }, Pos2::ZERO);
     app.add_node_at(Kind::Out { digout: 8 }, Pos2::ZERO);
     let last = app.nodes.len();

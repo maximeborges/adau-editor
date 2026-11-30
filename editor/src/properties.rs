@@ -393,11 +393,14 @@ impl App {
                     .map(|e| format!("{} › {}", e.path.join(" › "), e.friendly))
                 {
                     // Where this cell lives in the toolbox; clicking reveals it there.
-                    let link =
-                        ui.add(egui::Link::new(egui::RichText::new(text).small())).on_hover_text(format!(
-                            "Show in the toolbox\nSigmaStudio: {}",
-                            catalog::tree_path(&n).replace('.', " › ")
-                        ));
+                    let origin = if sigma100::native::is_native(&n) {
+                        "Native block (its own code generator; see the compiler note below)".to_string()
+                    } else {
+                        format!("SigmaStudio: {}", catalog::tree_path(&n).replace('.', " › "))
+                    };
+                    let link = ui
+                        .add(egui::Link::new(egui::RichText::new(text).small()))
+                        .on_hover_text(format!("Show in the toolbox\n{origin}"));
                     if link.clicked() {
                         self.reveal_in_toolbox(&n);
                     }
@@ -469,8 +472,11 @@ impl App {
                     ui.label(egui::RichText::new(desc).weak());
                     ui.add_space(4.0);
                 }
-                // Multi-band parametric EQ editor (synthetic cell).
-                if self.nodes[i].mbeq.is_some() {
+                // Native blocks: one generic panel driven by the block's settings and controls.
+                if sigma100::native::is_native(&n) {
+                    self.native_props(ui, i);
+                } else if self.nodes[i].mbeq.is_some() {
+                    // Multi-band parametric EQ editor (synthetic cell).
                     self.mbeq_editor(ui, i);
                 } else if self.nodes[i].lim.is_some() {
                     // Limiter-with-Indicator editor (writes the 15 coeffs live).

@@ -221,8 +221,11 @@ const STATIC_FAMILIES: &[StaticFamily] = &[
         "CrossoverFilter2WayAlgSP",
     ),
     (
+        // SigmaStudio's gains. The native Gain and Volume replace the slider ones (and take the
+        // titles "Gain" / "Volume"); what the toolbox still offers by default is the gain controlled
+        // by an input pin, the rest is under "Show SigmaStudio cells".
         "gain",
-        "Gain",
+        "Gain (SigmaStudio)",
         CAT_GAIN,
         &[("Slew", &["None", "Clickless (RC)"]), ("Control", &["Slider", "External input"])],
         &[
@@ -233,8 +236,9 @@ const STATIC_FAMILIES: &[StaticFamily] = &[
         "Gain1940AlgNS",
     ),
     (
+        // Both replaced by the native Mute (which takes the title): hidden like its members.
         "mute",
-        "Mute",
+        "Mute (SigmaStudio)",
         CAT_GAIN,
         &[("Slew", &["None", "Clickless (RC)"])],
         &[("MuteNoSlewAlg", &["None"]), ("MuteSWSlewAlg", &["Clickless (RC)"])],
@@ -588,6 +592,29 @@ pub(crate) fn category(class: &str) -> &'static str {
     let c = class;
     // Class-specific placements first (where SigmaStudio's folder is misleading).
     match c {
+        // Native blocks (sigma100::native), by what they do.
+        sigma100::native::gain::CLASS
+        | sigma100::native::volume::CLASS
+        | sigma100::native::mute::CLASS
+        | sigma100::native::polarity::CLASS => return CAT_GAIN,
+        sigma100::native::eq::CLASS | sigma100::native::first_order::CLASS => return CAT_FILTERS,
+        sigma100::native::clipper::CLASS | sigma100::native::compressor::CLASS => return CAT_DYNAMICS,
+        sigma100::native::mixer::CLASS
+        | sigma100::native::crossfade::CLASS
+        | sigma100::native::mux::MUX_CLASS
+        | sigma100::native::mux::DEMUX_CLASS => return CAT_MIXING,
+        sigma100::native::delay::CLASS => return CAT_DELAY,
+        sigma100::native::crossover::CLASS => return CAT_CROSSOVERS,
+        sigma100::native::signal_detect::CLASS | sigma100::native::envelope::CLASS => return CAT_METERS,
+        sigma100::native::compare::CLASS | sigma100::native::minmax::CLASS => return CAT_MATH,
+        sigma100::native::aux_adc::CLASS
+        | sigma100::native::gpio::IN_CLASS
+        | sigma100::native::gpio::OUT_CLASS => return CAT_IO,
+        sigma100::native::dc::CLASS
+        | sigma100::native::sine::CLASS
+        | sigma100::native::oscillator::CLASS
+        | sigma100::native::noise::CLASS
+        | sigma100::native::sweep::CLASS => return CAT_GENERATORS,
         "AuxADCInput" | "GPIOInput" | "ReadBackAlg" => return CAT_IO,
         "AdderAlg" | "XFadeAlg" => return CAT_MIXING,
         // SigmaStudio files it under Logic, but it multiplies the signal by ±1 (audio polarity).
@@ -904,15 +931,20 @@ impl App {
         (!lost.is_empty()).then(|| format!("Not carried over: {}.", lost.join("; ")))
     }
 
+    /// Whether a family's variant selectors offer `class`: every variant with "Show SigmaStudio
+    /// cells" ticked, else only those the toolbox offers (not legacy, duplicate, replaced by a
+    /// native block or failing to compile).
+    pub(crate) fn variant_offered(&self, class: &str) -> bool {
+        self.show_unsupported
+            || self.catalog.iter().any(|e| e.family.is_none() && e.class == class && e.available())
+    }
+
     /// The variant selectors of node `i`'s family, shown at the top of its panel (plus a crossover's
     /// channel count). True when the node was just switched to another variant or channel count.
     pub(crate) fn family_selectors(&mut self, ui: &mut egui::Ui, i: usize, class: &str) -> bool {
         let Some(fam) = family_of(class) else { return false };
         let Some(current) = fam.attrs_of(class).map(|v| v.to_vec()) else { return false };
-        let show_all = self.show_unsupported;
-        let catalog = &self.catalog;
-        let usable =
-            |c: &str| show_all || catalog.iter().any(|e| e.family.is_none() && e.class == c && e.available());
+        let usable = |c: &str| self.variant_offered(c);
         let mut target: Option<(String, Vec<&'static str>)> = None;
         ui.label(egui::RichText::new(fam.title).strong());
         // Rows sized from the panel's width (a Grid sizes to its widest cell and would widen the panel).

@@ -223,6 +223,7 @@ impl App {
             .collect();
         let index: std::collections::HashMap<u32, usize> =
             self.nodes.iter().enumerate().map(|(i, n)| (n.id, i)).collect();
+        crate::native::fit_placeholder_pins(&mut self.nodes, &index, &wires);
         let (new_wires, _) = resolve_wires(&self.nodes, &index, wires);
         let first_wire = self.wires.len();
         self.wires.extend(new_wires);

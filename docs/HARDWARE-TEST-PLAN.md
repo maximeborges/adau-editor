@@ -159,7 +159,10 @@ Use distinct DC levels so it's clear which value was read (e.g. 0.1, 0.2, 0.4).
 1. **xreg load → `data[… + xreg]`.** Fill `data[a]`, `data[a+1]` with two levels; load `xreg` with
    0 early in the program, then `xreg = coeff[k]` (k holds 1) directly followed by
    `accum0 = 0 + coeff[2_POW_P0]*data[a + xreg]` and a DAC store. **Expect** with the NOP: the
-   level of `data[a+1]`. Without it, if the rule is real: `data[a]` (the old `xreg`).
+   level of `data[a+1]`. Without it, if the rule is real: `data[a]` (the old `xreg`). Also try an
+   indexed *store* two words after the load (`xreg = …; accum0 = …; data[a + xreg] = accum0`, then
+   read both words back to DACs): the rule allows it, but SigmaStudio's delay templates always
+   leave three words there, and NOP elision produces exactly this pattern in a Delay.
 2. **yreg load → `coeff[… + yreg]`.** The same with `yreg = data[…]` and two coefficients.
 3. **Conditional write → same address.** `data[x] = accum0, skip, acc0_gt_acc1` with a condition
    that takes the write, directly followed by `accum0 = 0 + coeff[2_POW_P0]*data[x]` to a DAC, with
@@ -177,6 +180,26 @@ Use distinct DC levels so it's clear which value was read (e.g. 0.1, 0.2, 0.4).
 7. Record per rule whether the hazardous variant misbehaves. A rule found unnecessary stays
    enforced (SigmaStudio enforces it), but the result matters for code the editor generates itself.
    The slew rule (AD1940 cells only) can't be tested on an ADAU1701.
+8. **Whole designs with NOPs removed** (Tools ▸ Compiler ▸ Optimised + Remove redundant NOPs,
+   [OPTIMISER.md](internals/OPTIMISER.md#nop-elision-opt-in)). This is what turns the option on by
+   default, so use the shipped examples, which between them cover filters, crossovers, selectors,
+   a pot, dynamics and generators: `examples/active_crossover_2way.adauproj` (9 NOPs removed),
+   `examples/gpio_2way_switch.adauproj` (5), `examples/system_2_1_sub_pot.adauproj` (4),
+   `examples/test_signal_generator.adauproj` (3), `examples/tone_control_volume_pot.adauproj` (2),
+   `examples/gpio_source_select.adauproj` (1). For each, download the elided and the plain
+   Optimised program in turn (the status line shows the NOP count) and compare at the DAC outputs
+   with the same input:
+   - **Listen**: a sine sweep and music through every output, switching every selector position and
+     turning the pot; any click, buzz, dropout or channel swap the plain program doesn't have is a
+     failure.
+   - **Measure**: frequency response and THD+N of each output with the analyser (sweep or
+     multitone): the two programs should agree to the measurement's noise floor; a 1 kHz tone at
+     −20 dBFS should read the same level. Step the input (DC or a square) and compare the outputs'
+     first samples on a scope: a stale read shows as a one-sample glitch at the edge.
+   - **Check** the GPIO selectors, pots and any dynamics in both programs (same switching points,
+     thresholds and levels).
+   Record the result per design in **Results** (with the NOP counts); a difference points to a rule
+   that needs a larger gap or a NOP that isn't covered by any rule.
 
 ## Results
 

@@ -124,6 +124,11 @@ end) shows which ones the rules need: 794 of the 1837 NOPs in the 306 programs. 
 per program and rule, is `engine/tests/snapshots/nop_deletion.txt`; `MacThenTwoRamWrites` accounts
 for most of them (482), then `ConditionalWriteThenSameAddress` (128) and `YregLoadThenOffset` (127).
 
+**Removing the others.** Optimised mode can delete every NOP the rules don't need (opt-in,
+`hazard::redundant_nops`, [OPTIMISER.md](OPTIMISER.md#nop-elision-opt-in)). Applied to a whole
+program at once, which is stricter than deleting each NOP alone: over the oracle schematics it
+removes 279 of the 1037 cell-code NOPs (`engine/tests/snapshots/nop_elision.txt`).
+
 **Not yet confirmed on hardware.** These are SigmaStudio's rules; whether the silicon needs
 exactly these gaps (and no others) has not been measured. The simulator does not model hazards
 ([SIMULATOR.md](SIMULATOR.md)). The board tests that would confirm each rule are in

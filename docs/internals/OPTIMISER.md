@@ -48,6 +48,49 @@ meters and the selector's live-lit tap keep working.
    delay fed by its own output keeps the stock order (writing first would store last sample's
    output). Tests: `engine/tests/delays.rs`.
 
+## NOP elision (opt-in)
+
+`optimise::compile_with(ic, mode, Options { elide_nops: true })`, project setting **Tools ▸
+Compiler ▸ Remove redundant NOPs** (off by default; Compatible ignores it). After the rewrites
+above, `compile::compile_ic_elide_nops` compiles the schematic as usual (same allocation, same
+`spi_map` and parameter RAM), then deletes from the emitted program every NOP that
+`hazard::check` doesn't need, before assembly, so the 1016-instruction limit applies to what is
+left (a design just over the limit compiles). `OptReport::nops_removed` counts them; per-cell
+`cell_cost` instruction counts shrink with them. The pre-check that the whole (unoptimised)
+design compiles uses the same option, so a design that only fits elided is not refused by it.
+
+- **Algorithm** (`hazard::redundant_nops`): one greedy pass in program order over the whole
+  concatenated program (the rules cross cell boundaries). A NOP is dropped when the two kept words
+  before it and the two original words after it break no rule. Every rule spans at most three
+  consecutive words, so that window holds every violation the deletion could create, and the
+  program (kept prefix + untouched rest) stays clean at each step: clean by construction, linear,
+  deterministic. Within a run of NOPs it keeps exactly as many as a rule needs; across runs it
+  is first-come (not proven minimal). `compile_ic`'s pipeline check then re-checks the result.
+- **Kept on purpose**: the IC input's `nop` before each `data[a] = ser_port`. No rule needs it, but
+  it is SigmaStudio's fixed input framing (`ICSigma100In`), not cell code, and its purpose isn't
+  known; it costs one word per input channel (at most 8 per design).
+- **Not SigmaStudio's**: SigmaStudio never removes a NOP. The rules are its `PipeLineViolations`
+  ([SCHEDULER.md](SCHEDULER.md#pipeline-hazards)), not yet measured on silicon, hence opt-in until
+  [HARDWARE-TEST-PLAN.md §9](../HARDWARE-TEST-PLAN.md#9-pipeline-rules) passes. A NOP SigmaStudio's
+  templates keep for a reason the rules don't express would go too (for example the write-first
+  delay's extra `nop`, rewrite 4, which keeps a two-word gap where the rule asks for one).
+- **Recovery**: Analyze matches cell shapes including their NOPs, so an elided program read back
+  from a board reconstructs less well.
+
+Tests: `hazard::tests` (at each rule's boundary, the load-bearing NOP stays and a redundant one
+goes; pinned NOPs; an already broken program gets no worse), `hazard::elision` (every catalog cell,
+both modes, no oracles needed), `engine/tests/nop_elision.rs` (every oracle schematic and import
+in both modes: hazard-clean, no longer, identical non-NOP instruction sequence, identical layout
+and simulator output on noise + steps; the oracle program files at word level; the instruction
+limit applies after elision), `editor/src/demos.rs` (every example, simulated).
+
+Savings (`engine/tests/snapshots/nop_elision.txt`): over the 296 oracle schematics, 279 of the
+1037 NOPs in cell code go (the other 688 NOPs are the IC input's); the shipped examples lose 1–9
+instructions each (`active_crossover_2way` 226 → 217, `system_2_1_sub_pot` 122 → 118,
+`gpio_2way_switch` 190 → 185). SigmaStudio's cell code mostly carries NOPs a rule needs (the
+NOP-deletion snapshot in SCHEDULER.md); the larger gain is for generated code (native blocks),
+which can be written NOP-free and padded only where a rule asks.
+
 Not done: **peephole** store → load elimination and constant folding. A store floors and saturates
 to 28 bits while the accumulator keeps full precision, so dropping a reload changes results unless
 the accumulator semantics are confirmed; unity multiplies are the template's copy idiom.

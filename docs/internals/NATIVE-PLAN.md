@@ -82,7 +82,7 @@ native versions exist).
 | N9 | Dynamics (port SigmaStudio bodies first, then linked N-ch) | N2 | ⏳ |
 | N10 | GPIO in/out, Aux ADC, Meter tap, Signal detect, Compare, Min/Max | N2 | ⏳ |
 | N11 | Switch / Case and selectors emit native Mux / GPIO code | N6, N10 | ⏳ |
-| S1 | Hazard-aware NOP scheduling (`Conservative` default, `Minimal` after hardware tests) | H1, N3+ | ⏳ |
+| S1 | Hazard-aware NOP elision in Optimised mode, opt-in until hardware tests pass ([OPTIMISER.md](OPTIMISER.md#nop-elision-opt-in)) | H1 | ✅ (default on after HARDWARE-TEST-PLAN §9.8) |
 | S2 | Cross-block folding (gain / polarity / DC / trim into neighbours) | N3, N4, N6 | ⏳ |
 | S3 | Optional simulator hazard model (stale reads) | H1 | ⏳ |
 | R1 | Analyze / Monitor support for native blocks | N3–N10 | ⏳ |

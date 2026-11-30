@@ -144,7 +144,8 @@ The details and rationale are in [ARCHITECTURE.md](docs/internals/ARCHITECTURE.m
   across cell boundaries, must keep the minimal distances (e.g. a MAC then data writes in both of
   the next two words; `xreg`/`yreg` load then an offset access next word). `compile_ic` refuses a
   violating program, as SigmaStudio does; generated code must place or fill its own NOPs. The
-  distances are SigmaStudio's, not yet confirmed on a board.
+  distances are SigmaStudio's, not yet confirmed on a board, so removing the NOPs no rule needs
+  (`hazard::redundant_nops`, `optimise::Options::elide_nops`) is opt-in, Optimised mode only.
 - **IC input**: per enabled serial channel, `nop` then `data[a] = ser_port` (wired → the net's
   address, unwired → a fresh slot). **IC output**: `accum0 = 0 + coeff[2_POW_P0]*data[src];
   digout[M] = accum0`, DAC0..3 → M 8..11, DIG0..7 → 0..7.

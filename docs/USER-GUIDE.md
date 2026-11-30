@@ -317,6 +317,17 @@ for node in project["nodes"]:
   cell's samples, or its own input ~43 ms late). The block gets a "!" note and a ⚠ next to the
   field; use 1 sample or Optimised. The Fractional Delay is a wire at 0 in both modes.
 
+**Remove redundant NOPs (unconfirmed on hardware)**, under the two choices, is an extra for
+Optimised mode, off by default and saved with the project. It deletes every `nop` that
+SigmaStudio's own pipeline rules don't need, which frees instruction slots (the DSP runs at most
+1016 per sample, so a design just over the limit can fit). Nothing else changes: same
+instructions, addresses and parameters, so Live tuning and MCU parameter maps are unaffected. The
+status line adds the count, e.g. "Optimised: 118 instr (Compatible 122; 4 NOPs removed)"; the
+shipped examples save 1 to 9 instructions each. The rules are SigmaStudio's and haven't been
+verified on a board yet: listen to the result on your hardware before relying on it (and report
+back, see [HARDWARE-TEST-PLAN.md](HARDWARE-TEST-PLAN.md#9-pipeline-rules)). The simulator can't
+tell the difference (it gives a NOP no effect either way).
+
 Optimised output has no SigmaStudio reference; it is checked against Compatible in a DSP simulator
 (same output, sample for sample). Things to know: parameter addresses differ from Compatible (an MCU
 or ESP32 writing parameters by address must use the Optimised program's map), and meters on merged

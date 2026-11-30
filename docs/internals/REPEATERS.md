@@ -88,8 +88,7 @@ are pins); oracle topologies derive our unit count from pin counts, not from `ss
   default), so this is SigmaStudio's own behaviour; not yet confirmed on hardware. **Optimised**
   builds the cell write-first (`delay::WRITE_FIRST_DELAY`, rewrite 4 in
   [OPTIMISER.md](OPTIMISER.md)): 0 = a wire at any line length, the Delay stays a parameter word.
-  Compatible keeps SigmaStudio's code and the editor flags a 0 (block note, ⚠ by the field, export
-  note). The fractional delays (`…Fixed`, `…AllPass`) write before they read and are wires at 0;
+  Compatible keeps SigmaStudio's code and the editor flags a 0 (block note, ⚠ by the field). The fractional delays (`…Fixed`, `…AllPass`) write before they read and are wires at 0;
   the obsolete `MultCtrlFracDelGrowAlg` (byte-exact code, legacy toolbox only) spans half the line
   to the full line in the simulator (0 % = max/2), which the editor's ms / samples display doesn't
   account for. Tests: `engine/tests/delays.rs`.

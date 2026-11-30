@@ -12,10 +12,8 @@
 //! crossovers onto [`filter::Crossover`], EQ sections onto biquads. Cells this compiler can't build
 //! import as placeholders (`supported == false`) with a warning.
 
-pub mod export;
 pub mod nrbf;
 pub mod raw;
-pub use export::{export, Export};
 
 use crate::curves::{CurveFamily, GeneralCurve, StdCompressorCurve};
 use crate::filter::{self, Biquad, CrossoverEdge, CrossoverType, EqBand};
@@ -119,37 +117,6 @@ impl FirstOrder {
         let s = if self.invert { -1.0 } else { 1.0 };
         [s * b0, s * b1, p]
     }
-
-    /// The settings SigmaStudio would turn into `c` (`[B0, B1, A1]`), if any: the frequency from the
-    /// pole, the type from the numerator's shape, the gain from its scale. `None` when the
-    /// coefficients aren't of that form.
-    pub fn infer(c: &[f64], fs: f64) -> Option<FirstOrder> {
-        let [b0, b1, p] = *c else { return None };
-        if b0 == 1.0 && b1 == 0.0 && p == 0.0 {
-            return Some(FirstOrder {
-                kind: FirstOrderKind::LowPass,
-                freq: 1000.0,
-                gain_db: 0.0,
-                invert: false,
-                enabled: false,
-            });
-        }
-        if !(p > 0.0 && p < 1.0) {
-            return None;
-        }
-        let freq = -p.ln() / 2.7f64.ln() * fs / (2.0 * std::f64::consts::PI);
-        let (kind, g) = if b1 == 0.0 {
-            (FirstOrderKind::LowPass, b0 / (1.0 - p))
-        } else if (b0 + b1).abs() <= 1e-6 * b0.abs().max(1e-9) {
-            (FirstOrderKind::HighPass, b0 * 2.0 / (1.0 + p))
-        } else {
-            (FirstOrderKind::AllPass, b1)
-        };
-        if g == 0.0 {
-            return None;
-        }
-        Some(FirstOrder { kind, freq, gain_db: 20.0 * g.abs().log10(), invert: g < 0.0, enabled: true })
-    }
 }
 
 /// The compressor-curve packing of `class`: its table formula id and how to compute the words.
@@ -167,11 +134,6 @@ fn curve_formula(class: &str) -> Option<(&'static str, Option<CurveFamily>)> {
             (id, Some(fam))
         }),
     })
-}
-
-/// The free-form curve family of `class`, if it has one.
-pub fn curve_family(class: &str) -> Option<CurveFamily> {
-    curve_formula(class)?.1
 }
 
 /// Write a compressor curve's packed gain table into a cell: the words go to the curve's named
@@ -227,10 +189,6 @@ pub struct EqSection {
     pub gain_db: f64,
     /// The biquad written to param RAM (transfer-function form).
     pub biquad: Biquad,
-    /// SigmaStudio's stored row for the section (`Type`, `Frequency1`, `Boost1`, `Q`, …; booleans
-    /// as 0/1), as `sigma_section` reads it — empty when the section wasn't imported. The
-    /// exporter writes it back verbatim when it still produces `biquad`.
-    pub row: Vec<(String, f64)>,
 }
 
 /// Parse a `.dspproj` file's bytes.
@@ -1411,13 +1369,13 @@ fn eq_sections(
                 _ => None,
             }
         };
-        out.push(EqSection { band, gain_db, biquad, row });
+        out.push(EqSection { band, gain_db, biquad });
     }
     out
 }
 
-/// The EQ row fields [`sigma_section`] reads (and the exporter writes back).
-pub(crate) const EQ_ROW_KEYS: [&str; 16] = [
+/// The EQ row fields [`sigma_section`] reads.
+const EQ_ROW_KEYS: [&str; 16] = [
     "Type",
     "FilterEnable",
     "PhaseShifted",
@@ -1440,7 +1398,7 @@ pub(crate) const EQ_ROW_KEYS: [&str; 16] = [
 /// SigmaStudio computes it: `ADICtrls.Filter.PackData` (row → `EQAlg.GetCoef` arguments; a disabled
 /// row is a pass-through) + `filter::sigma_eq` (GetCoef, bit-exact), then "PhaseShifted" negates
 /// the numerator. `None` for a filter type adau-editor doesn't implement.
-pub(crate) fn sigma_section(get: &dyn Fn(&str) -> Option<f64>, fs: f64) -> Option<Biquad> {
+fn sigma_section(get: &dyn Fn(&str) -> Option<f64>, fs: f64) -> Option<Biquad> {
     use filter::sigma_eq as s;
     if get("FilterEnable").is_some_and(|v| v == 0.0) {
         return Some(Biquad::IDENTITY);
@@ -1522,5 +1480,306 @@ mod tests {
     fn garbage_is_an_error() {
         assert!(import(b"not a project").is_err());
         assert!(import(&[]).is_err());
+    }
+
+    /// Every SigmaStudio EQ row type imports through its own `sigma_eq` routine (SigmaStudio's
+    /// `EQAlg.GetCoef`, checked bit-exact elsewhere) and shows as the matching band; the band-pass /
+    /// stop width is in octaves, a disabled row is a pass-through and "PhaseShifted" negates the
+    /// numerator.
+    #[test]
+    fn eq_rows_import_with_sigmastudio_math() {
+        use filter::sigma_eq as s;
+        let (fs, f, g, gain) = (48000.0, 1500.0, 3.0, -1.0);
+        let q = 2.0;
+        let oct_q = s::octaves_to_q(f, q, fs);
+        // (stored row, SigmaStudio's biquad for it, the band it shows as when checked)
+        type Row = (Vec<(&'static str, f64)>, Biquad, Option<EqBand>);
+        let rows: Vec<Row> = vec![
+            (
+                vec![("Type", 0.0), ("Boost1", g), ("Q", q)],
+                s::parametric(g, f, q, gain, fs),
+                Some(EqBand::Peaking { freq: f, gain_db: g, q }),
+            ),
+            (
+                vec![("Type", 1.0), ("ShelvingType", 0.0), ("Boost1", g), ("Slope", 1.0)],
+                s::low_shelf(g, f, 1.0, gain, fs),
+                None,
+            ),
+            (
+                vec![("Type", 1.0), ("ShelvingType", 1.0), ("Boost1", g), ("Slope", 1.0)],
+                s::high_shelf(g, f, 1.0, gain, fs),
+                None,
+            ),
+            (
+                vec![("Type", 2.0), ("GeneralType", 0.0), ("Q", q)],
+                s::general_low_pass(f, q, gain, fs),
+                Some(EqBand::LowPass { freq: f, q }),
+            ),
+            (
+                vec![("Type", 2.0), ("GeneralType", 1.0), ("Q", q)],
+                s::general_high_pass(f, q, gain, fs),
+                Some(EqBand::HighPass { freq: f, q }),
+            ),
+            (
+                vec![("Type", 2.0), ("GeneralType", 2.0), ("Q", q)],
+                s::general_band_pass(f, q, gain, fs),
+                Some(EqBand::BandPass { freq: f, q: oct_q }),
+            ),
+            (
+                vec![("Type", 2.0), ("GeneralType", 3.0), ("Q", q)],
+                s::general_band_stop(f, q, gain, fs),
+                Some(EqBand::Notch { freq: f, q: oct_q }),
+            ),
+            (vec![("Type", 3.0), ("BandPassType", 0.0)], s::bessel_low_pass(f, gain, fs), None),
+            (vec![("Type", 3.0), ("BandPassType", 1.0)], s::bessel_high_pass(f, gain, fs), None),
+            (vec![("Type", 3.0), ("BandPassType", 2.0)], s::butterworth_low_pass(f, gain, fs), None),
+            (vec![("Type", 3.0), ("BandPassType", 3.0)], s::butterworth_high_pass(f, gain, fs), None),
+            (
+                vec![("Type", 7.0), ("Q", q)],
+                s::all_pass(f, q, gain, fs),
+                Some(EqBand::AllPass { freq: f, q }),
+            ),
+            (
+                vec![("Type", 8.0), ("Q", q)],
+                s::peaking_band_pass(f, q, gain, fs),
+                Some(EqBand::BandPass { freq: f, q }),
+            ),
+            (vec![("Type", 9.0), ("Q", q)], s::notch(f, q, gain, fs), Some(EqBand::Notch { freq: f, q })),
+            (vec![("Type", 0.0), ("Boost1", g), ("FilterEnable", 0.0)], Biquad::IDENTITY, None),
+        ];
+        let mut ui = BTreeMap::new();
+        for (r, (row, _, _)) in rows.iter().enumerate() {
+            for (k, v) in row.iter().chain(&[("Frequency1", f), ("Gain", gain)]) {
+                ui.insert(format!("R{r}.{k}"), Val::Float(*v));
+            }
+        }
+        // One more row, phase shifted.
+        let n = rows.len();
+        for (k, v) in [("Type", 0.0), ("Boost1", g), ("Q", q), ("Frequency1", f), ("PhaseShifted", 1.0)] {
+            ui.insert(format!("R{n}.{k}"), Val::Float(v));
+        }
+        let mut warnings = Vec::new();
+        let got = eq_sections(&ui, fs, "eq", &mut warnings);
+        assert!(warnings.is_empty(), "{warnings:?}");
+        assert_eq!(got.len(), rows.len() + 1);
+        for (r, ((row, biquad, band), sec)) in rows.iter().zip(&got).enumerate() {
+            assert_eq!(sec.biquad, *biquad, "row {r} {row:?}");
+            if band.is_some() {
+                assert_eq!(sec.band, *band, "row {r} {row:?}");
+            }
+            assert_eq!(sec.gain_db, gain, "row {r}");
+        }
+        let b = s::parametric(g, f, q, 0.0, fs);
+        assert_eq!(got[n].biquad, Biquad { b0: -b.b0, b1: -b.b1, b2: -b.b2, ..b });
+    }
+
+    /// A synthetic project in SigmaStudio's format (`tests/data/dspproj/`).
+    fn fixture(name: &str) -> Vec<u8> {
+        let path = format!("{}/tests/data/dspproj/{name}.dspproj", env!("CARGO_MANIFEST_DIR"));
+        std::fs::read(&path).unwrap_or_else(|e| panic!("{path}: {e}"))
+    }
+
+    /// Compressor curves (standard + free-form) and first-order filters stored in the host fields
+    /// / snapshot SigmaStudio packs from import to the coefficients of the schematic built here
+    /// (the curve SigmaStudio packs, the first-order settings through `FistOrderSingle`'s own
+    /// math). The fixture holds exactly this schematic.
+    #[test]
+    fn curves_and_first_order_import() {
+        use crate::compile::compile_ic;
+        use crate::params::Ctx;
+        use crate::schematic::{Ic, PinRef};
+        let mut ic = Ic::new();
+        let input = ic.add_boundary("ICSigma100In", Boundary::In { in_channels: 1 });
+        let mut extra = Vec::new();
+        for class in ["MonoAlg", "PeakRMSCombo", "TwoChannelSingleDetect", "StdRMSCompressorAlg_2ndGen"] {
+            let layout = crate::support::param_layout(class, 0);
+            let mut p = vec![0.0; layout.names.len()];
+            layout.apply(&layout.defaults(), Ctx::new(48000.0, 0), &mut p, true);
+            let id = ic.add(class, p);
+            let c = &mut ic.cells[id as usize];
+            let (std, general) = if class.starts_with("Std") {
+                (
+                    Some(StdCompressorCurve {
+                        threshold_db: -12.0,
+                        ratio: 4.0,
+                        expander_ratio: 1.0,
+                        knee: 10.0,
+                    }),
+                    None,
+                )
+            } else {
+                let g = GeneralCurve {
+                    points: vec![(-90.0, -90.0), (-40.0, -40.0), (-20.0, -22.5), (6.0, -12.0)],
+                    soft_knee: true,
+                };
+                (None, Some(g))
+            };
+            assert!(write_curve(c, std.as_ref(), general.as_ref(), 0.0), "{class}");
+            extra.push((id, std, general));
+        }
+        for (kind, freq, gain_db, invert, enabled) in [
+            (FirstOrderKind::HighPass, 250.0, 2.0, true, true),
+            (FirstOrderKind::AllPass, 3000.0, 0.0, false, true),
+            (FirstOrderKind::LowPass, 800.0, -3.0, false, false),
+        ] {
+            let fo = FirstOrder { kind, freq, gain_db, invert, enabled };
+            ic.add("FistOrderSingle", fo.coeffs(48000.0).to_vec());
+        }
+        for id in 1..ic.cells.len() as u32 {
+            let class = ic.cells[id as usize].cell_type.clone();
+            for k in 0..crate::support::pin_counts(&class, 0).0 {
+                let to = PinRef { cell: id, pin: crate::support::schematic_pin(&class, 0, true, k) };
+                ic.connect(PinRef { cell: input, pin: 1 }, to);
+            }
+        }
+        let cells = ic
+            .cells
+            .iter()
+            .map(|c| {
+                let e = extra.iter().find(|e| e.0 == c.id);
+                ImportedCell {
+                    cell: c.clone(),
+                    name: c.cell_type.clone(),
+                    supported: true,
+                    std_curve: e.and_then(|e| e.1),
+                    general_curve: e.and_then(|e| e.2.clone()),
+                    ..Default::default()
+                }
+            })
+            .collect();
+        let wires = ic.nets.iter().flat_map(|n| n.to.iter().map(move |t| (n.from, *t))).collect();
+        let p = Project { cells, wires, ..Default::default() };
+        let back = import(&fixture("curves")).unwrap();
+        assert!(back.warnings.is_empty(), "{:?}", back.warnings);
+        let (a, b) = (compile_ic(&p.ic()).unwrap(), compile_ic(&back.ic()).unwrap());
+        assert_eq!(a.program, b.program);
+        assert_eq!(a.params, b.params);
+        let fo: Vec<_> = back.cells.iter().filter_map(|c| c.first_order).collect();
+        assert_eq!(fo.len(), 3);
+        assert!(fo[0].invert && fo[0].kind == FirstOrderKind::HighPass && !fo[2].enabled);
+    }
+
+    /// Cell settings import: every family with a stored-settings mapping, at non-default control
+    /// values (a pick inside each control's range), plus EQ rows (SigmaStudio types and custom
+    /// coefficients), a crossover design and its Link boxes. The fixture holds exactly the
+    /// schematic built here, with those settings in SigmaStudio's host fields.
+    #[test]
+    fn settings_import() {
+        use crate::compile::compile_ic;
+        use crate::filter::{sigma_eq, Crossover, CrossoverType as T};
+        use crate::params::{self, Ctx, Kind};
+        use crate::schematic::{Ic, PinRef};
+        let mut ic = Ic::new();
+        let input = ic.add_boundary("ICSigma100In", Boundary::In { in_channels: 1 });
+        let classes: &[(&str, u16)] = &[
+            ("sin_lookupAlg1940", 0),
+            ("SquareAlg", 0),
+            ("DCInpAlg", 0),
+            ("Gain1940AlgNS", 0),
+            ("SWGain1940DBAlg", 1),
+            ("ExtSWGainDB", 1),
+            ("MuteNoSlewAlg", 1),
+            ("EQ1940Invert", 0),
+            ("limiterAlg", 0),
+            ("MultCtrlDelGrowAlg", 1),
+            ("MultCtrlMixer1940Alg", 2),
+            ("SingleCtrlMixer1940", 2),
+            ("MultiCtrlSplitter", 2),
+            ("SingleCtrlSplit", 2),
+            ("StereoMixerAlg", 2),
+            ("MonoAlg", 0),
+            ("StdRMSCompressorAlg_2ndGen", 0),
+        ];
+        for &(class, repeat) in classes {
+            let id = if repeat > 0 { ic.add_repeated(class, vec![], repeat) } else { ic.add(class, vec![]) };
+            let c = &mut ic.cells[id as usize];
+            if class == "MultCtrlDelGrowAlg" {
+                c.max_delay = Some(480);
+            }
+            let layout = crate::support::param_layout(class, c.repeat);
+            let mut values = layout.defaults();
+            for (k, ctrl) in params::controls(class).iter().enumerate() {
+                for j in 0..layout.counts[k] {
+                    values[layout.value_index(k, j)] = match ctrl.kind {
+                        Kind::Boolean => 1.0 - ctrl.default,
+                        _ => {
+                            let x = ctrl.min + (ctrl.max - ctrl.min) * (0.6 + 0.1 * j as f64);
+                            // Values SigmaStudio's controls can hold: whole-number spin boxes, a
+                            // limiter threshold above -24 dB.
+                            let whole = ctrl.step.is_some_and(|s| s >= 1.0)
+                                || matches!(ctrl.unit.as_deref(), Some("ms" | "dB/s"));
+                            if class == "limiterAlg" && ctrl.label == "Threshold" {
+                                -12.0
+                            } else if ctrl.kind.is_integer() || whole {
+                                x.round()
+                            } else {
+                                (x * 100.0).round() / 100.0
+                            }
+                        }
+                    };
+                }
+            }
+            c.params = vec![0.0; layout.names.len()];
+            layout.apply(
+                &values,
+                Ctx::new(48000.0, c.repeat).with_max_delay(c.max_delay),
+                &mut c.params,
+                true,
+            );
+        }
+        let mut eq = HashMap::new();
+        let bell = sigma_eq::parametric(4.5, 1234.0, 2.0, -1.5, 48000.0);
+        let custom = Biquad { b0: 0.5, b1: 0.25, b2: 0.125, a1: -0.5, a2: 0.25 };
+        for (class, bq, band) in [
+            ("EQ1940Single", bell, Some(EqBand::Peaking { freq: 1234.0, gain_db: 4.5, q: 2.0 })),
+            ("EQ1940Single", custom, None),
+        ] {
+            let id = ic.add(class, vec![bq.b0, bq.b1, bq.b2, -bq.a1, -bq.a2]);
+            eq.insert(id, (band, bq));
+        }
+        let mut xo = Crossover::three_way(T::LinkwitzRiley48, 300.0, 2500.0, 48000.0);
+        xo.low = CrossoverEdge::new(T::Butterworth18, 320.0);
+        xo.mid_high = CrossoverEdge::new(T::Bessel12, 2600.0);
+        xo.mid_gain_db = -3.0;
+        xo.high_invert = true;
+        ic.add_crossover("CrossoverFilter3WayAlgDP", xo);
+        // Everything fed from the input (sources have no inputs).
+        for id in 1..ic.cells.len() as u32 {
+            let (class, repeat) = (ic.cells[id as usize].cell_type.clone(), ic.cells[id as usize].repeat);
+            for k in 0..crate::support::pin_counts(&class, repeat).0 {
+                let to = PinRef { cell: id, pin: crate::support::schematic_pin(&class, repeat, true, k) };
+                ic.connect(PinRef { cell: input, pin: 1 }, to);
+            }
+        }
+        let cells = ic
+            .cells
+            .iter()
+            .enumerate()
+            .map(|(i, c)| ImportedCell {
+                cell: c.clone(),
+                name: format!("{}{i}", c.cell_type),
+                pos: (100.0 * i as f32, 100.0),
+                supported: true,
+                eq: eq
+                    .get(&c.id)
+                    .map(|&(band, biquad)| vec![EqSection { band, gain_db: -1.5, biquad }])
+                    .unwrap_or_default(),
+                crossover_links: (false, true),
+                ..Default::default()
+            })
+            .collect();
+        let wires = ic.nets.iter().flat_map(|n| n.to.iter().map(move |t| (n.from, *t))).collect();
+        let p = Project { cells, wires, ..Default::default() };
+        let back = import(&fixture("settings")).unwrap();
+        let (a, b) = (compile_ic(&p.ic()).unwrap(), compile_ic(&back.ic()).unwrap());
+        assert_eq!(a.program, b.program);
+        for (x, y) in a.params.iter().zip(&b.params) {
+            let name =
+                a.spi_map.iter().filter(|s| s.1 <= x.0).max_by_key(|s| s.1).map_or("?", |s| s.0.as_str());
+            assert_eq!(x, y, "{name}: {} built, {} imported", x.1.to_f64(), y.1.to_f64());
+        }
+        let xo_back = back.cells.iter().find_map(|c| c.cell.design).unwrap();
+        assert_eq!(xo_back, xo);
+        assert_eq!(back.cells.last().unwrap().crossover_links, (false, true));
     }
 }

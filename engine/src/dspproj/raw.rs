@@ -2,7 +2,8 @@
 //! write them back byte-for-byte. Where [`super::nrbf`] reads a stream as an object graph for
 //! import, this keeps every record's exact form (inline vs referenced objects, class metadata,
 //! library prefixes, null runs) so a project can be edited and re-serialized the way SigmaStudio
-//! itself writes it.
+//! itself writes it. The import's structure-aware fuzzing (`tests/dspproj_fuzz.rs`) uses it to
+//! damage individual values while keeping the stream well-formed.
 //!
 //! The writer normalises class and library records: an object's class metadata is written in full
 //! the first time it occurs in the stream and referenced (`ClassWithId`) afterwards, and a library
@@ -691,7 +692,7 @@ pub fn visit_mut(r: &mut Rec, f: &mut dyn FnMut(&mut Rec)) {
 }
 
 /// Largest absolute object id used in the stream.
-pub fn max_object_id(s: &Stream) -> i32 {
+fn max_object_id(s: &Stream) -> i32 {
     let mut m = s.root.abs();
     for r in &s.records {
         visit(r, &mut |r| {
@@ -771,14 +772,6 @@ pub fn member_mut<'a>(r: &'a mut Rec, name: &str) -> Option<&'a mut Member> {
     let i = member_index(r, name)?;
     match r {
         Rec::Class { values, .. } => values.get_mut(i),
-        _ => None,
-    }
-}
-
-/// An `Int32` member's value.
-pub fn get_i32(r: &Rec, name: &str) -> Option<i32> {
-    match member(r, name)? {
-        Member::Prim(8, raw) => Some(i32::from_le_bytes(raw[..4].try_into().ok()?)),
         _ => None,
     }
 }

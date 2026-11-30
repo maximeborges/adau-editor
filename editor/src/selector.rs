@@ -932,45 +932,6 @@ mod tests {
         let _ = std::fs::remove_dir_all(cfg);
     }
 
-    /// SigmaStudio export flattens the generated cells. A panel selector exports whole (and imports
-    /// back to the same program); the GPIO read has no SigmaStudio template yet, so it is left out
-    /// with a note and the rest (buffers, lookup, mux) still exports and compiles.
-    #[test]
-    fn selectors_export_flattened() {
-        use sigma100::dspproj;
-        let (mut app, cfg) = test_app("export");
-        let inp = add(&mut app, Kind::In { mode: InMode::I2s }, 0.0);
-        let mux = add(&mut app, Kind::Cell("DCinputmuxAlgSlew".into()), 200.0);
-        let out = add(&mut app, Kind::Out { digout: 8 }, 400.0);
-        app.set_mux_selector(mux, Selector { mode: SelectorMode::Panel, active: 1, ..Default::default() });
-        for k in 0..2 {
-            app.wires.push(Wire { from: (inp, k), to: (mux, k), elbow: true, bend: None, route: Vec::new() });
-        }
-        app.wires.push(Wire { from: (mux, 0), to: (out, 0), elbow: true, bend: None, route: Vec::new() });
-        let p = app.dspproj_project();
-        let e = dspproj::export(&p, "panel").unwrap();
-        assert!(!e.warnings.iter().any(|w| w.contains("left out")), "{:?}", e.warnings);
-        let back = dspproj::import(&e.bytes).unwrap();
-        let (a, b) = (
-            sigma100::compile::compile_ic(&p.ic()).unwrap(),
-            sigma100::compile::compile_ic(&back.ic()).unwrap(),
-        );
-        assert_eq!(a.program, b.program);
-        assert_eq!(a.params, b.params);
-        let mut sel = app.nodes[mux].selector.clone().unwrap();
-        sel.mode = SelectorMode::Hardware;
-        app.set_mux_selector(mux, sel);
-        let e = dspproj::export(&app.dspproj_project(), "gpio").unwrap();
-        assert!(
-            e.warnings.iter().any(|w| w.contains(sigma100::compile::GPIO_INPUT_CLASS)),
-            "{:?}",
-            e.warnings
-        );
-        let back = dspproj::import(&e.bytes).unwrap();
-        sigma100::compile::compile_ic(&back.ic()).expect("the exported rest compiles");
-        let _ = std::fs::remove_dir_all(cfg);
-    }
-
     /// The selector's generated cells feeding a DAC, compiled.
     fn sel_program(sel: &Selector) -> sigma100::compile::CompiledProgram {
         let mut ic = Ic::new();
@@ -1238,34 +1199,5 @@ mod tests {
         assert_eq!((app.nodes[i].ins, app.nodes[i].outs), (6, 2));
         program(&app);
         let _ = std::fs::remove_dir_all(cfg);
-    }
-
-    /// A clickless stereo Mux on a signal selector exports as two mono slewed muxes and imports
-    /// back to the same program; the panel one exports as SigmaStudio's stereo Mux Switch.
-    #[test]
-    fn clickless_stereo_mux_exports() {
-        use sigma100::dspproj;
-        for sel in [Selector::pin(), Selector { mode: SelectorMode::Panel, active: 1, ..Default::default() }]
-        {
-            let (mut app, cfg) = test_app("stexport");
-            mux_project(&mut app, "StMuxSwSlew", sel.clone());
-            let p = app.dspproj_project();
-            let e = dspproj::export(&p, "stmux").unwrap();
-            assert!(!e.warnings.iter().any(|w| w.contains("left out")), "{:?}", e.warnings);
-            let back = dspproj::import(&e.bytes).unwrap();
-            let (a, b) = (
-                sigma100::compile::compile_ic(&p.ic()).unwrap(),
-                sigma100::compile::compile_ic(&back.ic()).unwrap(),
-            );
-            assert_eq!(a.program, b.program, "{:?}", sel.mode);
-            assert_eq!(a.params, b.params, "{:?}: {:?}", sel.mode, e.warnings);
-            // And through the editor's importer: the same program again.
-            let (doc, _) = crate::import::document_from_import(&back, false);
-            let (mut re, cfg2) = test_app("stexport-re");
-            re.apply_doc(doc);
-            assert_eq!(program(&re).program, a.program, "{:?}", sel.mode);
-            let _ = std::fs::remove_dir_all(cfg);
-            let _ = std::fs::remove_dir_all(cfg2);
-        }
     }
 }

@@ -5,7 +5,7 @@
 use sigma100::compile::compile_ic;
 use sigma100::dspproj::{import, Project};
 use sigma100::hardware::HardwareConfig;
-use sigma100::schematic::{Boundary, Ic, PinRef};
+use sigma100::schematic::Boundary;
 
 #[path = "common/re_testdata.rs"]
 mod re_testdata;
@@ -102,32 +102,11 @@ fn boundaries_and_positions_import() {
     assert_eq!(p.wires.len(), 2);
 }
 
-/// In → EQ → Out, written by our own exporter.
-fn exported_biq_like() -> Vec<u8> {
-    let mut ic = Ic::new();
-    let input = ic.add_boundary("ICSigma100In", Boundary::In { in_channels: 5 });
-    let eq = ic.add("EQ1940Single", vec![0.986212, -1.972424, 1.972234, 1.0, -1.0]);
-    let out = ic.add_boundary("ICSigma100Out", Boundary::Out { digout: 9 });
-    ic.connect(PinRef { cell: input, pin: 5 }, PinRef { cell: eq, pin: 1 });
-    ic.connect(PinRef { cell: eq, pin: 2 }, PinRef { cell: out, pin: 1 });
-    let cells = ic
-        .cells
-        .iter()
-        .map(|c| sigma100::dspproj::ImportedCell {
-            cell: c.clone(),
-            name: c.cell_type.clone(),
-            supported: true,
-            ..Default::default()
-        })
-        .collect();
-    let wires = ic.nets.iter().flat_map(|n| n.to.iter().map(move |t| (n.from, *t))).collect();
-    sigma100::dspproj::export(&Project { cells, wires, ..Default::default() }, "biq_like").unwrap().bytes
-}
-
-/// Truncated / corrupted project bytes never panic (a project from our own exporter).
+/// Truncated / corrupted project bytes never panic (a synthetic project from `tests/data/`).
 #[test]
 fn damaged_projects_are_errors() {
-    assert_damaged_are_errors(&exported_biq_like());
+    let path = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/data/dspproj/synthetic.dspproj");
+    assert_damaged_are_errors(&std::fs::read(path).unwrap());
 }
 
 /// The same on SigmaStudio's own biq project.

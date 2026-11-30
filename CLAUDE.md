@@ -7,7 +7,7 @@ Guide for contributors and coding agents. User documentation lives in [docs/](do
 
 A cross-platform schematic editor and DSP compiler for the Analog Devices ADAU1701 (Sigma100 core):
 schematic → DSP program → parameter RAM → self-boot EEPROM, natively in Rust, plus live tuning,
-meters, a simulator and SigmaStudio `.dspproj` import/export. The compiler reimplements
+meters, a simulator and SigmaStudio `.dspproj` import. The compiler reimplements
 SigmaStudio's ADAU1701 compiler and cell library behaviour, determined by analysing SigmaStudio for
 interoperability, and is checked byte-for-byte against SigmaStudio's own output.
 
@@ -29,8 +29,9 @@ whose behaviour is matched is fine; describing how it was extracted is not.
 engine/src/        compiler, assembler, catalog, filters, devices, simulator, .dspproj
 engine/templates/  generated: SigmaStudio's code for each of the 269 catalog cells (*.ir)
 engine/data/       generated: grown-cell code (grown.bin), parameter semantics (JSON),
-                   .dspproj export template library
-engine/tests/      integration tests (oracle ratchets, round trips, fuzzing, transports)
+                   SigmaStudio's per-cell defaults (sigma_defaults.txt)
+engine/tests/      integration tests (oracle ratchets, round trips, fuzzing, transports);
+                   data/dspproj/ = synthetic .dspproj fixtures for import tests and fuzzing
 editor/src/        egui app: canvas, document, panels, devices, simulation
 docs/              user docs; docs/internals/ = how it works
 ```
@@ -122,8 +123,9 @@ Full overview with diagrams: [docs/internals/ARCHITECTURE.md](docs/internals/ARC
   [SIMULATOR.md](docs/internals/SIMULATOR.md).
 - **Recovery** (`reconstruct.rs`, `recover.rs`): program → cell graph (Analyze), parameter writes →
   likely nodes (Monitor). See [RECOVERY.md](docs/RECOVERY.md).
-- **`.dspproj`** (`dspproj/`): MS-NRBF reader, import (cells, links, junctions, boards, settings,
-  registers, SigmaStudio's emission order) and export into SigmaStudio templates.
+- **`.dspproj`** (`dspproj/`): MS-NRBF reader and import (cells, links, junctions, boards,
+  settings, registers, SigmaStudio's emission order); `raw.rs` is a lossless record model the
+  import fuzzing uses to damage single values. Export to SigmaStudio is not supported.
 - **Tools** (`src/bin/`): `dis` disassembles a `program_data.dat`; `retune` rewrites coefficients
   in an EEPROM image by `spi_map` name.
 
@@ -218,8 +220,8 @@ The details and rationale are in [ARCHITECTURE.md](docs/internals/ARCHITECTURE.m
   `x86_64-pc-windows-gnu` and unit-tested, not yet run on real Windows; the Device ▸ USBi Driver
   switch is tested on real Windows), the I2C status when a
   board is attached but NACKs (only the board-less `3` is measured).
-- `.dspproj` import doesn't keep SigmaStudio's saved instance names; `GPIOInput` has no
-  import/export mapping; a few exported projects compile in a slightly different order in
-  SigmaStudio than our link-pass port predicts.
+- `.dspproj` import doesn't keep SigmaStudio's saved instance names; `GPIOInput` has no import
+  mapping; for a few (generated) projects SigmaStudio compiles in a slightly different order than
+  our link-pass port predicts.
 - No SigmaStudio reference programs for single-precision / 3-way crossovers or the multi-band EQ.
 - ~30 cells have partial settings panels (raw coefficients under "Advanced").

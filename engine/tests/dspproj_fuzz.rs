@@ -4,14 +4,13 @@
 //! an import error or warnings, never a panic, a hang or an allocation blow-up. Deterministic
 //! (fixed seed); set `ROBUSTNESS_ITERS` (cases per project) to run longer locally.
 //!
-//! Corpus: projects written by our own exporter (several cell kinds; always), plus SigmaStudio's own
-//! projects from the private adau-editor-re repo when it is present (`cfg(oracles)`).
+//! Corpus: synthetic projects covering several cell kinds (`tests/data/dspproj/`, always), plus
+//! SigmaStudio's own projects from the private adau-editor-re repo when it is present
+//! (`cfg(oracles)`).
 
-use sigma100::dspproj::{self, raw, ImportedCell, Project};
-use sigma100::filter::CrossoverDesign;
+use sigma100::dspproj::{self, raw, Project};
 use sigma100::optimise::{self, CompilerMode};
-use sigma100::schematic::{Boundary, Ic, PinRef};
-use sigma100::support;
+use sigma100::schematic::Boundary;
 use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::time::{Duration, Instant};
 
@@ -166,110 +165,33 @@ fn exercise(bytes: &[u8]) -> Result<(), String> {
     })
 }
 
+/// A synthetic project from `tests/data/dspproj/`.
+fn fixture(name: &str) -> Vec<u8> {
+    let path = format!("{}/tests/data/dspproj/{name}.dspproj", env!("CARGO_MANIFEST_DIR"));
+    std::fs::read(&path).unwrap_or_else(|e| panic!("{path}: {e}"))
+}
+
 /// A project exercising host fields SigmaStudio's sample files lack (delay length `CtrlMax0`,
-/// first-order `Count`, compressor curves, mixer knobs), made by our own exporter.
+/// first-order `Count`, compressor curves, mixer knobs): In → delay → first-order → EQ → RMS
+/// compressor → mixer → limiter → DAC0.
 fn synthetic_project() -> Vec<u8> {
-    exported_chain(
-        "fuzz",
-        &[
-            ("MultCtrlDelGrowAlg", 1u16),
-            ("FistOrderSingle", 0),
-            ("EQ1940Single", 0),
-            ("StdRMSCompressorAlg_2ndGen", 0),
-            ("SingleCtrlMixer1940", 2),
-            ("limiterAlg", 0),
-        ],
-    )
+    fixture("synthetic")
 }
 
-/// More exported projects, covering other cell kinds: crossover + adder + inverter (the 2.1 reference
-/// project's shape), gains / mutes / mixers, muxes and DC-controlled cells, detectors and clippers.
-fn exported_corpus() -> Vec<(String, Vec<u8>)> {
-    let chains: [(&str, &[(&str, u16)]); 4] = [
-        (
-            "crossover",
-            &[("CrossoverFilter2WayAlgDP", 0), ("AdderAlg", 2), ("EQ1940Invert", 0), ("EQ1940Dual", 0)],
-        ),
-        (
-            "gains",
-            &[
-                ("Gain1940AlgNS", 0),
-                ("SWGain1940DBAlg", 0),
-                ("MuteSWSlewAlg", 0),
-                ("MultCtrlMixer1940Alg", 2),
-                ("StereoMixerAlg", 0),
-            ],
-        ),
-        (
-            "routing",
-            &[("DCBlockAlg", 0), ("monoMuxSwSlew", 2), ("DCinputmuxAlg", 2), ("MultAlg", 0), ("SubAlg", 2)],
-        ),
-        (
-            "dynamics",
-            &[
-                ("AbsAlg", 0),
-                ("HardClipAlg", 0),
-                ("MonoNoPostGain", 0),
-                ("LevelDetGrow", 1),
-                ("ReadBackAlg", 0),
-            ],
-        ),
-    ];
-    let mut out = vec![("synthetic".to_string(), synthetic_project())];
-    out.extend(chains.iter().map(|(name, chain)| (format!("exported {name}"), exported_chain(name, chain))));
-    out
-}
-
-/// In → each `(class, repeat)` in turn (every input of a cell driven by the previous cell's first
-/// output) → DAC0, exported as a `.dspproj` by our own exporter.
-fn exported_chain(name: &str, chain: &[(&str, u16)]) -> Vec<u8> {
-    let mut ic = Ic::new();
-    let input = ic.add_boundary("ICSigma100In", Boundary::In { in_channels: 2 });
-    let mut prev = (input, 1u16);
-    for &(class, repeat) in chain {
-        let id = if class.starts_with("CrossoverFilter") {
-            ic.add_crossover(class, CrossoverDesign::two_way_lr4(150.0, 48000.0))
-        } else {
-            ic.add_repeated(class, vec![], repeat)
-        };
-        let cell = &mut ic.cells[id as usize];
-        cell.params = vec![0.0; support::param_layout(class, cell.repeat).names.len()];
-        if class == "MultCtrlDelGrowAlg" {
-            cell.max_delay = Some(100);
-        }
-        let (ins, outs) = support::pin_counts(class, repeat);
-        for k in 0..ins {
-            ic.connect(
-                PinRef { cell: prev.0, pin: prev.1 },
-                PinRef { cell: id, pin: support::schematic_pin(class, repeat, true, k) },
-            );
-        }
-        if outs > 0 {
-            prev = (id, support::schematic_pin(class, repeat, false, 0));
-        }
-    }
-    let out = ic.add_boundary("ICSigma100Out", Boundary::Out { digout: 8 });
-    ic.connect(PinRef { cell: prev.0, pin: prev.1 }, PinRef { cell: out, pin: 1 });
-    let cells = ic
-        .cells
+/// The synthetic corpus, covering other cell kinds too: crossover + adder + inverter (the 2.1
+/// reference project's shape), gains / mutes / mixers, muxes and DC-controlled cells, detectors and
+/// clippers. Each is a chain In → cells (every input driven by the previous cell's first output) →
+/// DAC0, in SigmaStudio's own `.dspproj` structure.
+fn synthetic_corpus() -> Vec<(String, Vec<u8>)> {
+    ["synthetic", "crossover", "gains", "routing", "dynamics"]
         .iter()
-        .map(|c| ImportedCell {
-            cell: c.clone(),
-            name: c.cell_type.clone(),
-            supported: true,
-            ..Default::default()
-        })
-        .collect();
-    let wires = ic.nets.iter().flat_map(|n| n.to.iter().map(move |t| (n.from, *t))).collect();
-    let p = Project { cells, wires, ..Default::default() };
-    let e =
-        dspproj::export(&p, name).unwrap_or_else(|e| panic!("{name}: synthetic project doesn't export: {e}"));
-    e.bytes
+        .map(|name| (name.to_string(), fixture(name)))
+        .collect()
 }
 
 fn corpus() -> Vec<(String, Vec<u8>)> {
     #[allow(unused_mut)]
-    let mut out = exported_corpus();
+    let mut out = synthetic_corpus();
     #[cfg(oracles)]
     for p in re_testdata::entries("dspproj", 5, |p| p.extension().is_some_and(|e| e == "dspproj")) {
         out.push((p.display().to_string(), std::fs::read(&p).unwrap()));
@@ -277,10 +199,10 @@ fn corpus() -> Vec<(String, Vec<u8>)> {
     out
 }
 
-/// Every exported corpus project imports cleanly and compiles, so the fuzz starts from valid files.
+/// Every synthetic corpus project imports cleanly and compiles, so the fuzz starts from valid files.
 #[test]
-fn exported_corpus_imports_and_compiles() {
-    let corpus = exported_corpus();
+fn synthetic_corpus_imports_and_compiles() {
+    let corpus = synthetic_corpus();
     assert!(corpus.len() >= 5);
     for (name, bytes) in corpus {
         let p = dspproj::import(&bytes).unwrap_or_else(|e| panic!("{name}: {e}"));
@@ -365,7 +287,7 @@ fn timed_import(bytes: &[u8]) -> Result<Project, String> {
     p
 }
 
-/// Projects with a first-order filter and an IC input list: our exported one, plus SigmaStudio's
+/// Projects with a first-order filter and an IC input list: the synthetic one, plus SigmaStudio's
 /// dk_filter when the RE repo is present.
 fn first_order_projects() -> Vec<Vec<u8>> {
     #[allow(unused_mut)]

@@ -297,11 +297,9 @@ mod tests {
         let bass = groups.iter().find(|g| g.label == "Bass").unwrap();
         let inner = groups.iter().find(|g| g.label == "Inner").unwrap();
         assert_eq!(inner.parent, Some(bass.id));
-        assert_eq!(compile::compile_ic(&app.build_ic()).unwrap().program, flat.program);
-        // SigmaStudio export flattens them again.
-        let e = dspproj::export(&app.dspproj_project(), "boards").unwrap();
-        let back = dspproj::import(&e.bytes).unwrap();
-        assert_eq!(compile::compile_ic(&back.ic()).unwrap().params, flat.params);
+        let grouped = compile::compile_ic(&app.build_ic()).unwrap();
+        assert_eq!(grouped.program, flat.program);
+        assert_eq!(grouped.params, flat.params);
         let _ = std::fs::remove_dir_all(cfg);
     }
 

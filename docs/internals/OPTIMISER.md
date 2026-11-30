@@ -66,8 +66,7 @@ the accumulator semantics are confirmed; unity multiplies are the template's cop
   parameters by address must use the Optimised program's map. The 2.1 design above, for instance, has an
   MCU that writes the 72 DC sources the optimiser drops.
 - Switching modes changes the program, so Live does a full download (the layout check sees it).
-- SigmaStudio export always writes the Compatible design, with a note.
 - Meters on cells that get merged or dropped disappear in Optimised mode.
 - One deliberate difference in sound: a whole-sample Delay of 0 is a wire in Optimised and stale
   data in Compatible (rewrite 4). The differential tests use delays ≥ 1 there; the editor notes a
-  0 in Compatible mode and in the SigmaStudio export.
+  0 in Compatible mode.

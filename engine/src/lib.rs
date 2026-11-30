@@ -10,7 +10,7 @@
 //!   parameter RAM, `spi_map`, exporters such as `eeprom_image`).
 //! - [`optimise::compile`]: the same with a [`optimise::CompilerMode`] (SigmaStudio-identical or
 //!   optimised).
-//! - [`dspproj`]: import and export SigmaStudio `.dspproj` projects.
+//! - [`dspproj`]: import SigmaStudio `.dspproj` projects.
 //! - [`device`]: the [`device::Device`] trait over USBi, TCP/IP and the simulator.
 //! - [`sim`]: an instruction-level interpreter of the core.
 //!

@@ -25,7 +25,6 @@ mod designs;
 mod device;
 mod document;
 mod edit;
-mod export_dspproj;
 mod families;
 #[cfg(test)]
 mod fuzz_tests;
@@ -832,14 +831,14 @@ impl App {
             let mut mode = self.compiler;
             ui.radio_value(&mut mode, CompilerMode::Compatible, "Compatible (SigmaStudio-exact)").on_hover_text(
                 "SigmaStudio's own cell code, byte for byte: what SigmaStudio itself would build. \
-                 The safe default; exports to SigmaStudio as-is.",
+                 The safe default.",
             );
             ui.radio_value(&mut mode, CompilerMode::Optimised, "Optimised").on_hover_text(
                 "Fewer instructions and RAM words for the same sound: shared crossfades (stereo / multi-output \
                  clickless muxes), fused GPIO selectors, unused cells dropped; a Delay of 0 samples is a true \
                  pass-through (SigmaStudio's delay plays stale data at 0). Checked against Compatible in a \
                  DSP simulator, not by SigmaStudio. Parameter addresses differ from Compatible (external \
-                 controllers must use this program's map); SigmaStudio export writes the Compatible design.",
+                 controllers must use this program's map).",
             );
             if mode != self.compiler {
                 self.compiler = mode;

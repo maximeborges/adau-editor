@@ -88,8 +88,7 @@ The block's Properties set its name, name its ports (the names label its pins) a
 **Ctrl+Shift+G** (Ungroup) puts the contents back in the surrounding diagram. Grouping, ungrouping
 or moving ports never changes the compiled program: the compiler works on the flattened design.
 A port with nothing wired to it behaves like an unwired input. Copy, paste and delete take a
-block's contents with it. SigmaStudio projects with hierarchy boards import as sub-diagrams, and
-Export SigmaStudio Project writes the design flattened.
+block's contents with it. SigmaStudio projects with hierarchy boards import as sub-diagrams.
 
 ### Switch / Case
 
@@ -110,9 +109,7 @@ circular data RAM that slot holds a neighbouring cell's samples from earlier (Si
 it that way; e.g. a mux selecting an open input plays its neighbour input's signal). Delay-line
 inputs (EQ, filters) fed this way share one all-zero history. Your own unconnected inputs still get
 a soft "!" note on the block ("input N of … is unconnected — fed silence") so you can spot a
-forgotten wire; a Switch's intentionally undriven outputs and hidden selector pins don't. The
-zero source is a real SigmaStudio cell, so Export SigmaStudio Project writes it like any other
-cell (as an unconnected `DC` block wired to those inputs).
+forgotten wire; a Switch's intentionally undriven outputs and hidden selector pins don't.
 
 The tabs along the bottom of the block show the cases, with the active one lit. Click a tab to make
 that case active (with the Panel selector; with Live on it switches on the running DSP);
@@ -144,9 +141,6 @@ cost. Each output compiles to one real SigmaStudio cell:
 | GPIO pins / Pot | the selector's cells → slewed index mux | the selector's cells → Mux |
 
 (The same choice a [Mux](#multiplexers-mux) makes, mono, one per output.)
-
-Export SigmaStudio Project writes those cells, so the exported project behaves the same (except
-the GPIO read, which has no SigmaStudio template here yet: it is left out with a note).
 
 ### Multiplexers (Mux)
 
@@ -288,13 +282,6 @@ Crossover coefficients match SigmaStudio's own calculation bit for bit.
   exactly: cells this compiler can't build yet (kept as placeholders — delete or replace them to
   compile) and settings that couldn't be mapped. EQ
   sections are computed with SigmaStudio's own filter math, bit for bit.
-- **File ▸ Export SigmaStudio Project…** writes the document as a `.dspproj` that SigmaStudio opens
-  and compiles: cells, wiring, positions, registers and cell settings — gains, mutes, invert,
-  limiter, delays (incl. length), mixers/splitters, oscillators, DC, compressor timing, EQ rows and
-  crossover designs. SigmaStudio recomputes coefficients from those settings and gets the same
-  parameter RAM as adau-editor (EQ bands it can't express itself go out as custom coefficients).
-  Not exported yet: compressor curves, first-order filter settings, and cell sizes the template
-  library lacks (e.g. some NxN-mixer / fractional-delay sizes) — the export notes list them.
 - **File ▸ Export .dat + EEPROM…** compiles the project and writes `program_data.dat`,
   `spi_map.dat` (SigmaStudio-compatible) and `adau_boot.bin` (a self-boot EEPROM image) into a
   folder you choose.
@@ -325,16 +312,15 @@ for node in project["nodes"]:
   length, so you can sweep it down to 0 during Live tuning as a parameter-only change (one extra
   instruction per Delay block).
 - **Compatible** builds exactly what SigmaStudio would, byte for byte (pick it to compare with a
-  SigmaStudio build; SigmaStudio export always writes this version). SigmaStudio's whole-sample
+  SigmaStudio build). SigmaStudio's whole-sample
   Delay can't do 0: it reads its line before writing it, so at 0 it plays stale data (another
   cell's samples, or its own input ~43 ms late). The block gets a "!" note and a ⚠ next to the
   field; use 1 sample or Optimised. The Fractional Delay is a wire at 0 in both modes.
 
 Optimised output has no SigmaStudio reference; it is checked against Compatible in a DSP simulator
 (same output, sample for sample). Things to know: parameter addresses differ from Compatible (an MCU
-or ESP32 writing parameters by address must use the Optimised program's map), meters on merged or
-dropped cells go away, and **Export SigmaStudio Project** writes the Compatible design. Details:
-[internals/OPTIMISER.md](internals/OPTIMISER.md).
+or ESP32 writing parameters by address must use the Optimised program's map), and meters on merged
+or dropped cells go away. Details: [internals/OPTIMISER.md](internals/OPTIMISER.md).
 
 ## 4. Working with hardware
 

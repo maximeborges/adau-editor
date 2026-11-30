@@ -15,7 +15,7 @@ A clear description of the problem, and what you expected instead.
 
 **Project file**
 Please attach the `.adauproj` (zip it if GitHub refuses the extension), or the SigmaStudio
-`.dspproj` for import/export problems. A minimal project that shows the problem is ideal.
+`.dspproj` for import problems. A minimal project that shows the problem is ideal.
 
 **Environment**
 - adau-editor version (Help ▸ About, or the release tag / commit):

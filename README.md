@@ -6,7 +6,7 @@ and flash a self-boot EEPROM. No Windows, Wine, or .NET required.
 
 It reimplements SigmaStudio's ADAU1701 compiler and cell library behaviour, determined by analysing
 SigmaStudio for interoperability, and checks its output **byte-for-byte** against SigmaStudio's own
-(see [Validation](#validation)). It opens and writes SigmaStudio `.dspproj` projects.
+(see [Validation](#validation)). It opens SigmaStudio `.dspproj` projects.
 
 > **Alpha.** This is an early public release. The compiler is well tested against SigmaStudio, but
 > several hardware features have only been tested against mocks and the simulator so far (marked
@@ -64,8 +64,6 @@ New here? Read the **[user guide](docs/USER-GUIDE.md)**; all documentation is in
   hierarchical boards), positions, parameter values, crossover/EQ settings and hardware registers.
   Imported projects compile to SigmaStudio's own program byte-for-byte where every cell is
   supported; anything that isn't is listed in an import report.
-- **Export SigmaStudio projects** (`.dspproj`) that SigmaStudio opens and compiles to the same
-  program, with cell settings (gains, mixers, delays, EQ, crossovers, …) carried over.
 - **Cross-platform**: Linux and Windows builds (CI produces both); macOS should build from source
   (untested). USB on Windows is experimental (see [Connecting hardware](#connecting-hardware)): the USBi driver
   switch is confirmed on real Windows, the transfers through SigmaStudio's driver are not yet.

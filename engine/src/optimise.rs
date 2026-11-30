@@ -31,7 +31,7 @@ pub const OPT_GPIO_CODE: &str = "OptGpioCode";
 /// Which compiler to use.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub enum CompilerMode {
-    /// SigmaStudio's own cell code, byte-exact (exportable as-is).
+    /// SigmaStudio's own cell code, byte-exact (the same program SigmaStudio compiles).
     Compatible,
     /// Rewritten for fewer instructions / RAM words (differentially tested against Compatible);
     /// the default.

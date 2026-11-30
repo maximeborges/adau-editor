@@ -2,7 +2,7 @@
 
 The compiler engine behind [adau-editor](../README.md): schematic → ADAU1701 (Sigma100) program,
 parameter RAM, `spi_map` and self-boot EEPROM image, plus device access, an instruction-level
-simulator, and SigmaStudio `.dspproj` import/export. It reimplements SigmaStudio's ADAU1701
+simulator, and SigmaStudio `.dspproj` import. It reimplements SigmaStudio's ADAU1701
 compiler and cell library behaviour, determined by analysing SigmaStudio for interoperability, and
 its output is checked byte-for-byte against SigmaStudio's.
 
@@ -13,7 +13,7 @@ its output is checked byte-for-byte against SigmaStudio's.
 | `schematic::Ic` | The input: cells (catalog class, parameters, repeat count, filter designs), IC inputs/outputs and nets. |
 | `compile::compile_ic(&Ic)` | SigmaStudio-exact compile → `CompiledProgram` (`program`, `spi_map`, parameter RAM, readback points, per-cell cost; `program_data_dat()`, `boot_image_with(…)`, `eeprom_image(…)`). |
 | `optimise::compile(&Ic, CompilerMode)` | `Compatible` (= `compile_ic`) or `Optimised` (rewrites the schematic first; checked sound-identical in the simulator). |
-| `dspproj::import` / `dspproj::export` | Read and write SigmaStudio `.dspproj` projects. |
+| `dspproj::import` | Read SigmaStudio `.dspproj` projects. |
 | `device::{Device, Connection}` | Download, EEPROM write, parameter writes (safeload), reads; implemented over an ADI USBi (`usbi`), SigmaStudio's TCP/IP protocol (`tcp`) and the simulator (`simdev`). |
 | `sim::Sim` | Instruction-level interpreter of a compiled program. |
 | `filter`, `curves`, `params` | Crossover / EQ / biquad design, compressor curves, cell controls ↔ coefficients. |

@@ -340,8 +340,8 @@ pub(crate) fn gpio_source_select(app: &mut App) {
 ///
 /// The tweeters are 3 dB down and 10 samples (0.21 ms, ~7 cm) late, a typical offset for a tweeter
 /// whose acoustic centre is ahead of the woofer's on a flat baffle. No woofer delay: a 0-sample
-/// delay is a wire with the Optimised compiler, but SigmaStudio's own delay (Compatible mode, and
-/// the SigmaStudio export) plays stale data at 0, so the band that needs no delay gets no cell.
+/// delay is a wire with the Optimised compiler, but SigmaStudio's own delay (Compatible mode) plays
+/// stale data at 0, so the band that needs no delay gets no cell.
 pub(crate) fn active_crossover_2way(app: &mut App) {
     const XO_HZ: f64 = 2500.0;
     let inp = add(app, Kind::In { mode: InMode::I2s }, 0.0, 140.0);

@@ -63,7 +63,7 @@ ADAU_RE_DIR=/path/to/adau-editor-re cargo test --workspace   # anywhere else
 ```
 
 Public CI runs without it: everything builds, the self-contained tests run (the `.dspproj` fuzzing
-uses a corpus written by our own exporter), the oracle tests are skipped. **Maintainers must run the
+uses the synthetic projects in `engine/tests/data/dspproj/`), the oracle tests are skipped. **Maintainers must run the
 full suite (`cargo test --workspace` with the RE repo found, every oracle test passing, none
 ignored apart from the diagnostics) locally before merging any compiler change**, since CI can't
 catch a byte-exact regression.

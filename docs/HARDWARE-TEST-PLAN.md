@@ -114,8 +114,9 @@ Only after steps 1–5 pass. Keep your backup from the start at hand.
 7. Hardware registers: change the serial input format or the sample rate in the Hardware panel,
    write the EEPROM, power-cycle. **Expect:** the board boots with the new setting (each friendly
    control is datasheet-grounded but not byte-verified against SigmaStudio).
-8. Compare with SigmaStudio (optional, if you have it): export the project to `.dspproj`, write the
-   EEPROM from SigmaStudio, read both EEPROMs back. **Expect:** identical bytes.
+8. Compare with SigmaStudio (optional, if you have it): open a SigmaStudio project with
+   File ▸ Import SigmaStudio Project…, write the EEPROM from both SigmaStudio and adau-editor, read
+   both EEPROMs back. **Expect:** identical bytes.
 
 ## 7. TCP bridge
 

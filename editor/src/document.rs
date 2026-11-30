@@ -1,4 +1,5 @@
-//! App glue for project documents: File menu, open/save/export, unsaved-changes handling.
+//! App glue for project documents: File menu, open/save, `.dat` + EEPROM export, unsaved-changes
+//! handling.
 
 use super::*;
 
@@ -605,10 +606,6 @@ impl App {
         if item(ui, "Export .dat + EEPROM…", None) {
             ui.close();
             self.export();
-        }
-        if item(ui, "Export SigmaStudio Project…", None) {
-            ui.close();
-            self.export_dspproj();
         }
         ui.separator();
         if item(ui, "Quit", None) {

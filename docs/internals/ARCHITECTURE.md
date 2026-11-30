@@ -36,7 +36,7 @@ output wherever a reference exists.
 | `device.rs`, `usbi.rs`, `tcp.rs`, `simdev.rs` | The `Device` trait and its USBi, SigmaTCP and simulator implementations. |
 | `sim.rs` | Instruction-level interpreter. See [SIMULATOR.md](SIMULATOR.md). |
 | `reconstruct.rs`, `recover.rs` | Program → cell graph (Analyze); parameter writes → likely nodes (Monitor). See [../RECOVERY.md](../RECOVERY.md). |
-| `dspproj/` | SigmaStudio `.dspproj` import (`nrbf.rs`: MS-NRBF reader) and export. |
+| `dspproj/` | SigmaStudio `.dspproj` import (`nrbf.rs`: MS-NRBF reader; `raw.rs`: lossless record model for structure-aware fuzzing). |
 | `bin/dis.rs`, `bin/retune.rs` | Command-line tools: disassemble a `program_data.dat`; retune coefficients in an EEPROM image by `spi_map` name. |
 
 ## Full-IC compile rules
@@ -169,14 +169,12 @@ formats are in [../FLASHING.md](../FLASHING.md).
   viewport fed by a command queue drained in `App::logic` (on Wayland a hidden root only runs the
   logic pass). Tests never open an audio device.
 
-## SigmaStudio project import and export
+## SigmaStudio project import
 
 `dspproj/nrbf.rs` reads the BinaryFormatter graph (bounds-checked, depth and allocation capped,
 fuzzed); `dspproj/mod.rs` maps host cells → algorithms → pins (`{I|O}_C{cell}_A{alg}_P{n}`, n =
 `PinRef.pin`) → links, dissolves T-junctions and hierarchical-board ports, and orders cells with the
-link-pass port. Unsupported cells import as placeholders with warnings. Export writes each cell's
-settings into a copy of a SigmaStudio template (`dspproj/export/`), always compiled in Compatible
-mode.
+link-pass port. Unsupported cells import as placeholders with warnings.
 
 ## Known gaps
 
@@ -187,8 +185,9 @@ mode.
   ([LIVE-READBACK-PLAN.md](LIVE-READBACK-PLAN.md)). See
   [../HARDWARE-TEST-PLAN.md](../HARDWARE-TEST-PLAN.md).
 - `.dspproj` import doesn't keep SigmaStudio's saved instance names (e.g. `DCInpAlg2` after a
-  delete), so `spi_map` names can differ; `GPIOInput` has no import/export mapping.
-- Some exported projects compile in a slightly different cell order in SigmaStudio than our
-  link-pass port predicts.
+  delete), so `spi_map` names can differ; `GPIOInput` has no import mapping.
+- For a few projects (seen on generated ones, not on SigmaStudio-made ones) SigmaStudio compiles
+  cells in a slightly different order than our link-pass port predicts, so their import isn't
+  byte-exact.
 - Single-precision and 3-way crossovers, the multi-band EQ and several generated bodies have no
   SigmaStudio reference and are validated functionally (simulator, response, round trips).

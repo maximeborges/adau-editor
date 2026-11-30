@@ -425,8 +425,8 @@ impl App {
     /// Whether the program needs the shared zero source: some cell / DAC input on the canvas, a
     /// pin-selected switch's Case pin, or a switch output in some case is driven by nothing.
     /// [`App::build_ic`] then emits one `DCInpAlg` 0 as the program's FIRST cell (written before
-    /// anything reads it; SigmaStudio's link pass also puts input-less DC sources first, so an
-    /// exported project compiles in the same order) and feeds every open input from it.
+    /// anything reads it; SigmaStudio's link pass also puts input-less DC sources first) and feeds
+    /// every open input from it.
     pub(crate) fn needs_zero_source(&self) -> bool {
         !self.open_inputs().is_empty()
             || (0..self.nodes.len()).any(|s| self.is_switch(s) && !self.switch_open_inputs(s).is_empty())
@@ -1125,7 +1125,7 @@ mod tests {
     }
 
     #[test]
-    fn cases_add_remove_swap_save_and_export() {
+    fn cases_add_remove_swap_and_save() {
         let (mut app, cfg) = test_app("edit");
         let (s, _, eq) = switch_project(&mut app, 2);
         let sid = app.nodes[s].id;
@@ -1148,13 +1148,6 @@ mod tests {
         app.swap_cases(s, 0, 1);
         assert_eq!(app.nodes[s].switch.as_ref().unwrap().active(), 0);
         assert_eq!(app.nodes[app.node_index(eq_id).unwrap()].case, 0);
-        // Export → import (flattened) compiles to the same program and parameters.
-        let p = app.dspproj_project();
-        let e = sigma100::dspproj::export(&p, "switch").unwrap();
-        let back = sigma100::dspproj::import(&e.bytes).unwrap();
-        let (x, y) = (compile::compile_ic(&p.ic()).unwrap(), compile::compile_ic(&back.ic()).unwrap());
-        assert_eq!(x.program, y.program);
-        assert_eq!(x.params, y.params);
         // Remove the (empty) third case, then the EQ case: never fewer than two.
         app.remove_case(s, 2);
         app.remove_case(s, 0);

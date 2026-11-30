@@ -146,6 +146,38 @@ Requires a SigmaTCP-speaking bridge (see [FLASHING.md](FLASHING.md#tcpip-sigmatc
 5. On a PC without SigmaStudio: **Use WinUSB**, then steps 1–2.
 6. Simulation audio output and input on Windows (WASAPI).
 
+## 9. Pipeline rules
+
+The compiler refuses programs that break SigmaStudio's pipeline rules
+([SCHEDULER.md](internals/SCHEDULER.md#pipeline-hazards)), with SigmaStudio's minimal distances.
+Those distances come from SigmaStudio, not from a measurement. Each rule can be confirmed with a
+pair of tiny programs downloaded as raw words: one with the hazard, one with the NOP that clears
+it. A builder for these programs isn't in the repository yet; each is a few hand-assembled lines
+(`asm::encode_line`), DC-driven so a multimeter or the analyser's DC reading on a DAC is enough.
+Use distinct DC levels so it's clear which value was read (e.g. 0.1, 0.2, 0.4).
+
+1. **xreg load → `data[… + xreg]`.** Fill `data[a]`, `data[a+1]` with two levels; load `xreg` with
+   0 early in the program, then `xreg = coeff[k]` (k holds 1) directly followed by
+   `accum0 = 0 + coeff[2_POW_P0]*data[a + xreg]` and a DAC store. **Expect** with the NOP: the
+   level of `data[a+1]`. Without it, if the rule is real: `data[a]` (the old `xreg`).
+2. **yreg load → `coeff[… + yreg]`.** The same with `yreg = data[…]` and two coefficients.
+3. **Conditional write → same address.** `data[x] = accum0, skip, acc0_gt_acc1` with a condition
+   that takes the write, directly followed by `accum0 = 0 + coeff[2_POW_P0]*data[x]` to a DAC, with
+   the stored value changing every sample (from a ramp or the input). **Expect** with the NOP: this
+   sample's value. Without it, if the rule is real: the previous one.
+4. **ucr MAC → skip/swap write.** A MAC with `ucr` whose condition flips every sample, directly
+   followed by a `skip` write. **Expect** with the NOP: the write follows this sample's condition.
+   Without it, if the rule is real: the previous flags.
+5. **MAC → `accum0_abs`.** `accum0 = 0 - coeff[…]*data[one]` (a negative value), directly followed
+   by `data[y] = accum0_abs`. **Expect** with the NOP: the magnitude. Without it, if the rule is
+   real: the previous accumulator's.
+6. **MAC → two writes.** A MAC directly followed by two `data[…] = accum0` stores to two DACs.
+   **Expect** with the NOP: both carry the MAC result. Without it, if the rule is real: the second
+   doesn't.
+7. Record per rule whether the hazardous variant misbehaves. A rule found unnecessary stays
+   enforced (SigmaStudio enforces it), but the result matters for code the editor generates itself.
+   The slew rule (AD1940 cells only) can't be tested on an ADAU1701.
+
 ## Results
 
 | Step | Board | Programmer | OS | Result | Notes |

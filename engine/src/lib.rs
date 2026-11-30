@@ -32,6 +32,7 @@ pub mod dspproj;
 pub mod filter;
 pub mod fixed;
 pub mod hardware;
+pub mod hazard;
 pub mod native;
 pub mod optimise;
 pub mod params;

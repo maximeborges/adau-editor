@@ -92,7 +92,9 @@ Confirmed by structure (assembler/word map, templates) and by the self-checks be
   bit weight), so they select the same case whichever encoding the real core uses.
 - Aux ADC: a pot at position p (0..1) reads `p` in 5.23.
 - No pipeline hazards: every word sees the previous word's results. The real core needs the
-  templates' `nop`s around register writes; the optimiser never removes or reorders them.
+  templates' `nop`s around register writes; the optimiser never removes or reorders them, and the
+  compiler refuses any program that breaks SigmaStudio's pipeline rules
+  ([SCHEDULER.md](SCHEDULER.md#pipeline-hazards)), so a simulated program never depends on this.
 - Every data address below 2048 rotates (non-modulo data, used by 2 catalog templates, is treated
   as modulo).
 

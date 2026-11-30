@@ -1,0 +1,220 @@
+# NOP deletion over SigmaStudio's oracle programs (engine/tests/hazards.rs).
+# Each NOP before the program's last instruction is deleted on its own; a deletion is
+# load-bearing when hazard::check then flags the program. Per program:
+# `<program>: <load-bearing>/<NOPs> <rule>=<deletions that break it> …`; programs
+# with no load-bearing NOP are only counted.
+programs 306 | with a load-bearing NOP 207 | NOPs 1837 | load-bearing 794
+rule mac-write-write: 482
+rule slew-slew: 0
+rule xreg-load-offset: 4
+rule yreg-load-offset: 127
+rule cond-write-same-addr: 128
+rule ucr-mac-cond-write: 17
+rule mac-abs: 38
+basic_stereo.dat: 31/36 mac-write-write=27 yreg-load-offset=2 cond-write-same-addr=2
+biq.dat: 1/6 mac-write-write=1
+biquad_single.dat: 1/6 mac-write-write=1
+cells/AbsAlg: 1/2 mac-abs=1
+cells/AbsMaxAlg: 4/7 mac-write-write=1 mac-abs=3
+cells/AbsMaxHoldAlg: 3/5 mac-write-write=1 mac-abs=2
+cells/BassBAlg: 4/6 mac-write-write=3 yreg-load-offset=1
+cells/BassBAlg_stereo: 4/6 mac-write-write=3 yreg-load-offset=1
+cells/ChimeAlg: 3/10 mac-write-write=3
+cells/Chorus1940: 6/7 mac-write-write=4 xreg-load-offset=1 yreg-load-offset=1
+cells/ClipAlg: 2/3 cond-write-same-addr=1 ucr-mac-cond-write=1
+cells/DCBlockAlgDoublePrec: 1/2 mac-write-write=1
+cells/DCinputmuxAlg: 1/4 xreg-load-offset=1
+cells/DCinputmuxAlgSlew: 2/6 mac-abs=2
+cells/DCinputmux_stereo_Alg: 1/6 xreg-load-offset=1
+cells/DataClipAlg: 3/6 cond-write-same-addr=1 ucr-mac-cond-write=2
+cells/Deemphasis: 1/2 mac-write-write=1
+cells/DivisionAlgDB: 3/7 mac-write-write=2 yreg-load-offset=1
+cells/Dynamic_Proc_Interpolator_Alg: 2/3 mac-write-write=1 yreg-load-offset=1
+cells/DynamicsMixer1940Alg: 5/8 mac-write-write=3 yreg-load-offset=2
+cells/DynamicsMixer1940AlgSingle: 4/7 mac-write-write=3 yreg-load-offset=1
+cells/EQ1940Dual: 2/4 mac-write-write=2
+cells/EQ1940Hexa: 6/12 mac-write-write=6
+cells/EQ1940Penta: 5/10 mac-write-write=5
+cells/EQ1940Quad: 4/8 mac-write-write=4
+cells/EQ1940Single: 1/2 mac-write-write=1
+cells/EQ1940Triple: 3/6 mac-write-write=3
+cells/EnhanceAlg1940: 2/4 mac-write-write=2
+cells/EnhanceAlg_st: 2/4 mac-write-write=2
+cells/FistOrderSingle: 1/2 mac-write-write=1
+cells/HardClipAlg: 2/3 cond-write-same-addr=1 ucr-mac-cond-write=1
+cells/HardClipNewAlg: 2/3 cond-write-same-addr=1 ucr-mac-cond-write=1
+cells/HilbertAlg: 3/4 mac-write-write=3
+cells/LevelDetGrow: 3/5 mac-write-write=2 cond-write-same-addr=1
+cells/LevelDetGrowPinOut: 3/5 mac-write-write=2 cond-write-same-addr=1
+cells/LevelDetGrowPinOutSimp: 2/5 mac-write-write=2
+cells/LevelDetGrowPinOutSimpDouble: 5/8 mac-write-write=5
+cells/LinearSweepAlg: 5/6 mac-write-write=2 yreg-load-offset=1 cond-write-same-addr=1 mac-abs=1
+cells/LinearSweepAlgBurst: 4/5 mac-write-write=2 yreg-load-offset=1 cond-write-same-addr=1
+cells/LinearSweepExTrigAlg: 5/7 mac-write-write=2 yreg-load-offset=1 cond-write-same-addr=1 mac-abs=1
+cells/LinearSweepExTrigAlgBurst: 4/6 mac-write-write=2 yreg-load-offset=1 cond-write-same-addr=1
+cells/LogSweepAlg: 5/6 mac-write-write=2 yreg-load-offset=1 cond-write-same-addr=1 mac-abs=1
+cells/LogSweepAlgBurst: 4/5 mac-write-write=2 yreg-load-offset=1 cond-write-same-addr=1
+cells/LogSweepExTrigAlg: 5/7 mac-write-write=2 yreg-load-offset=1 cond-write-same-addr=1 mac-abs=1
+cells/LogSweepExTrigAlgBurst: 4/6 mac-write-write=2 yreg-load-offset=1 cond-write-same-addr=1
+cells/LogicAlgst: 1/3 mac-write-write=1
+cells/LoudnessLH100: 1/5 mac-write-write=1
+cells/LoudnessLHExtAlg: 1/3 mac-write-write=1
+cells/MaxHoldAlg: 1/3 cond-write-same-addr=1
+cells/MaxHoldAlg_Rev2: 1/3 mac-write-write=1
+cells/MinAlg: 2/4 cond-write-same-addr=2
+cells/MinHoldAlg: 2/4 cond-write-same-addr=2
+cells/MinHoldAlg_Rev2: 1/3 mac-write-write=1
+cells/MonoAlg: 5/6 mac-write-write=3 yreg-load-offset=1 cond-write-same-addr=1
+cells/MonoAlgDetectIn: 5/7 mac-write-write=3 yreg-load-offset=1 cond-write-same-addr=1
+cells/MonoAlgDetectInNoPost: 5/7 mac-write-write=3 yreg-load-offset=1 cond-write-same-addr=1
+cells/MonoAlgDetectInNoPostExpGain: 5/7 mac-write-write=3 yreg-load-offset=1 cond-write-same-addr=1
+cells/MonoAlgDetectInNoPostExpGainNoHoldNoDelay: 4/6 mac-write-write=3 yreg-load-offset=1
+cells/MonoAlgDetectInNoPostNoHoldNoDelay: 4/6 mac-write-write=3 yreg-load-offset=1
+cells/MonoChannelSeparateDetectNoPost2prec: 4/9 mac-write-write=2 yreg-load-offset=1 cond-write-same-addr=1
+cells/MonoChannelSeparateDetectNoPost2precExpGain: 4/9 mac-write-write=2 yreg-load-offset=1 cond-write-same-addr=1
+cells/MonoChannelSeparateDetectNoPost2precFastRelease: 4/9 mac-write-write=2 yreg-load-offset=1 cond-write-same-addr=1
+cells/MonoChannelSeparateDetectNoPost2precFastReleaseExpGain: 4/9 mac-write-write=2 yreg-load-offset=1 cond-write-same-addr=1
+cells/MonoChannelSingleDetectNoPost2prec: 4/8 mac-write-write=2 yreg-load-offset=1 cond-write-same-addr=1
+cells/MonoChannelSingleDetectNoPost2precExpGain: 4/8 mac-write-write=2 yreg-load-offset=1 cond-write-same-addr=1
+cells/MonoEnvelopeAccuratePeakAlg: 4/5 mac-write-write=1 cond-write-same-addr=1 ucr-mac-cond-write=2 mac-abs=2
+cells/MonoEnvelopeDetectAlg: 3/4 mac-write-write=2 cond-write-same-addr=1
+cells/MonoEnvelopePeakAlg: 2/3 cond-write-same-addr=1 mac-abs=1
+cells/MonoEnvelopePeakExtDecayAlg: 2/4 cond-write-same-addr=1 mac-abs=1
+cells/MonoExtraDetectAttackHoldDecay_B: 6/9 mac-write-write=4 yreg-load-offset=1 cond-write-same-addr=1
+cells/MonoNoPostGain: 5/6 mac-write-write=3 yreg-load-offset=1 cond-write-same-addr=1
+cells/MonoNoPostGain3dBFix: 5/7 mac-write-write=3 yreg-load-offset=1 cond-write-same-addr=1
+cells/MonoNoPostGain3dBFixExpGain: 5/7 mac-write-write=3 yreg-load-offset=1 cond-write-same-addr=1
+cells/MonoNoPostGainExpGain: 5/6 mac-write-write=3 yreg-load-offset=1 cond-write-same-addr=1
+cells/MonoNoPostGainExpGainNoHoldNoDelay: 4/5 mac-write-write=3 yreg-load-offset=1
+cells/MonoNoPostGainNoHoldNoDelay: 4/5 mac-write-write=3 yreg-load-offset=1
+cells/MonoPeak_StResHiRange_NoExtDet_NoPos_2ndGen: 5/8 mac-write-write=4 cond-write-same-addr=1
+cells/MonoPeak_StResHiRange_NoExtDet_NoPos_2ndGenExpGain: 5/8 mac-write-write=4 cond-write-same-addr=1
+cells/MonoPeak_StResHiRange_NoExt_NoPos_2ndGen: 5/9 mac-write-write=4 cond-write-same-addr=1
+cells/MonoRunAvgDetectAlg: 3/4 mac-write-write=1 cond-write-same-addr=1 mac-abs=1
+cells/MonoSingleDetectAlg: 9/10 mac-write-write=7 yreg-load-offset=1 cond-write-same-addr=1
+cells/MonoVisualExtOutAlg: 8/10 mac-write-write=6 yreg-load-offset=1 cond-write-same-addr=1
+cells/MonoVisualExtOutAlgNew: 8/10 mac-write-write=6 yreg-load-offset=1 cond-write-same-addr=1
+cells/MultCtrlFracDelGrowAlg: 1/4 mac-write-write=1
+cells/MultCtrlFracDelGrowAllPassAlg: 1/4 mac-write-write=1
+cells/MultCtrlFracDelGrowFixedAlg: 1/4 mac-write-write=1
+cells/N_ChannelStereoDetectInNoGainB: 5/7 mac-write-write=3 yreg-load-offset=1 cond-write-same-addr=1
+cells/N_ChannelStereoDetectInNoGainBExpGain: 5/7 mac-write-write=3 yreg-load-offset=1 cond-write-same-addr=1
+cells/OneShotRiseResetFixedAlg: 1/4 mac-write-write=1
+cells/Optimized2ChimeAlgWGain: 6/7 mac-write-write=2 yreg-load-offset=4
+cells/OptimizedChimeAlg: 1/7 mac-write-write=1
+cells/OptimizedChimeAlgWGain: 3/12 mac-write-write=2 yreg-load-offset=1
+cells/ParamToneIndexAlg: 2/4 mac-write-write=1 yreg-load-offset=1
+cells/ParamToneIndexAlgFix: 2/4 mac-write-write=1 yreg-load-offset=1
+cells/ParamToneIndexwStepAlg: 4/6 mac-write-write=2 mac-abs=2
+cells/ParamToneIndexwStepAlg1stOrder: 4/6 mac-write-write=2 mac-abs=2
+cells/ParamToneIndexwStepAlgFix: 4/6 mac-write-write=2 mac-abs=2
+cells/PeakRMSCombo: 8/14 mac-write-write=4 yreg-load-offset=1 cond-write-same-addr=3
+cells/PeakRMSComboExpGain: 8/14 mac-write-write=4 yreg-load-offset=1 cond-write-same-addr=3
+cells/PeakRMSComboMon: 8/13 mac-write-write=4 yreg-load-offset=1 cond-write-same-addr=3
+cells/PeakRMSComboMonExpGain: 8/13 mac-write-write=4 yreg-load-offset=1 cond-write-same-addr=3
+cells/PlugStringAlg: 3/4 mac-write-write=3
+cells/PulseCount: 2/5 mac-write-write=1 cond-write-same-addr=1
+cells/QuadOutAlg: 2/3 yreg-load-offset=2
+cells/RMSTableAlg: 5/7 mac-write-write=3 yreg-load-offset=1 cond-write-same-addr=1
+cells/RMSTableAlgExtRange: 5/8 mac-write-write=3 yreg-load-offset=1 cond-write-same-addr=1
+cells/RMSTableExtRangeFixAlg: 5/8 mac-write-write=3 yreg-load-offset=1 cond-write-same-addr=1
+cells/SawAlg: 1/1 mac-write-write=1
+cells/SawAlgWithPhase: 1/1 mac-write-write=1
+cells/SevenBandLevelDet: 21/23 mac-write-write=14 cond-write-same-addr=7
+cells/SignalDetectAlg: 1/2 mac-abs=1
+cells/SingleBandLevelDet: 3/4 mac-write-write=2 cond-write-same-addr=1
+cells/SingleBandLevelDetwOutDisplay2ndGen: 2/3 mac-write-write=2
+cells/SoftClipTanAlgFullRange: 4/5 yreg-load-offset=1 cond-write-same-addr=1 mac-abs=2
+cells/SquareAlg: 1/1 yreg-load-offset=1
+cells/SquareRootAlg: 1/2 mac-abs=1
+cells/SquareRootHighPrecision: 1/2 mac-abs=1
+cells/StMuxSwSlew: 2/7 mac-abs=2
+cells/StdRMSCompressorAlgIndp_SecondGen: 10/13 mac-write-write=6 yreg-load-offset=2 cond-write-same-addr=2
+cells/StdRMSCompressorAlg_2ndGen: 5/7 mac-write-write=3 yreg-load-offset=1 cond-write-same-addr=1
+cells/StdRMSCompressorExtDetAlg_SecondGen: 5/8 mac-write-write=3 yreg-load-offset=1 cond-write-same-addr=1
+cells/StereoDetectIn: 5/8 mac-write-write=3 yreg-load-offset=1 cond-write-same-addr=1
+cells/StereoDetectInFix: 5/8 mac-write-write=3 yreg-load-offset=1 cond-write-same-addr=1
+cells/StereoDetectInNoGain: 5/8 mac-write-write=3 yreg-load-offset=1 cond-write-same-addr=1
+cells/StereoDetectInNoGainExpGainFix: 5/8 mac-write-write=3 yreg-load-offset=1 cond-write-same-addr=1
+cells/StereoDetectInNoGainExpGainNoHoldNoDelay: 4/7 mac-write-write=3 yreg-load-offset=1
+cells/StereoDetectInNoGainFix: 5/8 mac-write-write=3 yreg-load-offset=1 cond-write-same-addr=1
+cells/StereoDetectInNoGainNoHoldNoDelay: 4/7 mac-write-write=3 yreg-load-offset=1
+cells/StereoMixerAlg: 1/5 mac-write-write=1
+cells/StereoMixerAlgSlew: 1/5 mac-write-write=1
+cells/StereoPeak_StResHiRange_NoExt_NoPos_2ndGen: 5/9 mac-write-write=4 cond-write-same-addr=1
+cells/StopWatchAlg: 1/4 mac-write-write=1
+cells/StopWatchAlgReset: 1/3 mac-write-write=1
+cells/SuperPhatAlg: 13/19 mac-write-write=11 yreg-load-offset=1 cond-write-same-addr=1
+cells/TimerAlgExt: 1/4 mac-write-write=1
+cells/TrackFiltAlg: 3/8 yreg-load-offset=2 cond-write-same-addr=1
+cells/TriAlg: 1/1 yreg-load-offset=1
+cells/TwoChannelExtDetectAlgNoGain6dBFix: 5/9 mac-write-write=3 yreg-load-offset=1 cond-write-same-addr=1
+cells/TwoChannelExtDetectExpGainAlgNoGain6dBFix: 5/9 mac-write-write=3 yreg-load-offset=1 cond-write-same-addr=1
+cells/TwoChannelSeparateDetect: 3/11 mac-write-write=1 yreg-load-offset=1 cond-write-same-addr=1
+cells/TwoChannelSeparateDetect2prec: 4/11 mac-write-write=2 yreg-load-offset=1 cond-write-same-addr=1
+cells/TwoChannelSeparateDetectNoPost: 3/11 mac-write-write=1 yreg-load-offset=1 cond-write-same-addr=1
+cells/TwoChannelSeparateDetectNoPost2prec: 4/11 mac-write-write=2 yreg-load-offset=1 cond-write-same-addr=1
+cells/TwoChannelSeparateDetectNoPost2precExpGain: 4/11 mac-write-write=2 yreg-load-offset=1 cond-write-same-addr=1
+cells/TwoChannelSeparateDetectNoPost2precFastRelease: 4/11 mac-write-write=2 yreg-load-offset=1 cond-write-same-addr=1
+cells/TwoChannelSeparateDetectNoPost2precFastReleaseExpGain: 4/11 mac-write-write=2 yreg-load-offset=1 cond-write-same-addr=1
+cells/TwoChannelSingleDetect: 3/9 mac-write-write=1 yreg-load-offset=1 cond-write-same-addr=1
+cells/TwoChannelSingleDetect2prec: 4/9 mac-write-write=2 yreg-load-offset=1 cond-write-same-addr=1
+cells/TwoChannelSingleDetectAlg: 5/7 mac-write-write=3 yreg-load-offset=1 cond-write-same-addr=1
+cells/TwoChannelSingleDetectAlg2: 10/12 mac-write-write=8 yreg-load-offset=1 cond-write-same-addr=1
+cells/TwoChannelSingleDetectAlg3: 10/12 mac-write-write=8 yreg-load-offset=1 cond-write-same-addr=1
+cells/TwoChannelSingleDetectAlg4: 9/12 mac-write-write=7 yreg-load-offset=1 cond-write-same-addr=1
+cells/TwoChannelSingleDetectAlg5: 9/12 mac-write-write=7 yreg-load-offset=1 cond-write-same-addr=1
+cells/TwoChannelSingleDetectAlgFix: 5/7 mac-write-write=3 yreg-load-offset=1 cond-write-same-addr=1
+cells/TwoChannelSingleDetectAlgNoGain: 5/7 mac-write-write=3 yreg-load-offset=1 cond-write-same-addr=1
+cells/TwoChannelSingleDetectAlgNoGain6dBFix: 5/8 mac-write-write=3 yreg-load-offset=1 cond-write-same-addr=1
+cells/TwoChannelSingleDetectAlgNoGainDelayHold: 4/6 mac-write-write=3 yreg-load-offset=1
+cells/TwoChannelSingleDetectAlgNoGainDelayHoldFix: 4/6 mac-write-write=3 yreg-load-offset=1
+cells/TwoChannelSingleDetectAlgNoGainExpGain6dBFix: 5/8 mac-write-write=3 yreg-load-offset=1 cond-write-same-addr=1
+cells/TwoChannelSingleDetectAlgNoGainExpGainDelayHoldFix: 4/6 mac-write-write=3 yreg-load-offset=1
+cells/TwoChannelSingleDetectAlgNoGainFix: 5/7 mac-write-write=3 yreg-load-offset=1 cond-write-same-addr=1
+cells/TwoChannelSingleDetectAlg_Hi_Res: 5/7 mac-write-write=3 yreg-load-offset=1 cond-write-same-addr=1
+cells/TwoChannelSingleDetectExpGainAlgNoGainFix: 5/7 mac-write-write=3 yreg-load-offset=1 cond-write-same-addr=1
+cells/TwoChannelSingleDetectExpGainAlg_Hi_Res: 5/7 mac-write-write=3 yreg-load-offset=1 cond-write-same-addr=1
+cells/TwoChannelSingleDetectNoPost: 3/9 mac-write-write=1 yreg-load-offset=1 cond-write-same-addr=1
+cells/TwoChannelSingleDetectNoPost2prec: 4/9 mac-write-write=2 yreg-load-offset=1 cond-write-same-addr=1
+cells/TwoChannelSingleDetectNoPost2precExpGain: 4/9 mac-write-write=2 yreg-load-offset=1 cond-write-same-addr=1
+cells/VCOAlg: 1/2 yreg-load-offset=1
+cells/VCOAlgReset: 4/6 mac-write-write=2 yreg-load-offset=1 cond-write-same-addr=1
+cells/VCOFPAlg_100: 2/3 yreg-load-offset=2
+cells/ValueHAlg: 1/3 cond-write-same-addr=1
+cells/ValueHAlgGrowable: 1/3 cond-write-same-addr=1
+cells/WhiteNAlg: 1/6 mac-write-write=1
+cells/limiterAlg: 6/8 mac-write-write=1 cond-write-same-addr=3 ucr-mac-cond-write=1 mac-abs=1
+cells/monoMuxSwSlew: 2/5 mac-abs=2
+cells/sin_lookupAlg1940: 1/1 yreg-load-offset=1
+cells/sweep_lookup_Alg: 3/5 yreg-load-offset=1 cond-write-same-addr=1 ucr-mac-cond-write=1
+cells_fanout/CtrlEQ: 1/2 mac-write-write=1
+cells_fanout/FanEQ2EQ: 3/4 mac-write-write=3
+cells_fanout/FanIn2EQ: 2/3 mac-write-write=2
+cells_fanout/FanIn3FO: 3/4 mac-write-write=3
+cells_fanout/FanInEQMult: 1/3 mac-write-write=1
+cells_fanout/FanInEQOut: 1/2 mac-write-write=1
+cells_fanout/FanInEQthenFO: 2/3 mac-write-write=2
+cells_fanout/FanInFOthenEQ: 2/3 mac-write-write=2
+cells_fanout/FanInMuxBothData: 1/3 xreg-load-offset=1
+cells_grown/HardClipAlg@8: 8/17 ucr-mac-cond-write=8
+cells_grown/MinAlg@8: 8/16 cond-write-same-addr=8
+cells_grown/MultCtrlFracDelGrowAlg@5: 1/12 mac-write-write=1
+cells_grown/SawAlgWithPhase@8: 7/7 mac-write-write=7
+cells_grown/StMuxSwSlew@5: 2/13 mac-abs=2
+cells_grown/StereoMixerAlg@5: 1/11 mac-write-write=1
+cells_grown/VCOFPAlg_100@8: 23/24 mac-write-write=7 yreg-load-offset=16
+cells_grown/monoMuxSwSlew@8: 2/11 mac-abs=2
+cells_grown_unwired/StereoMixerAlg@8: 1/11 mac-write-write=1
+dk_filter.dat: 1/11 mac-write-write=1
+e2prom.bin: 8/19 mac-write-write=8
+gain_biquad.dat: 1/4 mac-write-write=1
+program_data.dat: 8/19 mac-write-write=8
+ui_biq_abs.dat: 2/7 mac-write-write=1 mac-abs=1
+ui_biq_adder.dat: 1/8 mac-write-write=1
+ui_biq_delay.dat: 1/6 mac-write-write=1
+ui_biq_multitapgain.dat: 1/9 mac-write-write=1
+ui_biq_mute.dat: 1/7 mac-write-write=1
+ui_g1_biq.dat: 1/7 mac-write-write=1
+ui_g2_biq.dat: 1/8 mac-write-write=1
+ui_g3_biq.dat: 1/9 mac-write-write=1

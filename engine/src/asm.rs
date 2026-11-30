@@ -156,6 +156,10 @@ impl SymTab {
     /// Resolve a coeff operand → (address, uses_yreg_offset). Handles `coeff[NAME]`,
     /// `coeff[123]`, `coeff[yreg]`, `coeff[NAME + yreg]` / `coeff[yreg + NAME]`.
     fn resolve_coeff(&self, inner: &str) -> Result<(u16, bool), String> {
+        // ArchecturalViolations: "Can not read xreg out of coeff ROM".
+        if inner.split('+').any(|p| p.trim() == "xreg") {
+            return Err(format!("`coeff[{inner}]`: coefficient addresses are offset by yreg, not xreg"));
+        }
         // `coeff[yreg]` alone is the yreg-indirect address (2047), NOT a `base + yreg` offset;
         // only `coeff[NAME + yreg]` sets the offset bit (mirror of `data[xreg]` handling).
         let yreg = inner.contains("yreg") && inner != "yreg";
@@ -171,6 +175,10 @@ impl SymTab {
     }
     /// Resolve a data operand → (address, uses_xreg_offset).
     fn resolve_data(&self, inner: &str) -> Result<(u16, bool), String> {
+        // ArchecturalViolations: "Can not read yreg out of data RAM".
+        if inner.split('+').any(|p| p.trim() == "yreg") {
+            return Err(format!("`data[{inner}]`: data addresses are offset by xreg, not yreg"));
+        }
         let xreg = inner.contains("xreg") && inner != "xreg"; // `data[xreg]` is the xreg RAM const, not an offset
         let base: String = inner.split('+').map(|p| p.trim()).filter(|p| *p != "xreg").collect();
         let addr = if base.is_empty() {
@@ -233,6 +241,10 @@ pub fn encode_line(raw: &str, sym: &SymTab) -> Result<u64, String> {
     if lhs == "xreg" {
         // xreg = coeff[...] -> loads from coeff-ROM (Register_Write: reg_dest=5, romadr)
         w.reg_dest = reg_dest::XREG;
+        // RegisterViolations: xreg loads only from coefficient memory, yreg only from data RAM.
+        if !rhs.starts_with("coeff[") {
+            return Err(format!("`xreg = {rhs}`: xreg can only be loaded from coefficient memory"));
+        }
         let (addr, off) = sym.resolve_coeff(bracket(rhs).ok_or("xreg needs coeff[]")?)?;
         w.coeff_addr = addr;
         w.data_off_en = off as u8;
@@ -241,6 +253,9 @@ pub fn encode_line(raw: &str, sym: &SymTab) -> Result<u64, String> {
     if lhs == "yreg" {
         // yreg = data[...] -> loads from data-RAM (Register_Write: reg_dest=6, ramadr)
         w.reg_dest = reg_dest::YREG;
+        if !rhs.starts_with("data[") {
+            return Err(format!("`yreg = {rhs}`: yreg can only be loaded from data RAM"));
+        }
         let (addr, off) = sym.resolve_data(bracket(rhs).ok_or("yreg needs data[]")?)?;
         w.data_addr = addr;
         w.coeff_off_en = off as u8;
@@ -596,6 +611,30 @@ mod tests {
                     encode_line(&ir, &s).unwrap_or_else(|e| panic!("{sample}[{i}] {w:010X} -> `{ir}`: {e}"));
                 assert_eq!(back, w, "\n{sample}[{i}] {w:010X} disasm `{ir}` re-encoded {back:010X}");
             }
+        }
+    }
+
+    /// SigmaStudio's `ArchecturalViolations` / `RegisterViolations` operand forms are refused.
+    #[test]
+    fn architectural_operand_forms_are_errors() {
+        let s = SymTab::with_constants();
+        for bad in [
+            "xreg = data[5]",
+            "yreg = coeff[5]",
+            "accum0 = 0 + coeff[600 + xreg]*data[3]",
+            "accum0 = 0 + coeff[600]*data[3 + yreg]",
+            "yreg = data[3 + yreg]",
+            "xreg = coeff[600 + xreg]",
+            "data[3] = data[4]",
+            "data[3] = xreg",
+            "coeff[600] = accum0",
+        ] {
+            assert!(encode_line(bad, &s).is_err(), "{bad}");
+        }
+        for good in
+            ["xreg = coeff[600 + yreg]", "yreg = data[3 + xreg]", "accum0 = 0 + coeff[yreg]*data[xreg]"]
+        {
+            assert!(encode_line(good, &s).is_ok(), "{good}");
         }
     }
 

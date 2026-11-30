@@ -181,8 +181,12 @@ fn add_cell(ic: &mut Ic, class: &str, repeat: u16) -> u32 {
 }
 
 /// In → `class` → Out(s), wired the way the editor wires a freshly placed cell.
-fn probe_schematic(class: &str) -> Ic {
-    let repeat = initial_repeat(class);
+pub(crate) fn probe_schematic(class: &str) -> Ic {
+    probe_schematic_at(class, initial_repeat(class))
+}
+
+/// [`probe_schematic`] with the cell at `repeat` units.
+pub(crate) fn probe_schematic_at(class: &str, repeat: u16) -> Ic {
     let (ins, outs) = pin_counts(class, repeat);
     let mut ic = Ic::new();
     let in_channels = ins.clamp(1, SERIAL_CHANNELS) as u16;
@@ -357,7 +361,9 @@ mod tests {
             catalog::all().map(|c| c.name).filter(|n| !cell_status(n).is_ok()).collect();
         failing.sort();
         // AD1940-only cells (`-1_` hardware-slew coeffs), coefficient-RAM writers (no Sigma100
-        // store form), and the reverbs (> 2048 words of data RAM, refused by SigmaStudio too).
+        // store form), the reverbs (> 2048 words of data RAM, refused by SigmaStudio too), and two
+        // cells whose own code breaks a pipeline rule (`hazard`), which SigmaStudio refuses with the
+        // same "Insert nop …" errors.
         let expected = [
             "AdjGain1940Alg",
             "Dynamic_Proc_Interpolator_wFbckGUI_Alg",
@@ -367,10 +373,12 @@ mod tests {
             "Loudness1940",
             "LoudnessLH1940",
             "LoudnessVol1940",
+            "MonoEnvelopeAccuratePeakExtDecayAlg",
             "MultiEnvelopeDetectAlg",
             "Reverb1940",
             "Reverb3rdGen",
             "Reverb_3rdGen",
+            "SoftClipTanAlg",
             "midnight_modeAlg1940",
         ];
         let mut expected: Vec<String> = expected.iter().map(|s| s.to_string()).collect();

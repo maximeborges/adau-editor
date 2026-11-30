@@ -2027,6 +2027,14 @@ pub fn compile_ic(ic: &Ic) -> Result<CompiledProgram, String> {
             asm::DATA_RAM_SIZE
         ));
     }
+    // Sigma100Compiler's `PipeLineViolations` rejects a program that breaks a pipeline rule, over
+    // the instructions it assembled (not the padding); so do we. Every SigmaStudio-compiled program
+    // is clean, and so is everything this compiler and the optimiser generate around SigmaStudio's
+    // cell code (see the `hazard` tests), so this fires exactly where SigmaStudio fails too.
+    let hazards = crate::hazard::check(&program[..lines.len()]);
+    if !hazards.is_empty() {
+        return Err(hazard_error(ic, &cell_cost, &hazards));
+    }
     Ok(CompiledProgram {
         program,
         spi_map,
@@ -2036,6 +2044,30 @@ pub fn compile_ic(ic: &Ic) -> Result<CompiledProgram, String> {
         readback,
         cell_cost,
     })
+}
+
+/// The compile error for a program with pipeline hazards, naming the cell each flagged word
+/// belongs to (cells are emitted in `ic.cells` order, `cell_cost` holds their lengths).
+fn hazard_error(ic: &Ic, cell_cost: &[CellCost], hazards: &[crate::hazard::Violation]) -> String {
+    let owner = |word: usize| {
+        let mut end = 0usize;
+        for (cell, cost) in ic.cells.iter().zip(cell_cost) {
+            end += cost.instructions as usize;
+            if word < end {
+                return format!("{} (cell {})", cell.cell_type, cell.id);
+            }
+        }
+        "?".to_string()
+    };
+    let mut msg = String::from(
+        "the program breaks the ADAU1701 pipeline rules (SigmaStudio refuses to compile it too):",
+    );
+    for v in hazards {
+        let (a, b) = (owner(v.earlier), owner(v.index));
+        let cells = if a == b { a } else { format!("{a} → {b}") };
+        msg.push_str(&format!("\n  {cells}: {v}"));
+    }
+    msg
 }
 
 #[cfg(test)]

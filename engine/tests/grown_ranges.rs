@@ -10,6 +10,11 @@ const EXCEPTIONS: &[(&str, &str)] = &[
     ("FlangeAlg", "no capture (SigmaStudio's own compiler crashes on it) and no port"),
     ("HWGain1940Alg", "AD1940-only: needs a hardware-volume IC, SigmaStudio refuses it on an ADAU1701"),
     ("MultiEnvelopeDetectAlg", "stores into coefficient memory, which Sigma100 has no form for"),
+    (
+        "SoftClipTanAlg",
+        "ends on a conditional write to its output, which the output read straight after breaks a \
+         pipeline rule; SigmaStudio refuses it too (SoftClipTanAlgFullRange adds the nop)",
+    ),
 ];
 
 /// In → cell(repeat) → Out per output, input i from serial channel i (cycled over 10).

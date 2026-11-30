@@ -60,7 +60,7 @@ The Toolbox mixes two kinds of blocks:
   | Category | Entries |
   |---|---|
   | Filters | **Parametric EQ** (5 bands), **Filter** (one band), **Tone** (bass and treble shelves), **First-order filter**, **DC blocker** |
-  | Crossovers | **Crossover 2-way**, **Crossover 3-way** (1 to 8 channels sharing one design) |
+  | Crossovers | **Crossover** (2 to 6 ways, 1 to 8 channels sharing one design) |
   | Dynamics | **Compressor**, **Limiter**, **Noise gate**, **Clipper** |
   | Gain & Mute | **Gain**, **Volume (clickless)**: one block that is also the mute (**Muted**) and the polarity inverter (**Invert**), at no extra cost |
   | Mixing & Routing | **Mixer**, **Source select**, **Crossfade**, **Router** (one Mixer block; see [Mixing and routing](#mixing-and-routing)) |
@@ -87,8 +87,8 @@ The Toolbox mixes two kinds of blocks:
   EQ edits its bands like SigmaStudio's EQ cells: a response plot with one draggable point per
   band, then per band its type (and design: General, Butterworth, Bessel or 1st order), frequency,
   boost, width (double-click the unit to switch between Q and slope / octaves), gain and bypass. A
-  first-order filter shows its curve with a draggable corner, and a crossover uses the same designer
-  as SigmaStudio's crossover cells (plus Invert boxes for every band). A compressor edits its gain
+  first-order filter shows its curve with a draggable corner, and a crossover has a designer with
+  one column per band (see [Filters and crossovers](#filters-and-crossovers)). A compressor edits its gain
   curve like SigmaStudio's compressor cells: threshold, ratio, gate and gate ratio (Standard) or
   free-form breakpoints dragged on the transfer-curve plot, with a hard or soft knee; its time
   constants stay sliders. A delay shows its Max delay and delays in ms, metres or samples
@@ -119,7 +119,7 @@ Cells that SigmaStudio ships in many near-identical versions appear once. **Limi
 covers every RMS, peak and peak+RMS limiter/compressor, and **Gain (SigmaStudio)** (the
 pin-controlled gain; its other variants are native Gain and Volume), **Splitter**,
 the oscillators and others work the same way (with **Show SigmaStudio cells**, also **Mute
-(SigmaStudio)**, **Filter - 2nd order**, **Crossover** and the SigmaStudio mixers and muxes). The
+(SigmaStudio)**, **Filter - 2nd order**, **Crossover (SigmaStudio)** and the SigmaStudio mixers and muxes). The
 entry places a sensible default (for Limiter / Compressor: stereo RMS, 3:1 above -10 dB). Pick
 the exact variant in Properties: Detector, Channels, Curve, Range and so on for a limiter,
 Channels and Precision for a filter. Only combinations that exist can be chosen. When a choice
@@ -325,14 +325,38 @@ buttons to change their number of inputs, outputs or channels.
 
 ![Crossover settings](img/crossover.png)
 
-- **Crossovers** (2-way and 3-way): each edge has its own type (Linkwitz-Riley 12/24/36/48,
-  Butterworth 12/18/24, Bessel 12/18/24), corner frequency and gain, plus Invert where SigmaStudio
-  offers it. **Link Enable** ties neighbouring corners together. Drag the dot on the plot to move a
-  corner. **Channels** (1–8) splits several signals, e.g. left and right, with one crossover block:
-  all channels share its settings and use one set of coefficients on the DSP. The block then has
-  one input per channel and its outputs grouped by channel (stereo 2-way: Low Pass Out 1, High Pass
-  Out 1, Low Pass Out 2, High Pass Out 2). SigmaStudio has no such cell; 1 channel is SigmaStudio's
-  own crossover.
+- **Crossover** (the native block): **Ways** sets 2 to 6 bands per channel: Low,
+  High; Low, Mid, High; past 3 ways the middle bands are Mid A, Mid B, … Band k sits between two
+  corners: its low corner is a high-pass, its high corner a low-pass (the Low band has only the
+  low-pass, the High band only the high-pass). Each corner has its own filter type
+  (Linkwitz-Riley 12/24/36/48, Butterworth 12/18/24, Bessel 12/18/24) and frequency, each band its
+  own gain and **Invert**. **Link corners** (on by default) gives the two bands meeting at a split
+  one corner frequency; untick it to set them apart. Drag the dots on the plot to move corners.
+  Adding ways adds bands at the top (the old High band becomes a middle band with a new corner
+  above it); removing ways drops the top bands and their wires. **Channels** (1–8) splits several
+  signals, e.g. left and right, with one block: all channels share its settings and one set of
+  coefficients on the DSP. Its outputs are grouped by channel (stereo 2-way: Low 1, High 1, Low 2,
+  High 2), so changing the way count renumbers them; wires stay on their channel and band. A
+  stereo 6-way crossover fills all 12 outputs of the ADAU1701; see the instruction budget below.
+  Linkwitz-Riley bands meet at −6 dB, but with more than two ways the bands don't add back to a
+  perfectly flat sum near the corners (each band is only its own two filters, as in SigmaStudio's
+  3-way): the closer the corners, the larger the deviation (about 0.1 dB at 250 Hz / 3 kHz, about
+  1.3 dB at the 4-way's starting corners, 120 Hz, 600 Hz and 3.5 kHz).
+
+  | Ways | Instructions per channel, Linkwitz-Riley 24 (single / double precision) | Linkwitz-Riley 48 |
+  |---|---|---|
+  | 2 | 30 / 42 | 58 / 82 |
+  | 3 | 59 / 83 | 115 / 163 |
+  | 4 | 88 / 124 | 172 / 244 |
+  | 5 | 117 / 165 | 229 / 325 |
+  | 6 | 146 / 206 | 286 / 406 |
+
+  The program holds 1016 instructions in all.
+- **Crossover (SigmaStudio)** cells (under **Show SigmaStudio cells**): SigmaStudio's 2-way and
+  3-way crossovers, each edge with its own type, corner and gain, plus Invert where SigmaStudio
+  offers it. **Link Enable** ties neighbouring corners together. **Channels** (1–8) splits several
+  signals with one cell, all channels sharing its settings; 1 channel is SigmaStudio's own
+  crossover.
 - **EQ cells** and the **Parametric EQ (multi-band)**: per band choose peaking, shelves, low/high
   pass, band pass or notch, then set frequency, gain and Q (or drag the band's handle on the plot).
 - **Limiter**: threshold (dB), RMS time constant (dB/s) and decay, with the transfer curve.

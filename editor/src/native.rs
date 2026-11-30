@@ -9,7 +9,6 @@
 
 use super::*;
 use crate::properties::{band_grid, response_plot, PlotHandle};
-use sigma100::filter::Ways;
 use sigma100::native::eq::{BandType, Width};
 use sigma100::native::first_order::FirstOrderType;
 use sigma100::native::{self as nat, NativeBlock, SettingKind};
@@ -144,6 +143,14 @@ impl App {
     /// are re-derived; channels keep their pin indices (inputs, then outputs, by channel), so only
     /// wires on removed pins go.
     pub(crate) fn set_native_setting(&mut self, i: usize, k: usize, value: u32) {
+        // A crossover's outputs move with its way count: its wires follow them.
+        if let Some(NativeBlock::Crossover(x)) = self.nodes.get(i).and_then(|n| n.native.as_ref()) {
+            let mut x = x.clone();
+            if nat::NativeGen::set_setting(&mut x, k, value) {
+                self.set_native_crossover(i, x);
+            }
+            return;
+        }
         // The mixer's pins move with its settings: its wires follow them (`set_native_mixer`).
         if let Some(NativeBlock::Mixer(m)) = self.nodes.get(i).and_then(|n| n.native.as_ref()) {
             let mut m = m.clone();
@@ -261,31 +268,6 @@ impl App {
         );
         if edited != eq {
             self.set_native_block(i, NativeBlock::Eq(edited));
-        }
-    }
-
-    /// A native crossover's designer: the SigmaStudio crossover cells' editor (response plot with
-    /// draggable corners, per edge type and corner, per band gain, LOW / 3-way HIGH invert, Link
-    /// Enable), run on the block's design. An edge type change of another section shape rebuilds
-    /// the program; everything else writes parameters.
-    fn native_crossover_editor(&mut self, ui: &mut egui::Ui, i: usize) {
-        let Some(NativeBlock::Crossover(x)) = self.nodes[i].native.clone() else { return };
-        let design = CrossoverDesign { xo: x.design(), link_low: x.link_low, link_high: x.link_high };
-        // The editor works on the node's own `xover` (unused by a native node): lend it the design.
-        let lent = self.nodes[i].xover.replace(design.clone());
-        self.crossover_editor(ui, i);
-        let edited = std::mem::replace(&mut self.nodes[i].xover, lent).unwrap_or(design.clone());
-        if edited != design {
-            let d = edited.xo;
-            let mut y = x.clone();
-            (y.low, y.mid_low, y.mid_high, y.high) = (d.low, d.mid_low, d.mid_high, d.high);
-            (y.low_gain_db, y.mid_gain_db, y.high_gain_db) = (d.low_gain_db, d.mid_gain_db, d.high_gain_db);
-            y.invert_low = d.low_invert;
-            if x.ways == Ways::Three {
-                y.invert_high = d.high_invert;
-            }
-            (y.link_low, y.link_high) = (edited.link_low, edited.link_high);
-            self.set_native_block(i, NativeBlock::Crossover(y));
         }
     }
 
@@ -469,14 +451,10 @@ impl App {
         let settings = if matches!(block, NativeBlock::Mixer(_)) { Vec::new() } else { g.settings() };
         for (k, s) in settings.iter().enumerate() {
             let Some(cur) = g.setting_value(k) else { continue };
-            // The crossover designer has its own LOW (and 3-way HIGH) Invert boxes, the compressor's
-            // curve editor its knee.
-            if let NativeBlock::Crossover(x) = &block {
-                let designer =
-                    (s.label == "Low Invert") || (s.label == "High Invert" && x.ways == Ways::Three);
-                if designer {
-                    continue;
-                }
+            // The crossover designer has every band's Invert box, the compressor's curve editor its
+            // knee.
+            if matches!(block, NativeBlock::Crossover(_)) && s.label.ends_with(" Invert") {
+                continue;
             }
             if matches!(block, NativeBlock::Compressor(_)) && s.label == "Soft knee" {
                 continue;
@@ -543,8 +521,7 @@ impl App {
                 self.native_first_order_plot(ui, i);
                 0
             }
-            // Corners, edge types, gains, LOW / 3-way HIGH polarity and the links: the
-            // SigmaStudio crossover designer, so no slider.
+            // Corners, edge types, gains, polarity and the links: the designer, so no slider.
             NativeBlock::Crossover(_) => {
                 self.native_crossover_editor(ui, i);
                 usize::MAX
@@ -1458,7 +1435,7 @@ mod tests {
                 // derives the bound; a few LSB here).
                 let class_b = mode == CompilerMode::Optimised
                     && matches!(&block, NativeBlock::Crossover(x) if x.fold
-                        && (x.invert_mid && x.ways == Ways::Three || x.invert_high && x.ways == Ways::Two));
+                        && x.has_sigma_cell() && x.bands[1].invert);
                 if class_b {
                     let worst = got
                         .iter()
@@ -1553,11 +1530,12 @@ mod tests {
                 breakpoints: vec![(0.0, 0.0), (f32::NAN, 1.0), (-90.0, -90.0), (-30.0, -40.0), (500.0, 0.0)],
                 ..Compressor::default()
             }),
-            NativeBlock::Crossover(Crossover {
-                channels: 200,
-                low_gain_db: f64::NAN,
-                high: sigma100::filter::CrossoverEdge { freq: f64::INFINITY, ..Crossover::default().high },
-                ..Crossover::default()
+            NativeBlock::Crossover({
+                let mut x = Crossover { channels: 200, ..Crossover::with_ways(1, 4) };
+                x.bands[0].gain_db = f64::NAN;
+                x.splits[2].high_pass.freq = f64::INFINITY;
+                x.splits.remove(1);
+                x
             }),
             NativeBlock::Sine(Sine {
                 outputs: 40,

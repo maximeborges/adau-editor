@@ -34,6 +34,7 @@ mod history;
 mod import;
 mod monitor;
 mod native;
+mod native_crossover;
 mod native_mixer;
 mod node;
 mod pins;

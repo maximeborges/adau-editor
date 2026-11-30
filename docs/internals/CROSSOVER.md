@@ -306,3 +306,27 @@ The native block `Native.Crossover` ([NATIVE.md](NATIVE.md#crossover-nativecross
 wraps this body with an explicit channel count and, by default, folds each band's polarity into its
 first section so the per-band input taps go (`filter::crossover_ir_body_folded`); the SigmaStudio
 cells above compile unchanged.
+
+## 6. N-way crossovers (native block, no SigmaStudio equivalent)
+
+`Native.Crossover` takes 2 to 6 ways. It extends §4's per-band model with one split per band
+boundary: split `k` has the low-pass edge ending band `k` and the high-pass edge starting band
+`k + 1`, each with its own type and corner (SigmaStudio's 3-way: split 0 = `low` / `mid_low`,
+split 1 = `mid_high` / `high`). Band `k` is split `k − 1`'s high-pass (with the band gain) followed
+by split `k`'s low-pass (gain 0), exactly as the 3-way MID band; the LOW band is split 0's
+low-pass, the HIGH band the last split's high-pass. Sections are numbered across the bands in
+order, so the coefficient names continue SigmaStudio's scheme (`B0_n … A2_n`).
+
+The folded body is generic over the bands (`filter::crossover_bands_ir_body_folded`,
+`filter::crossover_coeff_layout_folded`): every band's first section reads the channel's input
+history, the next ones the previous section's output, through the same `crossover_channel`
+routine as §3 and §5. For 2 and 3 ways the bands are SigmaStudio's design's (`filter::Crossover::
+bands`) and the program is the one validated above; past 3 ways nothing changes but the band list.
+
+Each extra way adds one low-pass and one high-pass edge per channel and one output store (+41
+instructions per channel with Linkwitz-Riley 24 in double precision; the table is in NATIVE.md).
+Linkwitz-Riley bands meet at −6 dB at every corner, but past 2 ways the bands don't sum flat: a
+middle band is only its own two edges and the HIGH band only its high-pass, so near a corner the
+farther bands add a little in another phase (0.08 dB for SigmaStudio's default 3-way, about 1.3 dB
+for corners two octaves apart; NATIVE.md has the numbers). Validation is functional (class C):
+NATIVE.md, "Validation, 4 to 6 ways".

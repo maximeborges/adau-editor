@@ -1315,18 +1315,6 @@ impl App {
     /// a gain, LOW (and 3-way HIGH) invert, and Link Enable. The plotted curves are the exact
     /// sections that compile.
     pub(crate) fn crossover_editor(&mut self, ui: &mut egui::Ui, i: usize) {
-        // Frequency axis (log) and dB axis bounds, matching SigmaStudio's crossover view.
-        const F_MIN: f64 = 10.0;
-        const F_MAX: f64 = 20_000.0;
-        const DB_MIN: f64 = -30.0;
-        const DB_MAX: f64 = 20.0;
-        // per-band curve colours (Low / Mid / High)
-        let band_colors = [
-            Color32::from_rgb(90, 170, 255),  // low  — blue
-            Color32::from_rgb(120, 220, 120), // mid  — green
-            Color32::from_rgb(255, 150, 90),  // high — orange
-        ];
-
         ui.label(egui::RichText::new("Crossover filter design").strong());
         ui.label(
             egui::RichText::new("Coefficients match SigmaStudio's crossover for every filter type")
@@ -1334,113 +1322,25 @@ impl App {
                 .small(),
         );
 
-        // Reserve a plot area and paint into it.
-        let avail_w = ui.available_width();
-        let plot_h = 180.0;
-        let (rect, _resp) = ui.allocate_exact_size(Vec2::new(avail_w, plot_h), Sense::hover());
-        let p = ui.painter_at(rect);
-        p.rect_filled(rect, 3.0, Color32::from_rgb(24, 26, 32));
-
-        // log-frequency X mapping and dB Y mapping over the plot rect.
-        let lf_min = F_MIN.log10();
-        let lf_max = F_MAX.log10();
-        let x_of = |f: f64| -> f32 {
-            let t = (f.log10() - lf_min) / (lf_max - lf_min);
-            rect.left() + t as f32 * rect.width()
-        };
-        let f_of = |x: f32| -> f64 {
-            let t = ((x - rect.left()) / rect.width()).clamp(0.0, 1.0) as f64;
-            10f64.powf(lf_min + t * (lf_max - lf_min))
-        };
-        let y_of = |db: f64| -> f32 {
-            let t = (db - DB_MIN) / (DB_MAX - DB_MIN);
-            rect.bottom() - t as f32 * rect.height()
-        };
-
-        let grid = Color32::from_gray(60);
-        let grid_lbl = Color32::from_gray(130);
-        // vertical frequency grid at decade + 1-2-5 steps
-        for &f in &[10.0, 20.0, 50.0, 100.0, 200.0, 500.0, 1000.0, 2000.0, 5000.0, 10000.0, 20000.0] {
-            let x = x_of(f);
-            p.line_segment(
-                [Pos2::new(x, rect.top()), Pos2::new(x, rect.bottom())],
-                Stroke::new(1.0_f32, grid),
-            );
-            let lbl = if f >= 1000.0 { format!("{}k", (f / 1000.0) as i32) } else { format!("{}", f as i32) };
-            draw_text(
-                &p,
-                Pos2::new(x + 1.0, rect.bottom() - 1.0),
-                egui::Align2::LEFT_BOTTOM,
-                lbl,
-                9.0,
-                1.0,
-                grid_lbl,
-                true,
-            );
-        }
-        // horizontal dB grid every 10 dB
-        let mut db = DB_MIN;
-        while db <= DB_MAX + 0.1 {
-            let y = y_of(db);
-            let col = if (db).abs() < 0.01 { Color32::from_gray(90) } else { grid };
-            p.line_segment(
-                [Pos2::new(rect.left(), y), Pos2::new(rect.right(), y)],
-                Stroke::new(1.0_f32, col),
-            );
-            draw_text(
-                &p,
-                Pos2::new(rect.left() + 2.0, y - 1.0),
-                egui::Align2::LEFT_BOTTOM,
-                // The bottom edge carries the frequency labels; don't stack a dB label on them.
-                if db > DB_MIN + 0.1 { format!("{} dB", db as i32) } else { String::new() },
-                9.0,
-                1.0,
-                grid_lbl,
-                true,
-            );
-            db += 10.0;
-        }
-
         let design = self.nodes[i].xover.as_ref().unwrap().clone();
         let nb = design.xo.band_count();
-
-        // shaded passband + response curve per band
-        const SAMPLES: usize = 220;
-        for bi in 0..nb {
-            let col = band_colors[if nb == 2 && bi == 1 { 2 } else { bi }];
-            let (lo, hi) = design.band_range(bi);
-            let shade = Rect::from_min_max(
-                Pos2::new(x_of(lo.unwrap_or(F_MIN).clamp(F_MIN, F_MAX)), y_of(DB_MAX)),
-                Pos2::new(x_of(hi.unwrap_or(F_MAX).clamp(F_MIN, F_MAX)), y_of(0.0)),
-            );
-            p.rect_filled(shade, 0.0, Color32::from_rgba_unmultiplied(col.r(), col.g(), col.b(), 22));
-            let pts: Vec<Pos2> = (0..=SAMPLES)
-                .map(|s| {
-                    let f = 10f64.powf(lf_min + s as f64 / SAMPLES as f64 * (lf_max - lf_min));
-                    Pos2::new(x_of(f), y_of(design.mag_db(bi, f).clamp(DB_MIN - 5.0, DB_MAX + 5.0)))
-                })
-                .collect();
-            p.add(egui::Shape::line(pts, Stroke::new(1.6_f32, col)));
-        }
-
-        // ---- draggable corner-frequency handles on the 0 dB line (Link Enable moves the partner) ----
-        let y0 = y_of(0.0);
-        let mut dragged: Option<(XoCorner, f64)> = None;
-        for (k, (corner, band)) in design.corners().into_iter().enumerate() {
-            let center = Pos2::new(x_of(design.corner_hz(corner).clamp(F_MIN, F_MAX)), y0);
-            let col = band_colors[if nb == 2 && band == 1 { 2 } else { band }];
-            let hit = Rect::from_center_size(center, Vec2::splat(16.0));
-            let hr =
-                ui.interact(hit, ui.scope_id().with(("xover_handle", self.nodes[i].id, k)), Sense::drag());
-            let r = if hr.hovered() || hr.dragged() { 7.0 } else { 5.0 };
-            p.circle_filled(center, r, col);
-            p.circle_stroke(center, r, Stroke::new(1.5_f32, Color32::WHITE));
-            if hr.dragged() {
-                if let Some(pos) = hr.interact_pointer_pos() {
-                    dragged = Some((corner, f_of(pos.x).clamp(F_MIN, F_MAX)));
-                }
-            }
-        }
+        let bands: Vec<XoPlotBand> = (0..nb)
+            .map(|bi| {
+                let (lo, hi) = design.band_range(bi);
+                XoPlotBand { color: xo_band_color(bi, nb), lo, hi }
+            })
+            .collect();
+        let corners = design.corners();
+        let handles: Vec<(f64, Color32)> =
+            corners.iter().map(|&(c, band)| (design.corner_hz(c), xo_band_color(band, nb))).collect();
+        let dragged = crossover_plot(
+            ui,
+            ("xover_handle", self.nodes[i].id),
+            &bands,
+            &|bi, f| design.mag_db(bi, f),
+            &handles,
+        )
+        .map(|(k, hz)| (corners[k].0, hz));
         let mut edited = design.clone();
         if let Some((corner, hz)) = dragged {
             edited.set_corner(corner, hz);
@@ -1532,7 +1432,7 @@ impl App {
                     } else {
                         "Low Pass"
                     };
-                    let col = band_colors[if nb == 2 && bi == 1 { 2 } else { bi }];
+                    let col = xo_band_color(bi, nb);
                     ui.label(egui::RichText::new(title).color(col).strong().small());
                     if is_mid {
                         caption(ui, "High-pass edge");
@@ -2723,6 +2623,149 @@ pub(crate) fn curve_plot_editor(
         );
     }
     changed
+}
+
+/// Curve colours of crossover bands, LOW to HIGH ([`xo_band_color`]): blue, teal, green, yellow,
+/// pink, orange.
+pub(crate) const XO_COLORS: [Color32; 6] = [
+    Color32::from_rgb(90, 170, 255),
+    Color32::from_rgb(80, 210, 200),
+    Color32::from_rgb(120, 220, 120),
+    Color32::from_rgb(230, 210, 90),
+    Color32::from_rgb(240, 120, 170),
+    Color32::from_rgb(255, 150, 90),
+];
+
+/// The curve colour of band `b` of `nb`: LOW blue, HIGH orange, a 3-way's MID green, more bands
+/// spread over [`XO_COLORS`].
+pub(crate) fn xo_band_color(b: usize, nb: usize) -> Color32 {
+    let last = XO_COLORS.len() - 1;
+    match nb {
+        0 | 1 => return XO_COLORS[0],
+        3 => return [XO_COLORS[0], XO_COLORS[2], XO_COLORS[5]][b.min(2)],
+        _ => {}
+    }
+    XO_COLORS[((b * last) as f64 / (nb - 1) as f64).round() as usize]
+}
+
+/// One band of [`crossover_plot`]: its colour and the passband shaded (`None` = open-ended).
+pub(crate) struct XoPlotBand {
+    pub(crate) color: Color32,
+    pub(crate) lo: Option<f64>,
+    pub(crate) hi: Option<f64>,
+}
+
+/// A crossover's response plot: log frequency (10 Hz..20 kHz) by dB (−30..+20), each band's
+/// shaded passband and curve (`mag(band, f)`), and the corner `handles` (frequency, colour) on
+/// the 0 dB line. Returns the handle being dragged and the frequency it is dragged to.
+pub(crate) fn crossover_plot(
+    ui: &mut egui::Ui,
+    id: impl std::hash::Hash + std::fmt::Debug + Copy,
+    bands: &[XoPlotBand],
+    mag: &dyn Fn(usize, f64) -> f64,
+    handles: &[(f64, Color32)],
+) -> Option<(usize, f64)> {
+    // Frequency axis (log) and dB axis bounds, matching SigmaStudio's crossover view.
+    const F_MIN: f64 = 10.0;
+    const F_MAX: f64 = 20_000.0;
+    const DB_MIN: f64 = -30.0;
+    const DB_MAX: f64 = 20.0;
+    // Reserve a plot area and paint into it.
+    let avail_w = ui.available_width();
+    let plot_h = 180.0;
+    let (rect, _resp) = ui.allocate_exact_size(Vec2::new(avail_w, plot_h), Sense::hover());
+    let p = ui.painter_at(rect);
+    p.rect_filled(rect, 3.0, Color32::from_rgb(24, 26, 32));
+
+    // log-frequency X mapping and dB Y mapping over the plot rect.
+    let lf_min = F_MIN.log10();
+    let lf_max = F_MAX.log10();
+    let x_of = |f: f64| -> f32 {
+        let t = (f.log10() - lf_min) / (lf_max - lf_min);
+        rect.left() + t as f32 * rect.width()
+    };
+    let f_of = |x: f32| -> f64 {
+        let t = ((x - rect.left()) / rect.width()).clamp(0.0, 1.0) as f64;
+        10f64.powf(lf_min + t * (lf_max - lf_min))
+    };
+    let y_of = |db: f64| -> f32 {
+        let t = (db - DB_MIN) / (DB_MAX - DB_MIN);
+        rect.bottom() - t as f32 * rect.height()
+    };
+
+    let grid = Color32::from_gray(60);
+    let grid_lbl = Color32::from_gray(130);
+    // vertical frequency grid at decade + 1-2-5 steps
+    for &f in &[10.0, 20.0, 50.0, 100.0, 200.0, 500.0, 1000.0, 2000.0, 5000.0, 10000.0, 20000.0] {
+        let x = x_of(f);
+        p.line_segment([Pos2::new(x, rect.top()), Pos2::new(x, rect.bottom())], Stroke::new(1.0_f32, grid));
+        let lbl = if f >= 1000.0 { format!("{}k", (f / 1000.0) as i32) } else { format!("{}", f as i32) };
+        draw_text(
+            &p,
+            Pos2::new(x + 1.0, rect.bottom() - 1.0),
+            egui::Align2::LEFT_BOTTOM,
+            lbl,
+            9.0,
+            1.0,
+            grid_lbl,
+            true,
+        );
+    }
+    // horizontal dB grid every 10 dB
+    let mut db = DB_MIN;
+    while db <= DB_MAX + 0.1 {
+        let y = y_of(db);
+        let col = if (db).abs() < 0.01 { Color32::from_gray(90) } else { grid };
+        p.line_segment([Pos2::new(rect.left(), y), Pos2::new(rect.right(), y)], Stroke::new(1.0_f32, col));
+        draw_text(
+            &p,
+            Pos2::new(rect.left() + 2.0, y - 1.0),
+            egui::Align2::LEFT_BOTTOM,
+            // The bottom edge carries the frequency labels; don't stack a dB label on them.
+            if db > DB_MIN + 0.1 { format!("{} dB", db as i32) } else { String::new() },
+            9.0,
+            1.0,
+            grid_lbl,
+            true,
+        );
+        db += 10.0;
+    }
+
+    // shaded passband + response curve per band
+    const SAMPLES: usize = 220;
+    for (bi, band) in bands.iter().enumerate() {
+        let (col, lo, hi) = (band.color, band.lo, band.hi);
+        let shade = Rect::from_min_max(
+            Pos2::new(x_of(lo.unwrap_or(F_MIN).clamp(F_MIN, F_MAX)), y_of(DB_MAX)),
+            Pos2::new(x_of(hi.unwrap_or(F_MAX).clamp(F_MIN, F_MAX)), y_of(0.0)),
+        );
+        p.rect_filled(shade, 0.0, Color32::from_rgba_unmultiplied(col.r(), col.g(), col.b(), 22));
+        let pts: Vec<Pos2> = (0..=SAMPLES)
+            .map(|s| {
+                let f = 10f64.powf(lf_min + s as f64 / SAMPLES as f64 * (lf_max - lf_min));
+                Pos2::new(x_of(f), y_of(mag(bi, f).clamp(DB_MIN - 5.0, DB_MAX + 5.0)))
+            })
+            .collect();
+        p.add(egui::Shape::line(pts, Stroke::new(1.6_f32, col)));
+    }
+
+    // ---- draggable corner-frequency handles on the 0 dB line (Link Enable moves the partner) ----
+    let y0 = y_of(0.0);
+    let mut dragged = None;
+    for (k, &(hz, col)) in handles.iter().enumerate() {
+        let center = Pos2::new(x_of(hz.clamp(F_MIN, F_MAX)), y0);
+        let hit = Rect::from_center_size(center, Vec2::splat(16.0));
+        let hr = ui.interact(hit, ui.scope_id().with((id, k)), Sense::drag());
+        let r = if hr.hovered() || hr.dragged() { 7.0 } else { 5.0 };
+        p.circle_filled(center, r, col);
+        p.circle_stroke(center, r, Stroke::new(1.5_f32, Color32::WHITE));
+        if hr.dragged() {
+            if let Some(pos) = hr.interact_pointer_pos() {
+                dragged = Some((k, f_of(pos.x).clamp(F_MIN, F_MAX)));
+            }
+        }
+    }
+    dragged
 }
 
 #[cfg(test)]

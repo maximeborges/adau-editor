@@ -274,3 +274,42 @@ fn long_eq_reads_as_consecutive_native_readings() {
     assert_eq!(r.native_groups[0].cells.start, found[0]);
     assert_eq!(r.native_groups[1].cells.end, found[12] + 1);
 }
+
+/// Crossovers of every way count (2..=6), 1 and 2 channels, both precisions, with mixed edge
+/// types, read back as one `Native.Crossover` with their structure (ways, channels, precision and
+/// section shapes) and the compiler's coefficient names.
+#[test]
+fn crossovers_of_every_way_count_are_recognised() {
+    use sigma100::filter::CrossoverType::*;
+    use sigma100::native::eq::Precision;
+    use sigma100::native::Crossover;
+    let mut failures = vec![];
+    for ways in 2..=native::crossover::MAX_WAYS {
+        for channels in [1u16, 2] {
+            for precision in [Precision::Single, Precision::Double] {
+                let mut x = Crossover { precision, ..Crossover::with_ways(channels, ways) };
+                // A first-order section in a middle band and a steeper top band.
+                x.splits[(ways - 1) / 2].low_pass.ty = Butterworth18;
+                x.splits[ways - 2].high_pass.ty = LinkwitzRiley48;
+                let block = NativeBlock::Crossover(x);
+                let tag = block.generator().structure_key();
+                let p = optimised(&design(&block));
+                let r = reconstruct(&p.program);
+                if r.matched_words != r.total_nonnop_words {
+                    failures.push(format!("{tag}: {}/{} words", r.matched_words, r.total_nonnop_words));
+                    continue;
+                }
+                let found = blocks_of(&r);
+                if identified(&r, &found, &block) != Some("native") {
+                    let names: Vec<String> = found.iter().map(|&k| r.cells[k].name()).collect();
+                    failures.push(format!("{tag}: read as {names:?}"));
+                    continue;
+                }
+                if let Err(e) = names_match(&r, &p) {
+                    failures.push(format!("{tag}: {e}"));
+                }
+            }
+        }
+    }
+    assert!(failures.is_empty(), "{} failures:\n{}", failures.len(), failures.join("\n"));
+}

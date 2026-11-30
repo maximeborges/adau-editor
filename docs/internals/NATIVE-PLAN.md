@@ -59,7 +59,7 @@ Status markers: ✅ done · 🚧 in progress · ⏳ not started.
 | I/O | Input, Output (trim / mute / polarity folded), Aux ADC / pot (taper), GPIO in, GPIO out, Meter tap (0 instructions) |
 | Gain | Gain (N-ch, linked or per channel, optionally clickless; mute and polarity folded into the gain words: one block for SigmaStudio's gain, volume, mute and invert cells), Clipper |
 | Mixing | Mixer / router (M×K groups of N channels; per output mix, select, crossfade or route) |
-| Filters | Parametric EQ (N-ch, SP/DP, shared coefficients), Filter, First-order, DC blocker, Tone, Crossover (✅ multi-channel, shared coefficients) |
+| Filters | Parametric EQ (N-ch, SP/DP, shared coefficients), Filter, First-order, DC blocker, Tone, Crossover (✅ 2 to 6 ways, multi-channel, shared coefficients) |
 | Delay | Delay (write-first, per-channel), Fractional delay |
 | Dynamics | Compressor / limiter (linked N-ch detector, shared curve), Gate / expander, Peak limiter |
 | Sources | DC, Sine (+ phase outputs), Square / triangle / saw, Noise (white / pink), Sweep |
@@ -80,7 +80,7 @@ native versions exist).
 | N2 | Editor framework (node / project fields, generic panel, native toolbox + checkbox, `build_ic`) ([NATIVE.md](NATIVE.md#editor-side-editorsrcnativers)) | N1 | ✅ |
 | N3 | Gain family: Gain with Volume, Mute and Polarity merged in as options ([NATIVE.md](NATIVE.md#gain-nativegain-nativegainrs)), DC, Clipper ([NATIVE.md](NATIVE.md#gain-family-n3)), Output trim | N2 | engine ✅ · editor ✅ (Output trim ⏳) |
 | N4 | EQ family: Parametric EQ, Filter, First-order, DC blocker, Tone (`Native.EQ` + presets, `Native.FirstOrder`) | N2 | engine ✅ / editor ✅ (band editor, first-order plot) |
-| N5 | Crossover as a native block (`Native.Crossover`: explicit `channels`, polarity folding, no input taps; [NATIVE.md](NATIVE.md#crossover-nativecrossover-nativecrossoverrs)) | N2 | engine ✅ / editor ✅ (the crossover designer) |
+| N5 | Crossover as a native block (`Native.Crossover`: explicit `channels`, polarity folding, no input taps; one block for 2 to 6 ways, 4+ ways class C; filed under Filters & EQ; [NATIVE.md](NATIVE.md#crossover-nativecrossover-nativecrossoverrs)) | N2 | engine ✅ / editor ✅ (N-way designer) · ⏳ phase-aligned (flat-sum) topology past 2 ways |
 | N6 | Mixer / router: one `Native.Mixer` (channel groups; per output Mix, Select, Crossfade or Route) replacing the separate Mixer, Crossfade, Mux and Demux blocks, which load as mixers ([NATIVE.md](NATIVE.md#mixer--router-nativemixer-nativemixerrs)) | N2 | engine ✅ / editor ✅ (matrix view) |
 | N7 | Delay ([NATIVE.md](NATIVE.md#delay-nativedelay-nativedelayrs)), Fractional delay | N2 | Delay: engine ✅ / editor ✅ (ms / m / samples, as the SigmaStudio delay panel) · Fractional delay ⏳ (control semantics unconfirmed) |
 | N8 | Sources: Sine (+ phase outputs), Oscillator (square / triangle / saw / pulse), Noise (white / pink, N ch), Sweep ([NATIVE.md](NATIVE.md#sources-n8)) | N2 | engine ✅ / editor ✅ (generic panel) |

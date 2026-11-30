@@ -390,7 +390,8 @@ pub(crate) fn entry_for(class: &str) -> Option<&'static CatEntry> {
 /// (`Native.Volume`, `Native.Mute`, `Native.Polarity`, by class or preset key) the Gain preset
 /// that does its job, and a block or preset merged into `Native.Mixer` (`Native.Mux`,
 /// `Native.Demux`, `Native.Crossfade`; the presets "Mixer 2→1", "Stereo mixer 4→2", "Mux",
-/// "Mux (clickless)", "Demux") the mixer preset that does its job.
+/// "Mux (clickless)", "Demux") the mixer preset that does its job; the "Crossover 2-way" and
+/// "Crossover 3-way" presets are the one "Crossover".
 pub(crate) fn toolbox_key(class: &str) -> String {
     let preset = |label: &str| format!("{NATIVE_KEY}{label}");
     match class.strip_prefix(NATIVE_KEY).or_else(|| class.strip_prefix(sigma100::native::PREFIX)) {
@@ -400,6 +401,7 @@ pub(crate) fn toolbox_key(class: &str) -> String {
         Some("Mux" | "Mux (clickless)") => return preset("Source select"),
         Some("Demux") => return preset("Router"),
         Some("Crossfade") => return preset("Crossfade"),
+        Some("Crossover 2-way" | "Crossover 3-way") => return preset("Crossover"),
         _ => {}
     }
     if let Some(p) = default_preset(class) {

@@ -59,7 +59,7 @@ and milestones are in [NATIVE-PLAN.md](NATIVE-PLAN.md).
 | `Native.Mixer` | Mixer, Source select, Crossfade, Router | Channels, Inputs, Outputs; per output Mode (Mix, Mix clickless, Select, Select clickless, Crossfade, Route), control pin, Crossfade A / B; Route input, Route pin | Selected (per Select output), Routed to | the mixers and `AdderAlg`, `XFadeAlg`, the index muxes and Mux Switches, the index demuxes (see [Mixer / router](#mixer--router-nativemixer-nativemixerrs)) |
 | `Native.Delay` | Delay | Channels, Max delay (count, fits data RAM), Linked | – | `MultCtrlDelGrowAlg` |
 | `Native.Compressor` | Compressor, Limiter, Noise gate | Channels, Detector (RMS / Peak), Linked, Post gain | Soft knee | the RMS "Lower Range" and double-precision peak compressors (see below) |
-| `Native.Crossover` | Crossover 2-way, Crossover 3-way | Channels, Ways, Precision, Fold polarity, MID / 2-way HIGH Invert | LOW / 3-way HIGH Invert | `CrossoverFilter{2,3}WayAlg{SP,DP}` |
+| `Native.Crossover` | Crossover | Channels, Ways (2..6), Precision, Fold polarity, 2/3-way MID and 2-way HIGH Invert | every other band's Invert | `CrossoverFilter{2,3}WayAlg{SP,DP}` |
 | `Native.Sine` | Sine, Quadrature sine | Outputs | On | `sin_lookupAlg1940`, `sin_lookupPhase` |
 | `Native.Oscillator` | Square, Triangle, Saw, Pulse | Shape | On, Round (pulse) | `SquareAlg`, `TriAlg`, `SawAlg`, `PulseAlg` |
 | `Native.Noise` | White noise, Pink noise | Color, Channels | On | `WhiteNAlgNew`, `WhiteNAlgNew2`, `PinkFAlg` |
@@ -73,7 +73,7 @@ and milestones are in [NATIVE-PLAN.md](NATIVE-PLAN.md).
 | `Native.GpioOut` | GPIO output | Pin, Compare | – | – |
 
 Everything else tunable is a control (slider); the EQ's bands and the crossover's edges, gains
-and links are edited in their graphical editors. A crossover's MID (3-way) or HIGH (2-way) Invert
+and links are edited in their graphical editors. A 3-way crossover's MID or a 2-way's HIGH Invert
 is structural even when folded: Compatible mode builds SigmaStudio's cell, which has no word for
 it, plus an `EQ1940Invert`. Decisions behind the `replaces` lists:
 
@@ -157,11 +157,16 @@ it, plus an `EQ1940Invert`. Decisions behind the `replaces` lists:
   band points (`properties::response_plot`) and its band columns (`properties::band_grid`, generic
   over the band type) with the native band controls (type menu grouping the 19 band types by shape
   with a design / order sub-menu, frequency, boost, width with its unit toggle, gain, bypass); the
-  EQ's band sliders are the columns, so only Output Gain stays a slider. **Native.Crossover** runs
-  the SigmaStudio crossover cells' designer (`App::crossover_editor`) on its design, lent through
-  the node's `xover` for the frame (`App::native_crossover_editor`): plot and draggable corners,
-  edge types, band gains, LOW / 3-way HIGH invert, Link Enable; the other inverts are settings, and
-  the crossover has no sliders. **Native.FirstOrder** shows
+  EQ's band sliders are the columns, so only Output Gain stays a slider. **Native.Crossover** has
+  its own designer (`editor/src/native_crossover.rs`, `App::native_crossover_editor`) for any way
+  count: the crossover plot shared with the SigmaStudio crossover cells' designer
+  (`properties::crossover_plot`) with a draggable handle per split (two when the split is unlinked),
+  a Link checkbox per split, and a column per band with its low corner (high-pass edge: frequency,
+  type), high corner (low-pass edge), gain and Invert; Channels, Ways and Precision stay generic
+  settings, every Invert is in the designer, and there are no sliders. A way or channel change goes
+  through `App::set_native_crossover`, which moves each output wire to the pin of the same (channel,
+  band) (`native_crossover::pin_moves`: outputs are numbered by channel, then band, so a way change
+  renumbers them) and drops the wires of removed channels or bands. **Native.FirstOrder** shows
   its curve with a draggable corner (not for the DC blocker, whose cutoff is below the plot).
   **Native.Compressor** has the SigmaStudio compressor cells' curve editor
   (`App::native_compressor_curve`, the plot shared as `properties::curve_plot_editor`): Mode
@@ -214,7 +219,7 @@ it, plus an `EQ1940Invert`. Decisions behind the `replaces` lists:
   moved, built through `build_ic`, simulates sample-identical in both compiler modes to the
   document built in the editor from its SigmaStudio reference cells (a grown EQ cell as chained
   single-section cells, the editor's EQ cells holding one section; select / position pins fed
-  valid indices; a folded crossover's inverted MID / 2-way HIGH band, class B, within a few
+  valid indices; a folded 2/3-way crossover's inverted MID / 2-way HIGH band, class B, within a few
   LSB); every variant round-trips through the project file byte for byte; broken
   settings of every class are repaired on load; tunable settings are parameter-only in both modes
   and keep the wires, a structural one rebuilds; Gain's channel / link edits, the unknown-block
@@ -424,95 +429,174 @@ are; `DCBlockAlg`, the single-precision DC blocker, is obsolete).
 
 ## Crossover (`Native.Crossover`, `native/crossover.rs`)
 
-Presets: **Crossover 2-way** (Linkwitz-Riley 24 at 800 Hz), **Crossover 3-way** (Linkwitz-Riley 24
-at 250 Hz / 3 kHz), SigmaStudio's crossover editor defaults with Link Enable on. Both place the
-toolbox's channel count; the settings default (`Crossover::default()`, also what a project with a
-missing field loads) is **stereo**, since a speaker is usually split in pairs. Double precision,
-folded.
+Preset: **Crossover**, a 2-way Linkwitz-Riley 24 at 800 Hz (SigmaStudio's crossover editor default,
+linked), on the toolbox's channel count; the Ways setting makes it 3 to 6 ways. The settings
+default (`Crossover::default()`, also what a project with a missing field loads) is **stereo**,
+since a speaker is usually split in pairs. Double precision, folded. One preset rather than one
+per way count: the way count is the first thing the panel offers, and old "Crossover 2-way" /
+"Crossover 3-way" favourites map to it (`toolbox::toolbox_key`).
+
+**Model.** `ways` bands, LOW first, and `ways − 1` splits. Split `k` is the boundary between band
+`k` and band `k + 1` and has two edges, as SigmaStudio's cells do: the low-pass ending band `k`
+(`low_pass`) and the high-pass starting band `k + 1` (`high_pass`), each with its own type and
+corner, and a `linked` flag. So the LOW band is split 0's low-pass, band `k` split `k − 1`'s
+high-pass then split `k`'s low-pass, the HIGH band the last split's high-pass
+(`Crossover::band_sections`); a band's gain is on its first section (a middle band's high-pass,
+as SigmaStudio's 3-way MID). Band names: Low, High; Low, Mid, High; past 3 ways Low, Mid A, Mid B,
+…, High (`crossover::band_names`); pins `Low 1, Mid A 1, …` per channel.
 
 | Setting | Kind | Meaning |
 |---|---|---|
 | `channels` (1..=8) | structural | inputs 1..N; outputs by channel, then band (`Low 1, High 1, Low 2, …`) |
-| `ways` (`Two` / `Three`) | structural | bands per channel |
+| ways (`bands.len()`, 2..=6) | structural | bands per channel (`set_ways`: added and removed at the top) |
 | `precision` (`Single` / `Double`) | structural | `…AlgSP` or `…AlgDP` section code |
-| `fold` (default on) | structural | polarity folded into the first sections, no input taps (below) |
-| edge `ty` (`low`, `mid_low`, `mid_high`, `high`) | structural **by section shape only** | SigmaStudio's 10 crossover types |
-| edge `freq` | tunable | corner, clamped to 1 Hz..fs/2 − 1 Hz |
-| `low_gain_db`, `mid_gain_db`, `high_gain_db` | tunable | band gain on the band's first section, −60..+12 dB (SigmaStudio's editor: ±10) |
-| `invert_low`, `invert_mid`, `invert_high` | tunable (see below) | band polarity |
-| `link_low`, `link_high` | tunable | SigmaStudio's Link Enable: the follower corner takes the leader's (LOW, resp. HIGH) |
+| `fold` (default on) | structural (2 and 3 ways) | polarity folded into the first sections, no input taps (below) |
+| `splits[k].low_pass` / `.high_pass` `ty` | structural **by section shape only** | SigmaStudio's 10 crossover types |
+| `splits[k].…freq` | tunable | corner, clamped to 1 Hz..fs/2 − 1 Hz |
+| `splits[k].linked` | tunable | one corner for both edges: the low-pass edge's |
+| `bands[b].gain_db` | tunable | band gain on the band's first section, −60..+12 dB (SigmaStudio's editor: ±10) |
+| `bands[b].invert` | tunable (see below) | band polarity |
 
+- **Max ways: 6.** A stereo 6-way uses all 12 outputs of the ADAU1701 (4 DACs, 8 serial outputs),
+  and the steepest type everywhere (Linkwitz-Riley 48) in double precision still fits the program
+  in stereo (2 × 406 of 1016 instructions). Each extra way adds a split: one low-pass and one
+  high-pass edge per channel, and one output store. Instructions per channel (folded; a section is
+  7 instructions in single precision, 10 in double, plus one store per band; checked by
+  `n_way_instruction_budget`):
+
+  | Ways | LR24 SP | LR24 DP | LR48 SP | LR48 DP |
+  |---|---|---|---|---|
+  | 2 | 30 | 42 | 58 | 82 |
+  | 3 | 59 | 83 | 115 | 163 |
+  | 4 | 88 | 124 | 172 | 244 |
+  | 5 | 117 | 165 | 229 | 325 |
+  | 6 | 146 | 206 | 286 | 406 |
+
+  So +29 (LR24 SP), +41 (LR24 DP), +57 (LR48 SP), +81 (LR48 DP) per channel per extra way; the
+  data words follow the same shape (6 per DP biquad section, 3 per SP one, plus the input history
+  and the outputs).
+- **Links**: SigmaStudio's Link Enable boxes tie a follower corner to a leader (Low-Mid: the MID
+  high-pass follows LOW; Mid-High: the MID low-pass follows HIGH). Generalised as one flag per
+  split: a linked split has one corner, stored on both edges and taken from the low-pass edge when
+  they disagree (`Crossover::edges_used`); dragging or typing either corner moves both
+  (`Crossover::set_corner`). Corners are not otherwise kept in order: crossing them is allowed, as
+  in SigmaStudio.
+- **Older files** (`ways: "Two" | "Three"` and the fixed `low`, `mid_low`, `mid_high`, `high`,
+  gains, `invert_*`, `link_low`, `link_high` fields) load through a serde `from` conversion
+  (`crossover::Saved`): LOW / MID / HIGH become the bands, the edges the splits, and a linked split
+  takes its old leader's corner on both edges (Mid-High: HIGH's), so the design and the program are
+  unchanged (`two_and_three_way_settings_from_older_files_load_unchanged`, and in the editor
+  `crossovers_saved_before_n_ways_load_with_the_same_program`). Settings are written in the new
+  form with `ways` as a number, which an older build reads as an unsupported block (kept verbatim)
+  rather than loading another crossover.
 - **Section shapes** (`crossover::section_shape`): an edge type's sections and which of them are
   first order (3 coefficients, no `zm2`). The shape sets the code and the coefficient names, so it
   is in the structure key; a type change between types of equal shape is a parameter write:
   Linkwitz-Riley 24 ⇄ Butterworth 24 ⇄ Bessel 24 (2 biquads), Butterworth 12 ⇄ Bessel 12 (1),
   Butterworth 18 ⇄ Bessel 18 (biquad + first order). Linkwitz-Riley 12 (2 first order), 36 and 48
-  each have their own shape. Values can't change a shape: `design()` keeps corners and gains in
+  each have their own shape. Values can't change a shape: the design keeps corners and gains in
   ranges where a biquad's `b2` / `a2` never reach 0 (unit-tested over every type, corner and gain
   extreme).
-- **Design**: SigmaStudio's own (`filter::crossover_sections`, bit-exact `GetCoeffs`) at 48 kHz, one
-  `filter::Crossover` for every channel (`Crossover::design()`, links applied).
-- **Body, unfolded** (`fold: false`): `filter::crossover_ir_body_channels`, SigmaStudio's cell code
-  per channel reading one coefficient set (CROSSOVER.md §5), names without `@inst`. One channel is
-  the mono cell's program and parameter RAM word for word.
-- **Body, folded** (default, `filter::crossover_ir_body_folded`): SigmaStudio's code copies the
-  input into each band's own history through a polarity tap (`LowInvert`, `HighInvert` or the ROM
-  1.0), a NOP and a store. Folded, each channel's input pin is declared as a shift register
-  (`#set_shiftreg_len 2`, the `EQ1940` idiom; length 1 when every band starts with a first-order
-  section) and every band's first section reads it directly; the band's polarity is multiplied into
-  that section's `B0`, `B1`, `B2` (`filter::Crossover::coeff_layout_folded`). **Exact**: the 5.23
-  encoder rounds half away from zero, so `−B` encodes to exactly the negated word, and products and
-  sums are exact, so `(−B)·x` adds exactly what `B·(−x)` does. The one exception is the most
-  negative input word (−16.0), which SigmaStudio's tap saturates and the folded block doesn't.
-  Saves 3 instructions and 2–3 data words per band and channel (less the input shift register's 1–2
-  words per channel) and the `LowInvert` / `HighInvert` words.
+- **Design**: SigmaStudio's own (`filter::crossover_sections`, bit-exact `GetCoeffs`) at 48 kHz for
+  every edge, one design for every channel. For 2 and 3 ways it is exactly SigmaStudio's
+  `filter::Crossover` (`Crossover::design()`, links applied; `band_sections` equals its `bands()`).
+- **Body, unfolded** (`fold: false`, 2 and 3 ways): `filter::crossover_ir_body_channels`,
+  SigmaStudio's cell code per channel reading one coefficient set (CROSSOVER.md §5), names without
+  `@inst`. One channel is the mono cell's program and parameter RAM word for word. Past 3 ways
+  there is no SigmaStudio code to run: `fold` is ignored (`Crossover::folded`).
+- **Body, folded** (default, `filter::crossover_bands_ir_body_folded` on `band_sections`):
+  SigmaStudio's code copies the input into each band's own history through a polarity tap
+  (`LowInvert`, `HighInvert` or the ROM 1.0), a NOP and a store. Folded, each channel's input pin is
+  declared as a shift register (`#set_shiftreg_len 2`, the `EQ1940` idiom; length 1 when every band
+  starts with a first-order section) and every band's first section reads it directly; the band's
+  polarity is multiplied into that section's `B0`, `B1`, `B2`
+  (`filter::crossover_coeff_layout_folded`). **Exact**: the 5.23 encoder rounds half away from
+  zero, so `−B` encodes to exactly the negated word, and products and sums are exact, so `(−B)·x`
+  adds exactly what `B·(−x)` does. The one exception is the most negative input word (−16.0),
+  which SigmaStudio's tap saturates and the folded block doesn't. Saves 3 instructions and 2–3 data
+  words per band and channel (less the input shift register's 1–2 words per channel) and the
+  `LowInvert` / `HighInvert` words. Any band count goes through the same section code.
 - **Band gain**: nothing to fold. SigmaStudio's design already puts it in the band's first section.
 - **Polarity on every band**: SigmaStudio's cell can only invert LOW, and HIGH on a 3-way. Folded,
   every band's polarity is a parameter write. A SigmaStudio user inverts a MID band or a 2-way HIGH
   band with an `EQ1940Invert` after it, so that is the reference; the unfolded block emits the same
   `EQ1940Invert` code (a `MidInvert` / `HighInvert` word after the sections), which makes such an
-  inversion **structural when unfolded** (and in Compatible mode), tunable when folded.
+  inversion **structural when unfolded** (and in Compatible mode), tunable when folded. Past 3
+  ways every Invert is tunable (the block is its own reference, below).
 - **Coefficients**: SigmaStudio's crossover names: `B0_n, B1_n, A1_n [, B2_n, A2_n]` per section,
-  `n` counted across bands (LOW, MID, HIGH): `Crossover1_B0_0`, `Crossover1_A2_3`. Unfolded adds
+  `n` counted across bands (LOW, MID…, HIGH): `Crossover1_B0_0`, `Crossover1_A2_3`. Unfolded adds
   `LowInvert` [`HighInvert`] first, and `MidInvert` / 2-way `HighInvert` last when such a band is
   inverted. One set for every channel.
-- **Controls**: corner frequencies (2-way: Low, High; 3-way: Low, Mid Low, Mid High, High; a linked
-  pair moves together), band gains, then one Invert switch per band whose polarity is tunable.
-  Types, links, precision and folding are settings.
-- **Reference**: one mono `CrossoverFilter{2,3}WayAlg{SP,DP}` per channel with the same design,
-  plus an `EQ1940Invert` per channel after an inverted MID / 2-way HIGH band.
-- **Validation**: class A, folded and unfolded, against the reference at 1, 2 and 8 channels,
-  2/3-way, SP/DP and mixed edge types across a mid-run Live edit (corners, gains, same-shape type
-  changes). A Live **polarity flip** is class A unfolded; folded, the flip applies to the whole
-  input history at once while SigmaStudio's band history still holds two old-polarity samples, so
-  the outputs differ during the transient (a click either way); then double precision returns to
-  the same words (within ~450 samples, 10 ms, in the tests) and single precision stays within the quantisation bound
-  below. **Class B** for an inverted MID / 2-way HIGH band (input inversion instead of output
-  inversion, so every store rounds the other way, `⌊−s⌋ = −⌈s⌉`): the band output differs by
-  `Σₖ gₖ * δₖ`, `|δₖ| < 1` LSB, where `gₖ` is the response from section `k`'s store to the band output:
-  `(1/Aₖ)·Πⱼ>ₖ Hⱼ` in single precision (the stored word feeds back), `Πⱼ>ₖ Hⱼ` in double precision
-  (the low word keeps the section's own state exact, plus a 2⁻²³ LSB term for the
-  `accum0_shiftright23` floor). Bound `1 + Σₖ ‖gₖ‖₁` LSB, computed per design in the test.
-  Measured: DP 2–4 LSB (bounds 4–11), SP 12 LSB (LR12, bound 18) to 4499 LSB (LR48 at 120 Hz, bound
-  14315: single-precision low-frequency sections are that noisy on their own).
+- **Controls**: per split its two corners, the lower band's then the upper band's (2-way: Low,
+  High Frequency; 3-way: Low, Mid Low, Mid High, High Frequency; past 3 ways "Mid A Low Frequency",
+  …; a linked split moves both), then band gains. Types, links, precision and folding are settings;
+  the Invert switches are settings, tunable where the polarity is.
+- **Reference**: 2 and 3 ways: one mono `CrossoverFilter{2,3}WayAlg{SP,DP}` per channel with the
+  same design, plus an `EQ1940Invert` per channel after an inverted MID / 2-way HIGH band. Past 3
+  ways SigmaStudio has no cell: the block is its own reference (`native::own_reference`), so
+  Compatible mode compiles the native code, as for `Native.GpioOut` (class C).
+- **Validation, 2 and 3 ways**: class A, folded and unfolded, against the reference at 1, 2 and 8
+  channels, 2/3-way, SP/DP and mixed edge types across a mid-run Live edit (corners, gains,
+  same-shape type changes). A Live **polarity flip** is class A unfolded; folded, the flip applies
+  to the whole input history at once while SigmaStudio's band history still holds two old-polarity
+  samples, so the outputs differ during the transient (a click either way); then double precision
+  returns to the same words (within ~450 samples, 10 ms, in the tests) and single precision stays
+  within the quantisation bound below. **Class B** for an inverted MID / 2-way HIGH band (input
+  inversion instead of output inversion, so every store rounds the other way, `⌊−s⌋ = −⌈s⌉`): the
+  band output differs by `Σₖ gₖ * δₖ`, `|δₖ| < 1` LSB, where `gₖ` is the response from section
+  `k`'s store to the band output: `(1/Aₖ)·Πⱼ>ₖ Hⱼ` in single precision (the stored word feeds back),
+  `Πⱼ>ₖ Hⱼ` in double precision (the low word keeps the section's own state exact, plus a 2⁻²³ LSB
+  term for the `accum0_shiftright23` floor). Bound `1 + Σₖ ‖gₖ‖₁` LSB, computed per design in the
+  test. Measured: DP 2–4 LSB (bounds 4–11), SP 12 LSB (LR12, bound 18) to 4499 LSB (LR48 at
+  120 Hz, bound 14315: single-precision low-frequency sections are that noisy on their own).
+- **Validation, 4 to 6 ways** (class C, `n_way_*` in `engine/tests/native_crossover.rs`), at 1 and 2
+  channels, SP and DP, Linkwitz-Riley 24 at the default corners, in the simulator (sine fits after
+  settling): every band's magnitude is its design's (5.23 coefficients) within 0.05 dB wherever it
+  is above −40 dB (−30 dB in single precision), and the bands' sum is the designed sum in magnitude
+  and phase (error 44 dB below it, i.e. within 0.05 dB); both bands of a split are −6 dB at its corner (±0.15 dB, the
+  other splits two octaves away); at each band's centre the band is within 1.5 dB of unity, its
+  neighbours below −15 dB and every other band below −30 dB; the channels are identical. Compatible
+  and Optimised compile the same program (`fold: false` too); tunables (corners, gains, every
+  polarity, links, same-shape types) keep the layout, equal structure keys ⇔ same layout across way
+  counts; every Invert is a tunable setting.
+- **The sum is not flat past 2 ways.** Each band is only its own two edges (SigmaStudio's 3-way
+  structure, kept for N ways), so near a corner the bands further away still
+  add a little, in another phase: the plain sum deviates from 0 dB by 0.08 dB for SigmaStudio's
+  default 3-way (250 Hz / 3 kHz), 1.30 / 2.79 / 3.79 dB for the 4 / 5 / 6-way default corners
+  (about two octaves apart); delaying each band by the all-pass of the splits above it (a
+  phase-aligned design) leaves 0.36 / 0.69 / 0.90 dB. A flat Linkwitz-Riley sum needs a tree: band
+  `k` also through the high-passes of the splits below it and the all-passes of those above
+  (about 1.5× the sections for 6 ways); not implemented. A 2-way sums flat (within 0.05 dB, tested).
 - **Replaces**: `CrossoverFilter2WayAlgSP`, `CrossoverFilter2WayAlgDP`, `CrossoverFilter3WayAlgSP`,
   `CrossoverFilter3WayAlgDP` (`crossover::REPLACES`), plus the `EQ1940Invert` after a band.
 - **Cost** (instructions, data, parameters; folded vs reference): 1-ch 2-way LR24 DP 42, 29, 20 vs
   48, 32, 21; stereo 2-way LR24 DP 84, 58, 20 vs 96, 64, 42; stereo 3-way LR24 DP 166, 108, 40 vs
   184, 120, 84; 8-ch 2-way LR24 DP 336, 232, 20 vs 384, 256, 168. Unfolded: the reference's
   instructions and data, one parameter set.
+- **Analyze** (`reconstruct.rs`): folded crossovers are matched band by band against single-channel
+  probes of every band structure (a LOW / HIGH band is one edge's sections, a middle band two
+  edges'), which covers any way count, so no probe per way count is needed. Grouping
+  (`group_native_crossovers`) reads the way count from the coefficient period across channels (2..6),
+  else (one channel) takes the most bands on one input that form a crossover (outer bands one edge,
+  middle bands two; `native_crossover_seqs`). `crossovers_of_every_way_count_are_recognised`
+  (`engine/tests/reconstruct_native.rs`) checks 2..6 ways, 1 and 2 channels, SP and DP, mixed types.
+  Two mono crossovers back to back on one input compile to the same words as one wider crossover
+  of matching edges, so Analyze may read them as one.
 - **Editor compatibility**: existing projects keep SigmaStudio crossover cells with the channel
   count in `repeat` (CROSSOVER.md §5); they compile as before. A later "convert to native" maps
-  them with `Crossover::from_design(design, repeat.max(1), precision)` (links off, corners as
+  them with `Crossover::from_design(design, repeat.max(1), precision)` (unlinked, corners as
   stored); the pins already match (inputs, then outputs by channel and band).
 - **Tests** (`engine/tests/native_crossover.rs`): the above; the unfolded mono program word for
   word; responses in the simulator (Linkwitz-Riley 24 / 48 / 12-with-HIGH-inverted bands −6 dB at
   the corner and summing flat within 0.05 dB, Butterworth 12 −3 dB, 3-way pass and stop bands);
   hazard-clean programs; one coefficient set for N channels; tunables keep `same_layout` and touch
   only the block's words, equal structure keys ⇔ same layout, every pair of edge types structural
-  exactly when the shapes differ; the `spi_map` snapshot; serde round trips and tolerance;
-  Compatible lowering = the hand-built SigmaStudio design; cost ratchet (folded saves exactly 3
-  instructions per band and channel); presets, controls, `support` lookups.
+  exactly when the shapes differ; the `spi_map` snapshot (with a 4-way); serde round trips,
+  tolerance and the 2/3-way migration; Compatible lowering = the hand-built SigmaStudio design;
+  cost ratchet (folded saves exactly 3 instructions per band and channel); presets, controls,
+  `support` lookups; the instruction budget. Editor (`editor/src/native_crossover.rs`): a way change
+  keeps wires per (channel, band), a channel change drops the removed channel's wires, older
+  projects load with the same program.
 
 ## Gain family (N3)
 

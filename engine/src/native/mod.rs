@@ -91,7 +91,7 @@ pub enum NativeBlock {
     Delay(Delay),
     /// [`Compressor`]: N-channel compressor / limiter / gate, RMS or peak, linked or per channel.
     Compressor(Compressor),
-    /// [`Crossover`]: N-channel 2- or 3-way crossover, SP/DP, one shared design.
+    /// [`Crossover`]: N-channel crossover of 2 to 6 ways, SP/DP, one shared design.
     Crossover(Crossover),
     /// [`Sine`]: a sine oscillator, optionally with phase-offset outputs sharing its accumulator.
     Sine(Sine),
@@ -198,8 +198,8 @@ const REGISTRY: &[NativeInfo] = &[
     block(
         crossover::CLASS,
         "Crossover",
-        "A 2- or 3-way crossover on 1 to 8 channels sharing one design, with a gain and polarity per \
-         band.",
+        "A crossover with 2 to 6 ways on 1 to 8 channels sharing one design, with a gain and polarity \
+         per band.",
         crossover::REPLACES,
     ),
     block(
@@ -392,8 +392,13 @@ pub const PRESETS: &[Preset] = &[
         "Attenuates the signal below -60 dB (1:10 expansion), unity above, 50 ms hold.",
         compressor::gate_preset,
     ),
-    preset("Crossover 2-way", crossover::CLASS, |c| NativeBlock::Crossover(Crossover::two_way(c))),
-    preset("Crossover 3-way", crossover::CLASS, |c| NativeBlock::Crossover(Crossover::three_way(c))),
+    described(
+        "Crossover",
+        crossover::CLASS,
+        "Splits each channel into 2 to 6 bands, each with its own gain and polarity. Starts as a 2-way \
+         Linkwitz-Riley 24 split at 800 Hz.",
+        |c| NativeBlock::Crossover(Crossover::two_way(c)),
+    ),
     preset("Sine", sine::CLASS, |_| NativeBlock::Sine(Sine::default())),
     described("Quadrature sine", sine::CLASS, "Two sines 90° apart (sine and cosine).", |_| {
         NativeBlock::Sine(Sine::quadrature())

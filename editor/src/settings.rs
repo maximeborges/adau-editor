@@ -10,7 +10,7 @@ pub(crate) const DEFAULT_FAVORITES: &[&str] = &[
     "native:Parametric EQ",
     "native:First-order filter",
     MULTIBAND_EQ_CLASS,
-    "native:Crossover 2-way",
+    "native:Crossover",
     "MultAlg",
     "native:Mixer",
     "native:DC",
@@ -376,11 +376,20 @@ mod tests {
              native:Demux\nNative.Demux\nNative.Crossfade\nnative:Crossfade\n",
         );
         assert_eq!(favs, ["native:Mixer", "native:Source select", "native:Router", "native:Crossfade"]);
+        // The 2- and 3-way crossover presets are the one crossover.
+        let favs = favorites_from(
+            "native:Crossover 2-way
+native:Crossover 3-way
+Native.Crossover
+",
+        );
+        assert_eq!(favs, ["native:Crossover"]);
         // Every key the old favorites map to is a toolbox entry.
         let keys: Vec<String> = catalog_entries().iter().map(|e| e.key()).collect();
-        for k in
-            favorites_from("native:Volume\nNative.Polarity\nnative:Mux\nNative.Demux\nnative:Mixer 2→1\n")
-        {
+        for k in favorites_from(
+            "native:Volume\nNative.Polarity\nnative:Mux\nNative.Demux\nnative:Mixer 2→1\n\
+                 native:Crossover 3-way\n",
+        ) {
             assert!(keys.contains(&k), "{k}");
         }
     }

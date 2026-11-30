@@ -1018,16 +1018,21 @@ fn native_edge_seq(ty: CrossoverType) -> Vec<u8> {
     native::crossover::section_shape(ty).iter().map(|&first| if first { 1 } else { 2 }).collect()
 }
 
-/// Per band of native crossover `x`: its section structure.
+/// Per band of native crossover `x`: its section structure (a middle band: its high-pass edge's
+/// sections, then its low-pass edge's).
 fn native_band_seqs(x: &native::Crossover) -> Vec<Vec<u8>> {
-    match x.ways {
-        Ways::Two => vec![native_edge_seq(x.low.ty), native_edge_seq(x.high.ty)],
-        Ways::Three => {
-            let mut mid = native_edge_seq(x.mid_low.ty);
-            mid.extend(native_edge_seq(x.mid_high.ty));
-            vec![native_edge_seq(x.low.ty), mid, native_edge_seq(x.high.ty)]
-        }
-    }
+    (0..x.ways())
+        .map(|b| {
+            let mut seq = vec![];
+            if let Some(s) = b.checked_sub(1).and_then(|k| x.splits.get(k)) {
+                seq.extend(native_edge_seq(s.high_pass.ty));
+            }
+            if let Some(s) = x.splits.get(b) {
+                seq.extend(native_edge_seq(s.low_pass.ty));
+            }
+            seq
+        })
+        .collect()
 }
 
 /// Cut a single-channel folded native crossover into its band shapes. Sections are numbered
@@ -1972,11 +1977,15 @@ fn group_native_crossovers(
             end += 1;
         }
         let same_input = (k..end).take_while(|&j| input(j) == input(k)).count();
+        // Without a second channel to give the period, the most bands reading the input that make
+        // one crossover (a run of mono crossovers on one input reads as few, wide ones).
+        let max_ways = native::crossover::MAX_WAYS;
+        let fits = |w: usize| {
+            native_crossover_seqs(&(k..k + w).map(|j| band(j).expect("a band").1).collect::<Vec<_>>())
+        };
         let ways = match (k + 1..end).find(|&j| addrs(j) == addrs(k)).map(|j| j - k) {
-            Some(w @ 2..=3) if w <= same_input => w,
-            _ if (2..=3).contains(&same_input) => same_input,
-            _ if same_input >= 4 => 2 + same_input % 2,
-            _ => 0,
+            Some(w) if (2..=max_ways).contains(&w) && w <= same_input => w,
+            _ => (2..=same_input.min(max_ways)).rev().find(|&w| fits(w)).unwrap_or(0),
         };
         if ways == 0 {
             out.push(cells[k].clone());
@@ -2027,30 +2036,40 @@ fn native_edge(seq: &[u8]) -> Option<CrossoverType> {
     CrossoverType::ALL.into_iter().find(|&t| native_edge_seq(t) == seq)
 }
 
+/// Where a middle band's sections `seq` split into a high-pass edge and a low-pass edge (the first
+/// split point where both halves are an edge's sections).
+fn native_mid_split(seq: &[u8]) -> Option<usize> {
+    (1..seq.len()).find(|&at| native_edge(&seq[..at]).is_some() && native_edge(&seq[at..]).is_some())
+}
+
+/// Whether bands of sections `seqs` can be one native crossover: the outer bands one edge each,
+/// every middle band two.
+fn native_crossover_seqs(seqs: &[Vec<u8>]) -> bool {
+    let n = seqs.len();
+    (2..=native::crossover::MAX_WAYS).contains(&n)
+        && native_edge(&seqs[0]).is_some()
+        && native_edge(&seqs[n - 1]).is_some()
+        && seqs[1..n - 1].iter().all(|s| native_mid_split(s).is_some())
+}
+
 /// One `Native.Crossover` from its bands (`ways` per channel, channel after channel).
 fn native_crossover_cell(bands: &[ReconCell], seqs: &[Vec<u8>], dp: bool, channels: usize) -> ReconCell {
     let ways = seqs.len();
     let precision = if dp { native::eq::Precision::Double } else { native::eq::Precision::Single };
-    let mut x = if ways == 3 {
-        native::Crossover::three_way(channels as u16)
-    } else {
-        native::Crossover::two_way(channels as u16)
-    };
+    let mut x = native::Crossover::with_ways(channels as u16, ways);
     x.precision = precision;
     let edge = |e: &mut CrossoverEdge, seq: &[u8]| {
         if let Some(t) = native_edge(seq) {
             e.ty = t;
         }
     };
-    edge(&mut x.low, &seqs[0]);
-    edge(&mut x.high, &seqs[ways - 1]);
-    if ways == 3 {
-        // The mid band is the high-pass edge's sections, then the low-pass edge's.
-        let split = (1..seqs[1].len())
-            .find(|&at| native_edge(&seqs[1][..at]).is_some() && native_edge(&seqs[1][at..]).is_some());
-        if let Some(at) = split {
-            edge(&mut x.mid_low, &seqs[1][..at]);
-            edge(&mut x.mid_high, &seqs[1][at..]);
+    edge(&mut x.splits[0].low_pass, &seqs[0]);
+    edge(&mut x.splits[ways - 2].high_pass, &seqs[ways - 1]);
+    // A middle band is the high-pass edge's sections, then the low-pass edge's.
+    for (b, seq) in seqs.iter().enumerate().take(ways - 1).skip(1) {
+        if let Some(at) = native_mid_split(seq) {
+            edge(&mut x.splits[b - 1].high_pass, &seq[..at]);
+            edge(&mut x.splits[b].low_pass, &seq[at..]);
         }
     }
     let block = NativeBlock::Crossover(x);

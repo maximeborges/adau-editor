@@ -349,7 +349,7 @@ impl NativeGen for Oscillator {
             NativeSetting::structural(
                 "Shape",
                 SettingKind::Choice(Shape::ALL.iter().map(|s| format!("{s:?}")).collect()),
-                "The waveform (each is its own program).",
+                "The waveform.",
             ),
             NativeSetting::tunable(
                 "On",
@@ -362,7 +362,7 @@ impl NativeGen for Oscillator {
             s.push(NativeSetting::tunable(
                 "Round",
                 SettingKind::Flag,
-                "Round the period to whole samples (SigmaStudio's pulse option).",
+                "Round the period to whole samples.",
                 vec![3, 0],
             ));
         }

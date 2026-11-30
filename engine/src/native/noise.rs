@@ -271,7 +271,7 @@ impl NativeGen for Noise {
             NativeSetting::structural(
                 "Color",
                 SettingKind::Choice(vec!["White".into(), "Pink".into()]),
-                "White: flat spectrum. Pink: -3 dB per octave (SigmaStudio's pink filter).",
+                "White: flat spectrum. Pink: -3 dB per octave.",
             ),
             NativeSetting::channels(MAX_CHANNELS),
             NativeSetting::tunable(

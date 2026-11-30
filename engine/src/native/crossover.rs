@@ -469,15 +469,11 @@ impl NativeGen for Crossover {
             NativeSetting::structural(
                 "Precision",
                 SettingKind::Choice(vec!["Single".into(), "Double".into()]),
-                "Double precision keeps low corners quiet (SigmaStudio's DP crossover code).",
-            ),
-            NativeSetting::structural(
-                "Fold polarity",
-                SettingKind::Flag,
-                "Fold each band's polarity into its first section (fewer instructions, any band \
-                 invertible as a parameter); off builds SigmaStudio's own input taps.",
+                "Double precision keeps low corners quiet.",
             ),
         ];
+        // `fold` is not offered: it changes how the code is built, not what the block does (it
+        // stays settable through the settings struct for tests and comparisons).
         let coeffs = self.band_coeffs();
         let names: &[&str] = if self.band_count() == 3 { &["Low", "Mid", "High"] } else { &["Low", "High"] };
         for (b, name) in names.iter().enumerate() {
@@ -503,8 +499,7 @@ impl NativeGen for Crossover {
             0 => Some(self.channels as u32),
             1 => Some((self.ways == Ways::Three) as u32),
             2 => Some((self.precision == Precision::Double) as u32),
-            3 => Some(self.fold as u32),
-            k if k < 4 + self.band_count() => Some((self.band_signs()[k - 4] < 0.0) as u32),
+            k if k < 3 + self.band_count() => Some((self.band_signs()[k - 3] < 0.0) as u32),
             _ => None,
         }
     }
@@ -514,8 +509,7 @@ impl NativeGen for Crossover {
             0 => self.channels = value.clamp(1, MAX_CHANNELS as u32) as u16,
             1 => self.ways = if value == 0 { Ways::Two } else { Ways::Three },
             2 => self.precision = if value == 0 { Precision::Single } else { Precision::Double },
-            3 => self.fold = value != 0,
-            k if k < 4 + self.band_count() => *self.invert_flag(k - 4) = value != 0,
+            k if k < 3 + self.band_count() => *self.invert_flag(k - 3) = value != 0,
             _ => return false,
         }
         true

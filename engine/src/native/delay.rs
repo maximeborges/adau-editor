@@ -288,12 +288,12 @@ impl NativeGen for Delay {
             NativeSetting::structural(
                 "Max delay (samples)",
                 SettingKind::Count { min: 1, max: Delay::longest_line(self.channels) },
-                "The longest delay: each channel takes this many words of data RAM, plus one.",
+                "The longest delay this block can be set to.",
             ),
             NativeSetting::structural(
                 "Linked",
                 SettingKind::Flag,
-                "One delay for every channel (one parameter word), or one delay per channel.",
+                "One delay for every channel, or one delay per channel.",
             ),
         ]
     }

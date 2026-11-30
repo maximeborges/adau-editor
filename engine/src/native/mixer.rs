@@ -813,7 +813,7 @@ impl NativeGen for Mixer {
                 Set::Selected(o) => NativeSetting::tunable(
                     capitalised(&format!("{}selected", self.out_label(o))),
                     SettingKind::Choice(inputs()),
-                    "Which input is routed (a parameter write, live-tunable).",
+                    "Which input is routed.",
                     vec![self.coeff_index(Coeff::Select(o))],
                 ),
                 Set::A(o) => NativeSetting::structural(

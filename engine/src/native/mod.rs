@@ -149,24 +149,20 @@ const REGISTRY: &[NativeInfo] = &[
     block(
         gain::CLASS,
         "Gain",
-        "A gain, volume, mute or polarity inverter on 1 to 8 channels: one gain for all channels \
-         (linked) or one per channel, optionally clickless (ramps to every change). Mute and invert \
-         are folded into the gain word, so they cost nothing.",
+        "Gain, volume, mute and polarity on 1 to 8 channels: one gain for all channels (linked) or one \
+         per channel, optionally clickless (ramps smoothly to every change).",
         gain::REPLACES,
     ),
     block(
         eq::CLASS,
         "Parametric EQ",
-        "A cascade of up to 32 biquad bands on 1 to 8 channels, single or double precision, one \
-         coefficient set for every channel. Band types, frequencies, gains, widths and bypass are \
-         tunable live.",
+        "Up to 32 filter bands on 1 to 8 channels, all channels sharing the same settings.",
         eq::REPLACES,
     ),
     block(
         first_order::CLASS,
         "First-order filter",
-        "A first-order low/high-pass, shelf or all-pass, or a DC blocker, on 1 to 8 channels in double \
-         precision, one coefficient set for every channel.",
+        "A first-order low/high-pass, shelf or all-pass, or a DC blocker, on 1 to 8 channels.",
         first_order::REPLACES,
     ),
     block(
@@ -181,43 +177,41 @@ const REGISTRY: &[NativeInfo] = &[
         "Mixer",
         "Mixes and routes 1 to 15 inputs to 1 to 16 outputs, each 1 to 8 channels wide (stereo pairs \
          share one crosspoint). Each output mixes (a gain per input, optionally clickless), selects \
-         one input (optionally crossfading on a change), crossfades between two inputs, or routes: \
-         the Route outputs share one input and carry it to one of them (a demux). Selections and \
-         positions are set in the panel or read from a control pin.",
+         one input (optionally crossfading on a change), crossfades between two inputs, or routes \
+         one input to one of several outputs. Selections and positions are set in the panel or read \
+         from a control pin.",
         mixer::REPLACES,
     ),
     block(
         delay::CLASS,
         "Delay",
-        "Delays 1 to 8 channels by up to a set maximum (samples), one shared delay (linked) or one per \
-         channel. A delay of 0 is a true pass-through (Optimised compiler).",
+        "Delays 1 to 8 channels by up to a set maximum, one shared delay (linked) or one per channel.",
         delay::REPLACES,
     ),
     block(
         compressor::CLASS,
         "Compressor",
-        "A compressor, limiter or noise gate on 1 to 8 channels: one RMS or peak detector per channel \
-         or one linked detector, one shared curve, optional post gain.",
+        "A compressor, limiter or noise gate on 1 to 8 channels: RMS or peak detection, per channel or \
+         linked, one shared curve, optional post gain.",
         compressor::REPLACES,
     ),
     block(
         crossover::CLASS,
         "Crossover",
-        "A 2- or 3-way crossover on 1 to 8 channels sharing one design (SigmaStudio's band types and \
-         math), single or double precision; any band's polarity and gain is a parameter.",
+        "A 2- or 3-way crossover on 1 to 8 channels sharing one design, with a gain and polarity per \
+         band.",
         crossover::REPLACES,
     ),
     block(
         sine::CLASS,
         "Sine",
-        "A sine oscillator (SigmaStudio's lookup sine), 1 to 15 outputs sharing it, each with its own \
-         phase. Starts at -20 dB.",
+        "A sine oscillator with 1 to 15 outputs, each with its own phase. Starts at -20 dB.",
         sine::REPLACES,
     ),
     block(
         oscillator::CLASS,
         "Oscillator",
-        "A square, triangle, saw or pulse oscillator (SigmaStudio's code). Starts at -20 dB.",
+        "A square, triangle, saw or pulse oscillator. Starts at -20 dB.",
         oscillator::REPLACES,
     ),
     block(
@@ -329,8 +323,7 @@ pub const PRESETS: &[Preset] = &[
     described(
         "Volume (clickless)",
         gain::CLASS,
-        "A gain that ramps to every new setting, mute and polarity (SigmaStudio's RC slew), one ramp \
-         for all channels.",
+        "A gain that ramps smoothly to every new setting, mute and polarity.",
         |c| NativeBlock::Gain(Gain::volume(c)),
     ),
     preset("Clipper", clipper::CLASS, |channels| {
@@ -353,12 +346,9 @@ pub const PRESETS: &[Preset] = &[
     preset("First-order filter", first_order::CLASS, |channels| {
         NativeBlock::FirstOrder(FirstOrder { channels, ..FirstOrder::default() })
     }),
-    described(
-        "DC blocker",
-        first_order::CLASS,
-        "Removes DC on 1 to 8 channels (SigmaStudio's DC Blocking pole by default, cutoff tunable).",
-        |c| NativeBlock::FirstOrder(FirstOrder::dc_blocker(c)),
-    ),
+    described("DC blocker", first_order::CLASS, "Removes DC on 1 to 8 channels.", |c| {
+        NativeBlock::FirstOrder(FirstOrder::dc_blocker(c))
+    }),
     preset("DC", dc::CLASS, |_| NativeBlock::Dc(Dc::default())),
     described(
         "Mixer",
@@ -370,15 +360,15 @@ pub const PRESETS: &[Preset] = &[
     described(
         "Source select",
         mixer::CLASS,
-        "Picks one of two inputs, crossfading to a newly selected one (a clickless mux); the selection \
-         is live-tunable or read from a control pin.",
+        "Picks one of two inputs, crossfading smoothly to a newly selected one; the selection is set in \
+         the panel or read from a control pin.",
         |c| NativeBlock::Mixer(Mixer::select(c, 2, true)),
     ),
     described(
         "Crossfade",
         mixer::CLASS,
-        "Crossfades from input A to input B along a ramp; the position is live-tunable or read from a \
-         control pin.",
+        "Crossfades from input A to input B; the position is set in the panel or read from a control \
+         pin.",
         |c| NativeBlock::Mixer(Mixer::crossfade(c)),
     ),
     described(

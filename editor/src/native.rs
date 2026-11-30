@@ -323,10 +323,8 @@ impl App {
         let id = self.nodes[i].id;
         let family = x.curve_family();
         let mut y = x.clone();
-        ui.label(egui::RichText::new("Gain curve").strong()).on_hover_text(
-            "Output level vs input level, as SigmaStudio's curve editor. The detected level is looked up \
-             on this curve; the gain applied is (output − input).",
-        );
+        ui.label(egui::RichText::new("Gain curve").strong())
+            .on_hover_text("Output level vs input level: the gain applied is (output − input).");
         let mut bp = x.uses_breakpoints();
         ui.horizontal(|ui| {
             ui.label("Mode");
@@ -361,9 +359,7 @@ impl App {
                 value(ui, &mut y.gate_ratio, 1.0..=100.0, ("1 : ", ""));
                 ui.end_row();
             }
-            ui.label("Knee").on_hover_text(
-                "Soft rounds every corner over 75 % of its segments, hard over 1 %, as SigmaStudio.",
-            );
+            ui.label("Knee").on_hover_text("Soft rounds the corners of the curve; hard keeps them sharp.");
             ui.horizontal(|ui| {
                 ui.radio_value(&mut y.soft_knee, false, "Hard");
                 ui.radio_value(&mut y.soft_knee, true, "Soft");
@@ -404,10 +400,7 @@ impl App {
             ui.horizontal(|ui| {
                 let (r, n) = native_delay_field(ui, d.max_delay, 1, longest, unit);
                 r.on_hover_text(format!(
-                    "The longest delay (SigmaStudio's \"max delay\"): each channel reserves this many \
-                     words of data RAM, plus one; at {} channel(s) at most {longest} samples fit in the \
-                     2048 words. Changes the program (a full download when Live).",
-                    d.channels
+                    "The longest delay this block can be set to (at most {longest} samples)."
                 ));
                 delay_alt_label(ui, f64::from(n), unit);
                 if n != d.max_delay {
@@ -421,8 +414,7 @@ impl App {
                     next_unit = unit.next();
                 }
                 ui.horizontal(|ui| {
-                    let (r, n) = native_delay_field(ui, cur, 0, d.max_delay, unit);
-                    r.on_hover_text("Live-tunable: only a parameter word changes.");
+                    let (_, n) = native_delay_field(ui, cur, 0, d.max_delay, unit);
                     delay_alt_label(ui, f64::from(n), unit);
                     if n != cur {
                         new_delays.push((k, n));
@@ -431,15 +423,6 @@ impl App {
                 ui.end_row();
             }
         });
-        let words = u32::from(d.channels) * (d.max_delay + 1);
-        ui.label(
-            egui::RichText::new(format!(
-                "Reserves {words} of the {} words of data RAM.",
-                sigma100::asm::DATA_RAM_SIZE
-            ))
-            .weak()
-            .small(),
-        );
         if next_unit != unit {
             self.set_delay_unit(next_unit);
         }
@@ -539,12 +522,7 @@ impl App {
                             .response
                     }
                 };
-                let how = if s.structural {
-                    "Changes the program (a full download when Live)."
-                } else {
-                    "Live-tunable: only parameter words change."
-                };
-                resp.on_hover_text(format!("{}\n{how}", s.help));
+                resp.on_hover_text(s.help);
             });
             if v != cur {
                 self.set_native_setting(i, k, v);
@@ -602,10 +580,7 @@ impl App {
                         .clamping(egui::SliderClamping::Never)
                         .suffix(unit),
                 )
-                .on_hover_text(format!(
-                    "{} … {} (the coefficient holds {} … {})",
-                    c.min, c.max, c.hard_min, c.hard_max
-                ));
+                .on_hover_text(format!("{} … {}", c.min, c.max));
             });
             let v = if v.is_finite() { v.clamp(c.hard_min, c.hard_max) } else { cur };
             if v != cur {
@@ -613,31 +588,6 @@ impl App {
             }
         }
         ui.add_space(4.0);
-        // MCU code depends on parameter names and addresses: say which ones this mode produces.
-        let r = g.reference();
-        let mut classes: Vec<(&str, usize)> = Vec::new();
-        for c in &r.ic.cells {
-            match classes.iter_mut().find(|(n, _)| *n == c.cell_type) {
-                Some((_, count)) => *count += 1,
-                None => classes.push((&c.cell_type, 1)),
-            }
-        }
-        let cells: Vec<String> = classes.iter().map(|(c, n)| format!("{n} × {}", cell_title(c))).collect();
-        let note = match self.compiler {
-            CompilerMode::Compatible => format!(
-                "Compatible compiler: built as SigmaStudio cells ({}), so its parameter names and \
-                 addresses are SigmaStudio's. Switch to Optimised (Tools › Compiler) to build it from \
-                 its own, leaner code.",
-                cells.join(", ")
-            ),
-            CompilerMode::Optimised => format!(
-                "Optimised compiler: built from its own code. In Compatible mode it is built as \
-                 SigmaStudio cells ({}), with SigmaStudio's parameter names and addresses: an MCU \
-                 must use the map of the mode it was built against.",
-                cells.join(", ")
-            ),
-        };
-        ui.label(egui::RichText::new(note).weak().small());
         egui::CollapsingHeader::new("Advanced (coefficients)").id_salt(("native_coeffs", id)).show(
             ui,
             |ui| {

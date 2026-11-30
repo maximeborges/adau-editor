@@ -337,13 +337,12 @@ impl NativeGen for Gain {
             NativeSetting::structural(
                 "Linked",
                 SettingKind::Flag,
-                "One gain (and one Invert) for every channel, one parameter word; or one per channel.",
+                "One gain (and one Invert) for every channel, or one per channel.",
             ),
             NativeSetting::structural(
                 "Clickless",
                 SettingKind::Flag,
-                "Ramp to every new gain, mute and polarity (SigmaStudio's Gain with RC slew) instead of \
-                 switching at once.",
+                "Ramp smoothly to every new gain, mute and polarity instead of switching at once.",
             ),
             NativeSetting::tunable(
                 "Muted",

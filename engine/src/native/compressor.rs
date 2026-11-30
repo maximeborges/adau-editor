@@ -628,7 +628,7 @@ impl NativeGen for Compressor {
             NativeSetting::tunable(
                 "Soft knee",
                 SettingKind::Flag,
-                "Round the curve's corners (SigmaStudio's Soft Knee).",
+                "Round the curve's corners.",
                 (c.table..c.table + self.family().1).collect(),
             ),
         ]

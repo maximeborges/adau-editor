@@ -654,19 +654,14 @@ impl NativeGen for Equalizer {
             NativeSetting::structural(
                 "Precision",
                 SettingKind::Choice(vec!["Single".into(), "Double".into()]),
-                "Double precision keeps low-frequency bands quiet (10 instructions per band and \
-                 channel instead of 6, 3 more data words).",
+                "Double precision keeps low-frequency bands quiet.",
             ),
             NativeSetting::structural(
                 "Bands",
                 SettingKind::Count { min: 1, max: MAX_BANDS as u32 },
                 "Biquad sections in the cascade. New bands start flat; removing bands drops the last.",
             ),
-            NativeSetting::structural(
-                "Output gain",
-                SettingKind::Flag,
-                "A gain stage after the last band (one shared parameter word).",
-            ),
+            NativeSetting::structural("Output gain", SettingKind::Flag, "A gain stage after the last band."),
         ]
     }
 

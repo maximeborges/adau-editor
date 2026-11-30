@@ -113,7 +113,6 @@ impl App {
         let id = self.nodes[i].id;
         // Structural edits go to `s`, tunable ones to `t`; one widget changes per frame.
         let (mut s, mut t) = (m.clone(), m.clone());
-        let structural = "Changes the program (a full download when Live).";
         ui.horizontal(|ui| {
             ui.label("Channels");
             egui::ComboBox::from_id_salt(("mixer_channels", id))
@@ -130,24 +129,24 @@ impl App {
                     }
                 })
                 .response
-                .on_hover_text(format!(
+                .on_hover_text(
                     "Channels per input and output: 2 makes every input and output a stereo pair \
-                     sharing one crosspoint. {structural}"
-                ));
+                     sharing one crosspoint.",
+                );
         });
         ui.horizontal(|ui| {
             ui.label("Inputs");
             ui.add(
                 egui::DragValue::new(&mut s.inputs).range(1..=mixer::MAX_INPUTS).update_while_editing(false),
             )
-            .on_hover_text(format!("Removing inputs drops their wires. {structural}"));
+            .on_hover_text("Removing inputs drops their wires.");
             ui.label("Outputs");
             ui.add(
                 egui::DragValue::new(&mut s.outputs)
                     .range(1..=mixer::MAX_OUTPUTS)
                     .update_while_editing(false),
             )
-            .on_hover_text(format!("Removing outputs drops their wires. {structural}"));
+            .on_hover_text("Removing outputs drops their wires.");
         });
         let (mi, k) = (m.inputs as usize, m.outputs as usize);
         let routed = m.routed();
@@ -171,11 +170,11 @@ impl App {
                             }
                         })
                         .response
-                        .on_hover_text(format!(
+                        .on_hover_text(
                             "Mix: a gain per input. Select: one input. Crossfade: between two inputs. \
                              Route: the Route outputs share one input and carry it to one of them (a \
-                             demux). Clickless ramps instead of jumping. {structural}"
-                        ));
+                             demux). Clickless ramps instead of jumping.",
+                        );
                     if v != cur {
                         let (_, mode, clickless) = MODE_CHOICES[v];
                         let x = s.out_mut(o);
@@ -204,7 +203,7 @@ impl App {
                             continue;
                         }
                         let mut on = if m.mode(o) == Mode::Route { m.route.pin } else { m.out(o).pin };
-                        if ui.checkbox(&mut on, "").on_hover_text(structural).changed() {
+                        if ui.checkbox(&mut on, "").changed() {
                             if m.mode(o) == Mode::Route {
                                 s.route.pin = on;
                             } else {
@@ -228,7 +227,7 @@ impl App {
                                 .max_decimals(3)
                                 .update_while_editing(false),
                         )
-                        .on_hover_text("0 = only A, 1 = only B. Live-tunable.");
+                        .on_hover_text("0 = only A, 1 = only B.");
                     }
                     ui.end_row();
                 }
@@ -254,10 +253,7 @@ impl App {
                         let x = t.out_mut(o);
                         x.slew = x.slew.clamp(lo, hi);
                         ui.add(egui::DragValue::new(&mut x.slew).range(lo..=hi).update_while_editing(false))
-                            .on_hover_text(
-                                "The ramp moves 2^-slew of the remaining way per sample: lower is faster. \
-                                 Live-tunable.",
-                            );
+                            .on_hover_text("Ramp speed: lower is faster.");
                     }
                     ui.end_row();
                 }
@@ -311,22 +307,18 @@ impl App {
             }
             Mode::Select => {
                 let on = m.selected(o) as usize == d;
-                if ui.radio(on, "").on_hover_text("Route this input (live-tunable)").clicked() && !on {
+                if ui.radio(on, "").on_hover_text("Route this input").clicked() && !on {
                     t.out_mut(o).select = d as u16;
                 }
             }
             Mode::Crossfade => {
                 let (a, b) = m.crossfade_inputs(o);
                 ui.horizontal(|ui| {
-                    let ra = ui.selectable_label(a as usize == d, "A").on_hover_text(
-                        "Input A (position 0). Changes the program (a full download when Live).",
-                    );
+                    let ra = ui.selectable_label(a as usize == d, "A").on_hover_text("Input A (position 0).");
                     if ra.clicked() {
                         s.out_mut(o).a = d as u16;
                     }
-                    let rb = ui.selectable_label(b as usize == d, "B").on_hover_text(
-                        "Input B (position 1). Changes the program (a full download when Live).",
-                    );
+                    let rb = ui.selectable_label(b as usize == d, "B").on_hover_text("Input B (position 1).");
                     if rb.clicked() {
                         s.out_mut(o).b = d as u16;
                     }
@@ -341,11 +333,8 @@ impl App {
                     ui.label(egui::RichText::new(text).weak()).on_hover_text("Routed by the control pin");
                     return;
                 }
-                let hint = if source {
-                    "Carry the routed input on this output (live-tunable)"
-                } else {
-                    "Route this input instead (changes the program)"
-                };
+                let hint =
+                    if source { "Carry the routed input on this output" } else { "Route this input instead" };
                 if ui.radio(on, "").on_hover_text(hint).clicked() && !on {
                     if source {
                         t.route.select = at as u16;
@@ -392,7 +381,7 @@ fn gain_field(ui: &mut egui::Ui, salt: (u32, usize, usize), cur: Option<f64>) ->
             )
         })
         .inner
-        .on_hover_text("Crosspoint gain (live-tunable). Right-click for 0 dB / off.");
+        .on_hover_text("Crosspoint gain. Right-click for 0 dB / off.");
     let mut set = None;
     r.context_menu(|ui| {
         if ui.button("0 dB").clicked() {

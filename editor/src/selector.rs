@@ -472,7 +472,7 @@ pub(crate) fn selector_ui(
         ui.label("Selector");
         egui::ComboBox::from_id_salt(("sel_mode_cb", salt)).selected_text(sel.mode.label()).show_ui(ui, |ui| {
             ui.selectable_value(&mut sel.mode, SelectorMode::Panel, SelectorMode::Panel.label()).on_hover_text(
-                "Chosen here; a parameter, so Live / safeload switch it on the running DSP without reloading",
+                "Chosen here; Live tuning switches it on the running board without a re-download",
             );
             ui.selectable_value(&mut sel.mode, SelectorMode::Pin, SelectorMode::Pin.label()).on_hover_text(
                 "A first input pin: the index as an integer in 28.0 format (0 = the first), e.g. from a DC \
@@ -480,12 +480,10 @@ pub(crate) fn selector_ui(
             );
             ui.selectable_value(&mut sel.mode, SelectorMode::Hardware, SelectorMode::Hardware.label())
                 .on_hover_text(
-                    "Read from up to 3 GPIO (MP) pins through a mapping table; the cells reading them are \
-                     generated when compiling",
+                    "Read from up to 3 GPIO (MP) pins through a mapping table",
                 );
             ui.selectable_value(&mut sel.mode, SelectorMode::Pot, SelectorMode::Pot.label()).on_hover_text(
-                "A pot / control voltage on an auxiliary ADC, cut into equal zones (one per case); the cells \
-                 reading it are generated when compiling",
+                "A pot / control voltage on an auxiliary ADC, cut into equal zones (one per case)",
             );
         });
         ui.end_row();

@@ -274,12 +274,7 @@ impl NativeGen for Noise {
                 "White: flat spectrum. Pink: -3 dB per octave.",
             ),
             NativeSetting::channels(MAX_CHANNELS),
-            NativeSetting::tunable(
-                "On",
-                SettingKind::Flag,
-                "Output the signal (off: silence, a parameter write).",
-                vec![1],
-            ),
+            NativeSetting::tunable("On", SettingKind::Flag, "Output the signal (off: silence).", vec![1]),
         ]
     }
 

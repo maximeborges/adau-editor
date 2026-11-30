@@ -307,8 +307,7 @@ impl CatEntry {
         if let Some(native) = self.replaced_by {
             return Some(format!(
                 "SigmaStudio cell, replaced by the native block {native}, which does the same and more: \
-                 use that instead (kept for imported projects; in Compatible mode {native} compiles to \
-                 SigmaStudio's own cells)."
+                 use that instead (kept for imported projects)."
             ));
         }
         if self.legacy {
@@ -319,17 +318,14 @@ impl CatEntry {
         }
         if DISPLAY_ONLY.contains(&self.class.as_str()) {
             return Some(
-                "Only passes the audio through: its level shows in SigmaStudio's own window, which this \
-                 editor doesn't have yet. Use Level Detector — RTA to output (levels on pins) with a \
-                 Readback cell."
+                "Only passes the audio through: this editor can't show its level yet. Use Level \
+                 Detector — RTA to output (levels on pins) with a Readback cell."
                     .into(),
             );
         }
         if self.not_in_toolbox {
             return Some(
-                "Not offered in SigmaStudio's own toolbox (no control hosts it; it only appears in \
-                 imported projects)."
-                    .into(),
+                "Not offered in SigmaStudio's own toolbox (it only appears in imported projects).".into(),
             );
         }
         None
@@ -1133,7 +1129,7 @@ impl App {
                 .on_hover_text(
                     "Also list the SigmaStudio cells kept out of the toolbox (shown greyed; hover one for \
                      the reason): those a native block replaces, legacy cells SigmaStudio marks obsolete, \
-                     duplicates of another cell, and cells this compiler can't build yet. Projects using \
+                     duplicates of another cell, and cells this editor can't build yet. Projects using \
                      them load and compile either way.",
                 )
                 .changed()

@@ -676,7 +676,7 @@ impl NativeGen for Equalizer {
             NativeSetting::structural(
                 "Bands",
                 SettingKind::Count { min: 1, max: MAX_BANDS as u32 },
-                "Biquad sections in the cascade. New bands start flat; removing bands drops the last.",
+                "Filter bands. New bands start flat; removing bands drops the last.",
             ),
             NativeSetting::structural("Output gain", SettingKind::Flag, "A gain stage after the last band."),
         ]

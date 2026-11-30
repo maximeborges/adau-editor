@@ -543,14 +543,14 @@ impl NativeGen for GpioOut {
             NativeSetting::structural(
                 "Pin",
                 SettingKind::Choice((0..=MAX_PIN).map(|p| format!("MP{p}")).collect()),
-                "The multipurpose pin driven. It must be set as a GPIO output in Hardware ▸ \
+                "The multipurpose pin driven. It must be set as a GPIO output in Hardware › \
                  multipurpose pins, or nothing comes out.",
             ),
             NativeSetting::structural(
                 "Compare",
                 SettingKind::Flag,
-                "Drive the pin high while the input is above Threshold, instead of writing the \
-                 input word as is.",
+                "Drive the pin high while the input is above Threshold, instead of following the \
+                 input directly.",
             ),
         ]
     }

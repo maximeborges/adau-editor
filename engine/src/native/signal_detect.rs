@@ -179,8 +179,8 @@ impl NativeGen for SignalDetect {
             channels::control_like(REFERENCE_CLASS, 1, "Threshold".into(), vec![2]),
             // SigmaStudio's own unit (about 2.2 s each at 48 kHz), not milliseconds.
             NativeControl {
-                unit: None,
-                ..channels::control_like(REFERENCE_CLASS, 0, "Duration (≈2.2 s per unit)".into(), vec![0])
+                unit: Some("× 2.2 s"),
+                ..channels::control_like(REFERENCE_CLASS, 0, "Duration".into(), vec![0])
             },
         ]
     }

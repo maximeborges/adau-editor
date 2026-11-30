@@ -786,7 +786,7 @@ impl App {
         }
         if ui
             .add_enabled(n < MAX_CASES, egui::Button::new("+ Add case"))
-            .on_hover_text(format!("Up to {MAX_CASES} cases (the index multiplexers' limit)"))
+            .on_hover_text(format!("Up to {MAX_CASES} cases"))
             .clicked()
         {
             self.add_case(s);
@@ -826,7 +826,7 @@ impl App {
                 .selected_text(if slewed { "Slewed (clickless)" } else { "Instant" })
                 .show_ui(ui, |ui| {
                     ui.selectable_value(&mut slewed, true, "Slewed (clickless)")
-                        .on_hover_text("Crossfade between cases (SigmaStudio's clickless SW-slew muxes)");
+                        .on_hover_text("Crossfade between cases");
                     ui.selectable_value(&mut slewed, false, "Instant")
                         .on_hover_text("Switch on the next sample (may click on audio)");
                 });
@@ -845,21 +845,28 @@ impl App {
                 let d = self.nodes[s].switch.clone().unwrap_or_else(SwitchDesign::new);
                 egui::Grid::new(("switch_budget", s)).num_columns(4).striped(true).show(ui, |ui| {
                     ui.label("");
-                    ui.label("Instr.");
-                    ui.label("Data");
-                    ui.label("Coeff");
+                    ui.label("Program");
+                    ui.label("Memory");
+                    ui.label("Parameters");
                     ui.end_row();
+                    // Share of the DSP's program, memory and parameter space.
+                    let sizes = [
+                        MAX_INSTRUCTIONS as f64,
+                        f64::from(sigma100::asm::DATA_RAM_SIZE),
+                        f64::from(sigma100::asm::PARAM_RAM_SIZE),
+                    ];
+                    let pct = |k: usize, v: u32| format!("{:.1}%", f64::from(v) * 100.0 / sizes[k]);
                     let row = |ui: &mut egui::Ui, name: String, w: [u32; 3]| {
                         ui.label(name);
-                        for v in w {
-                            ui.label(v.to_string());
+                        for (k, v) in w.into_iter().enumerate() {
+                            ui.label(pct(k, v));
                         }
                         ui.end_row();
                     };
                     for (c, w) in cases.iter().enumerate() {
                         row(ui, d.case_name(c), *w);
                     }
-                    row(ui, "Muxes".into(), mux);
+                    row(ui, "Switching".into(), mux);
                     let total = cases.iter().chain(std::iter::once(&mux)).fold([0; 3], |mut t, w| {
                         for k in 0..3 {
                             t[k] += w[k];
@@ -867,8 +874,8 @@ impl App {
                         t
                     });
                     ui.strong("Total");
-                    for v in total {
-                        ui.strong(v.to_string());
+                    for (k, v) in total.into_iter().enumerate() {
+                        ui.strong(pct(k, v));
                     }
                     ui.end_row();
                 });
@@ -876,7 +883,8 @@ impl App {
                     let used: u32 = p.cell_cost.iter().map(|c| c.instructions as u32).sum();
                     ui.label(
                         egui::RichText::new(format!(
-                            "Whole design: {used} of {MAX_INSTRUCTIONS} instructions — all cases run every sample."
+                            "Whole design: {:.1}% of the DSP program. Every case runs all the time.",
+                            f64::from(used) * 100.0 / MAX_INSTRUCTIONS as f64
                         ))
                         .weak()
                         .small(),

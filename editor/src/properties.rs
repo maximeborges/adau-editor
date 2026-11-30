@@ -319,13 +319,12 @@ impl App {
                     .strong(),
                 );
                 ui.label(
-                    egui::RichText::new("Set in Hardware configuration (0x081F); all Input nodes follow it.")
-                        .weak(),
+                    egui::RichText::new("Set in Hardware configuration; all Input nodes follow it.").weak(),
                 );
                 if ui.button("Open Hardware config").clicked() {
                     self.hw_open = true;
                 }
-                ui.label("All 10 core inputs shown (ch0/1 = ADC L/R, rest serial).\nReads used = highest wired channel + 1.");
+                ui.label("All 10 core inputs shown (ch0/1 = ADC L/R, rest serial).");
             }
             Kind::Out { digout } => {
                 let mut d = digout;
@@ -372,11 +371,7 @@ impl App {
                 // node title shows the friendly name; surface the class + the cell's toolbox path
                 ui.label(egui::RichText::new(&n).monospace().small());
                 if is_multiband_eq(&n) {
-                    ui.label(
-                        egui::RichText::new("Synthetic multi-band parametric EQ (not a SigmaStudio cell)")
-                            .weak()
-                            .small(),
-                    );
+                    ui.label(egui::RichText::new("Multi-band parametric EQ").weak().small());
                 } else if is_gpio_input(&n) {
                     ui.label(
                         egui::RichText::new("GPIO input — the level of one multipurpose (MP) pin")
@@ -399,7 +394,7 @@ impl App {
                 {
                     // Where this cell lives in the toolbox; clicking reveals it there.
                     let origin = if sigma100::native::is_native(&n) {
-                        "Native block (its own code generator; see the compiler note below)".to_string()
+                        "Native block".to_string()
                     } else {
                         format!("SigmaStudio: {}", catalog::tree_path(&n).replace('.', " › "))
                     };
@@ -437,7 +432,7 @@ impl App {
                     }
                     ui.label(
                         egui::RichText::new(
-                            "Reads this pin's level (as SigmaStudio's GPIO input cell does). Picking a \
+                            "Reads this pin's level. Picking a \
                              pin sets it to GPIO input (debounced) in Device › Hardware Configuration. To \
                              drive an index (e.g. a Switch's Case pin), go through a Logic › LBuffer (bit \
                              0): it outputs 1 when the pin is high, 0 when low.",
@@ -462,10 +457,9 @@ impl App {
                     }
                     ui.label(
                         egui::RichText::new(
-                            "Reads a pot / control voltage on this aux-ADC channel. Its output \
-                                     is a readback tap — Download, then enable 📊 Meters to see the \
-                                     live value. Picking a channel sets its pin to Aux ADC and enables \
-                                     the control ADC (Hardware panel).",
+                            "Reads a pot / control voltage on this aux-ADC channel; enable 📊 \
+                                     Meters to see its value. Picking a channel sets its pin to Aux \
+                                     ADC and enables the control ADC (Hardware panel).",
                         )
                         .weak()
                         .small(),
@@ -492,7 +486,7 @@ impl App {
                     // First-order filter editor (writes params live).
                     self.fo_editor(ui, i);
                     ui.separator();
-                    ui.collapsing("Raw parameters (computed)", |ui| {
+                    ui.collapsing("Advanced (raw coefficients)", |ui| {
                         let pnames = catalog::params(&n).unwrap_or_default();
                         for (k, v) in self.nodes[i].params.iter_mut().enumerate() {
                             let lbl = pnames.get(k).map(|s| s.as_str()).unwrap_or("param");
@@ -509,7 +503,7 @@ impl App {
                 else if self.nodes[i].xover.is_some() {
                     self.crossover_editor(ui, i);
                     ui.separator();
-                    ui.collapsing("Raw parameters", |ui| {
+                    ui.collapsing("Advanced (raw coefficients)", |ui| {
                         let pnames = catalog::params(&n).unwrap_or_default();
                         for (k, v) in self.nodes[i].params.iter_mut().enumerate() {
                             let lbl = pnames.get(k).map(|s| s.as_str()).unwrap_or("param");
@@ -526,7 +520,7 @@ impl App {
                     // its biquads straight into `params` (compiles live).
                     self.eq_editor(ui, i);
                     ui.separator();
-                    ui.collapsing("Raw parameters (computed)", |ui| {
+                    ui.collapsing("Advanced (raw coefficients)", |ui| {
                         let pnames = catalog::params(&n).unwrap_or_default();
                         for (k, v) in self.nodes[i].params.iter_mut().enumerate() {
                             let lbl = pnames.get(k).map(|s| s.as_str()).unwrap_or("param");
@@ -598,10 +592,7 @@ impl App {
     /// "Advanced". All edits write straight into `params`, so they compile live.
     pub(crate) fn cell_props(&mut self, ui: &mut egui::Ui, i: usize, class: &str) {
         if self.nodes[i].params.is_empty() {
-            ui.label(egui::RichText::new("No parameters: wire signals in.").weak().small());
-            if let Some(notes) = params::schema(class).and_then(|s| s.notes.as_deref()) {
-                ui.label(egui::RichText::new(notes).weak().small());
-            }
+            ui.label(egui::RichText::new("No settings.").weak().small());
             return;
         }
         let mut changed = false;
@@ -623,9 +614,7 @@ impl App {
                 changed |= self.schema_controls(ui, i, class, layout);
             }
         } else if self.nodes[i].schema_class().is_some() && ctrls.is_empty() {
-            ui.label(
-                egui::RichText::new("No editable controls — see Advanced for the raw coefficients.").weak(),
-            );
+            ui.label(egui::RichText::new("No adjustable settings.").weak());
         }
         if auto_reserve {
             changed |= self.delay_reserve(ui, i);
@@ -718,8 +707,8 @@ impl App {
                 ui.label(&c.label)
             };
             let hover = match (&c.note, shared(k)) {
-                (Some(n), true) => format!("{n}\nOne control for {all_units} (as in SigmaStudio)."),
-                (None, true) => format!("One control for {all_units} (as in SigmaStudio)."),
+                (Some(n), true) => format!("{n}\nOne control for {all_units}."),
+                (None, true) => format!("One control for {all_units}."),
                 (Some(n), false) => n.clone(),
                 (None, false) => String::new(),
             };
@@ -748,9 +737,9 @@ impl App {
                     delay_alt_label(ui, *v * per, unit.get());
                     if zero_is_stale && c.kind == params::Kind::DelaySamples && v.round() <= 0.0 {
                         ui.colored_label(ui.visuals().warn_fg_color, "⚠").on_hover_text(
-                            "With the Compatible compiler a delay of 0 isn't a pass-through: \
-                             SigmaStudio's delay reads its line before writing it, so it plays stale \
-                             data. The Optimised compiler makes 0 a wire; or use at least 1 sample.",
+                            "With the Compatible compiler a delay of 0 isn't a pass-through: it plays \
+                             stale samples. Use the Optimised compiler (0 becomes a plain wire) or a \
+                             delay of at least 1 sample.",
                         );
                     }
                     r.changed()
@@ -816,7 +805,7 @@ impl App {
         ui.add_space(4.0);
         ui.label(
             egui::RichText::new(format!(
-                "Reserves {}{per_channel}: {} of the {} words of data RAM.",
+                "Reserves {}{per_channel}: {} of the {} samples of memory.",
                 shown(reserve),
                 reserve * channels,
                 sigma100::asm::DATA_RAM_SIZE
@@ -825,8 +814,8 @@ impl App {
             .small(),
         )
         .on_hover_text(
-            "The delay line grows with the Delay. The ADAU1701 has 2048 words of data RAM for the \
-             whole design; a compile error says when it no longer fits.",
+            "The delay line grows with the Delay. The ADAU1701 has memory for 2048 samples, shared \
+             by the whole design; a compile error says when it no longer fits.",
         );
         let mut changed = false;
         egui::CollapsingHeader::new("Reserve more (live tuning)")
@@ -836,8 +825,7 @@ impl App {
                 ui.label(
                     egui::RichText::new(
                         "A longer line lets the Delay change on a running board without a \
-                         re-download (only a parameter is written). Going past it still works, \
-                         but re-downloads the program.",
+                         re-download. Going past it still works, but needs a new Download.",
                     )
                     .weak()
                     .small(),
@@ -875,9 +863,8 @@ impl App {
             }
             changed = delay_value(ui, &mut samples, 1.0, max, unit, true)
                 .on_hover_text(
-                    "Delay-line length reserved in data RAM for each channel (SigmaStudio's \"max \
-                     delay\"); the Delay below is a fraction of it. The ADAU1701 has 2048 words \
-                     of data RAM in total.",
+                    "The longest delay, reserved for each channel; the Delay below is a fraction \
+                     of it. The ADAU1701 has memory for 2048 samples in total.",
                 )
                 .changed();
             delay_alt_label(ui, samples, unit);
@@ -992,10 +979,10 @@ impl App {
             ui.label(egui::RichText::new("Gain curve").strong());
             let mut changed = false;
             ui.horizontal(|ui| {
-                ui.label(egui::RichText::new("The curve table is edited raw (Advanced).").weak().small());
+                ui.label(egui::RichText::new("This curve is set in Advanced.").weak().small());
                 if ui
                     .button("Edit as curve")
-                    .on_hover_text("Replace the table with SigmaStudio's default 1:1 curve and edit it here.")
+                    .on_hover_text("Replace the table with a 1:1 curve (no gain change) and edit it here.")
                     .clicked()
                 {
                     self.nodes[i].gcurve = Some(GeneralCurve::default_for(family));
@@ -1007,7 +994,8 @@ impl App {
         let mut changed = false;
         let top = family.top_db();
         ui.label(egui::RichText::new("Gain curve").strong()).on_hover_text(
-            "Output level vs input level, as SigmaStudio's curve editor. The detector level is              compared against this curve; the gain applied is (output − input). A new cell starts              at SigmaStudio's default: 1:1, i.e. no gain change.",
+            "Output level vs input level. The detected level is compared against this curve; the \
+             gain applied is (output − input). A new cell starts at 1:1, i.e. no gain change.",
         );
         // ---- Threshold / Ratio / Knee: applied live; read back from a compressor-shaped curve ----
         let shape = curve.as_compressor(family);
@@ -1064,9 +1052,7 @@ impl App {
                     .changed();
                 ui.end_row();
             }
-            ui.label("Knee").on_hover_text(
-                "Soft rounds every corner over 75 % of its segments, hard over 1 %, as SigmaStudio.",
-            );
+            ui.label("Knee").on_hover_text("Soft rounds the curve's corners; Hard keeps them sharp.");
             ui.horizontal(|ui| {
                 changed |= ui.radio_value(&mut curve.soft_knee, false, "Hard").changed();
                 changed |= ui.radio_value(&mut curve.soft_knee, true, "Soft").changed();
@@ -1079,8 +1065,7 @@ impl App {
         });
         ui.ctx().data_mut(|d| d.insert_temp(mem_id, (t, r)));
         ui.horizontal(|ui| {
-            if ui.small_button("Reset 1:1").on_hover_text("SigmaStudio's default: no gain change.").clicked()
-            {
+            if ui.small_button("Reset 1:1").on_hover_text("Back to 1:1: no gain change.").clicked() {
                 curve = GeneralCurve::default_for(family);
                 changed = true;
             }
@@ -1104,7 +1089,7 @@ impl App {
         let roles = layout.as_ref().map(|l| l.roles()).unwrap_or_default();
         egui::CollapsingHeader::new("Advanced (raw coefficients)")
             .id_salt(("raw_params", self.nodes[i].id))
-            .default_open(params::controls(class).is_empty() && self.nodes[i].schema_class().is_some())
+            .default_open(false)
             .show(ui, |ui| {
                 let mut seen = std::collections::HashMap::<&str, usize>::new();
                 for (p, v) in self.nodes[i].params.iter_mut().enumerate() {
@@ -1454,9 +1439,8 @@ impl App {
                         ui.horizontal(|ui| {
                             ui.add_enabled(three, egui::Checkbox::new(&mut edited.xo.high_invert, "Invert"))
                                 .on_disabled_hover_text(
-                                    "SigmaStudio's 2-way crossover cell has no high-band invert \
-                                 coefficient (only the low band can be inverted). Use a \
-                                 3-way crossover, or an inverter cell after this output.",
+                                    "A 2-way crossover can only invert its low band. Use a 3-way \
+                                 crossover, or an inverter after this output.",
                                 );
                             if !three {
                                 ui.label(egui::RichText::new("(not on 2-way)").weak().small());
@@ -1490,12 +1474,11 @@ impl App {
         // These EQ1940 cells are multi-CHANNEL, not multi-band: N in/out channels all run the same
         // single biquad (one shared coefficient set). Make that explicit.
         let channels = self.nodes[i].ins.max(1);
-        let note = if channels > 1 {
-            format!("Live — one filter applied to all {channels} channels; coefficients written to param RAM")
-        } else {
-            "Live — coefficients written to param RAM".to_string()
-        };
-        ui.label(egui::RichText::new(note).weak().small());
+        if channels > 1 {
+            ui.label(
+                egui::RichText::new(format!("One filter applied to all {channels} channels.")).weak().small(),
+            );
+        }
 
         let design = self.nodes[i].eq.as_ref().unwrap().clone();
         let handles: Vec<PlotHandle> = design
@@ -1561,7 +1544,6 @@ impl App {
         let curve_col = Color32::from_rgb(90, 170, 255);
 
         let show_phase = self.phase_toggle(ui, Some("First-order filter"));
-        ui.label(egui::RichText::new("Live — coefficients written to param RAM").weak().small());
 
         let avail_w = ui.available_width();
         let plot_h = 180.0;
@@ -1728,8 +1710,14 @@ impl App {
         let unity_col = Color32::from_gray(110); // 1:1 reference line
 
         ui.label(egui::RichText::new("Limiter with Indicator").strong());
-        ui.label(egui::RichText::new("Live — coefficients written to param RAM").weak().small());
-        ui.label(egui::RichText::new("Threshold / RMS TC / Decay drive the coeffs; the above-threshold curve is a fixed built-in characteristic (ratio shapes the plot only).").weak().small());
+        ui.label(
+            egui::RichText::new(
+                "Threshold, RMS TC and Decay set the limiter; its curve above the threshold is fixed \
+                 (Ratio only shapes the plot).",
+            )
+            .weak()
+            .small(),
+        );
 
         // Live readback: the limiter's Ratio + Active-Flag indicator pins (output ordinals 2 & 3),
         // polled from the running DSP when Meters is on. Shows a bar + number / lit flag.
@@ -1938,7 +1926,7 @@ impl App {
                     .range(1.0..=100.0)
                     .suffix(" :1"),
             )
-            .on_hover_text("Display only — shapes the plotted knee. The compiled curve is fixed.");
+            .on_hover_text("Display only: shapes the plotted knee; the limiter's own curve is fixed.");
             ui.end_row();
         });
         if changed {
@@ -1960,7 +1948,6 @@ impl App {
         const DB_MAX: f64 = 24.0;
 
         let show_phase = self.phase_toggle(ui, Some("Parametric EQ (multi-band)"));
-        ui.label(egui::RichText::new("Live — N cascaded biquads generated at compile").weak().small());
 
         // ---- Add / Remove band ----
         ui.horizontal(|ui| {

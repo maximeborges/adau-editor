@@ -137,7 +137,7 @@ impl Delay {
         }
         if words > u64::from(crate::asm::DATA_RAM_SIZE) {
             return Err(format!(
-                "{CLASS}: {n} lines of {} samples need {words} words of data RAM; the ADAU1701 has {}",
+                "Delay: {n} channels of {} samples need {words} words of data RAM; the ADAU1701 has {}",
                 self.max_delay,
                 crate::asm::DATA_RAM_SIZE
             ));

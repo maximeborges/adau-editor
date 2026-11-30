@@ -219,7 +219,7 @@ impl App {
                 ui.label(
                     egui::RichText::new(format!(
                         "⚠ MP{pin} is set to {now} in the hardware settings: set it to {want} \
-                         (Hardware ▸ multipurpose pins), or this block won't reach the pin."
+                         (Hardware › multipurpose pins), or this block won't reach the pin."
                     ))
                     .color(Color32::from_rgb(235, 175, 60)),
                 );
@@ -550,7 +550,7 @@ impl App {
             }
             _ => 0,
         };
-        // Tunable controls (parameter words only: live-tunable).
+        // The remaining controls, one slider each.
         for (k, c) in g.controls().iter().enumerate().skip(skip) {
             let Some(cur) = g.control_value(k) else { continue };
             let mut v = cur;
@@ -575,7 +575,7 @@ impl App {
             }
         }
         ui.add_space(4.0);
-        egui::CollapsingHeader::new("Advanced (coefficients)").id_salt(("native_coeffs", id)).show(
+        egui::CollapsingHeader::new("Advanced (raw coefficients)").id_salt(("native_coeffs", id)).show(
             ui,
             |ui| {
                 let names = self.nodes[i].native_coeff_names();

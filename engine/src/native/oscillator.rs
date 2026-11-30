@@ -351,12 +351,7 @@ impl NativeGen for Oscillator {
                 SettingKind::Choice(Shape::ALL.iter().map(|s| format!("{s:?}")).collect()),
                 "The waveform.",
             ),
-            NativeSetting::tunable(
-                "On",
-                SettingKind::Flag,
-                "Output the signal (off: silence, a parameter write).",
-                vec![l],
-            ),
+            NativeSetting::tunable("On", SettingKind::Flag, "Output the signal (off: silence).", vec![l]),
         ];
         if self.is_pulse() {
             s.push(NativeSetting::tunable(

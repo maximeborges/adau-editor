@@ -544,7 +544,14 @@ impl App {
                     let cost = budget
                         .as_ref()
                         .and_then(|(cases, _)| cases.get(c))
-                        .map(|w| format!("\n{} instructions, {} data, {} coeff words", w[0], w[1], w[2]))
+                        .map(|w| {
+                            let pct = |used: u32, size: usize| (used as usize * 100).div_ceil(size);
+                            format!(
+                                "\nUses {}% of the DSP program, {}% of its memory",
+                                pct(w[0], sigma100::asm::MAX_INSTRUCTIONS),
+                                pct(w[1], sigma100::asm::DATA_RAM_SIZE as usize)
+                            )
+                        })
                         .unwrap_or_default();
                     let state = if active {
                         "active; double-click the block to open it"

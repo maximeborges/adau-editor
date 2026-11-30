@@ -315,12 +315,7 @@ impl NativeGen for Sine {
                 SettingKind::Count { min: 1, max: MAX_OUTPUTS as u32 },
                 "Sines sharing the oscillator, each with its own phase.",
             ),
-            NativeSetting::tunable(
-                "On",
-                SettingKind::Flag,
-                "Output the signal (off: silence, a parameter write).",
-                vec![2],
-            ),
+            NativeSetting::tunable("On", SettingKind::Flag, "Output the signal (off: silence).", vec![2]),
         ]
     }
 

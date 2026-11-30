@@ -595,9 +595,15 @@ impl App {
                 let instr = |p: &compile::CompiledProgram| -> usize {
                     p.cell_cost.iter().map(|c| c.instructions as usize).sum()
                 };
+                // How much of the DSP the design uses: program length, memory, parameters.
+                let pct = |used: usize, size: usize| (used * 100).div_ceil(size.max(1));
+                let program = |p: &compile::CompiledProgram| pct(instr(p), sigma100::asm::MAX_INSTRUCTIONS);
+                let memory = |p: &compile::CompiledProgram| {
+                    pct(p.data_used as usize, sigma100::asm::DATA_RAM_SIZE as usize)
+                };
                 // Optimised: say what Compatible would take, for comparison.
-                let (mode, was_data) = match self.compiler {
-                    CompilerMode::Compatible => (String::new(), String::new()),
+                let (mode, was_program, was_memory) = match self.compiler {
+                    CompilerMode::Compatible => ("", String::new(), String::new()),
                     CompilerMode::Optimised => match sigma100::optimise::compile(
                         &self.build_ic_in(CompilerMode::Compatible),
                         CompilerMode::Compatible,
@@ -605,25 +611,22 @@ impl App {
                     .map(|(c, _)| c)
                     {
                         Ok(c) => (
+                            " (Optimised)",
                             match report.nops_removed {
-                                0 => format!("Optimised: {} instr (Compatible {}), ", instr(&p), instr(&c)),
-                                n => format!(
-                                    "Optimised: {} instr (Compatible {}; {n} NOPs removed), ",
-                                    instr(&p),
-                                    instr(&c)
-                                ),
+                                0 => format!(" (Compatible {}%)", program(&c)),
+                                n => format!(" (Compatible {}%; {n} NOPs removed)", program(&c)),
                             },
-                            format!(" (Compatible {})", c.data_used),
+                            format!(" (Compatible {}%)", memory(&c)),
                         ),
-                        Err(_) => ("Optimised: ".into(), String::new()),
+                        Err(_) => (" (Optimised)", String::new(), String::new()),
                     },
                 };
                 self.set_status(format!(
-                    "OK - {mode}{} data RAM{was_data}, {} coeff RAM used ({}-word program image, {} params).{notes}",
-                    p.data_used,
-                    p.coeff_used,
-                    p.program.len(),
-                    p.params.len()
+                    "Compiled{mode}: program {}% of the DSP{was_program}, memory {}%{was_memory}, \
+                     parameters {}%.{notes}",
+                    program(&p),
+                    memory(&p),
+                    pct(p.coeff_used as usize, sigma100::asm::PARAM_RAM_SIZE as usize),
                 ));
                 self.last = Some(p);
             }
@@ -915,18 +918,13 @@ impl App {
     fn tools_menu(&mut self, ui: &mut egui::Ui) {
         ui.menu_button("Compiler", |ui| {
             let mut mode = self.compiler;
-            ui.radio_value(&mut mode, CompilerMode::Compatible, "Compatible (SigmaStudio-exact)").on_hover_text(
-                "SigmaStudio's own cell code, byte for byte: what SigmaStudio itself would build. \
-                 Native blocks are built as the SigmaStudio cells they replace, so every parameter \
-                 name and address is SigmaStudio's. The safe default.",
-            );
+            ui.radio_value(&mut mode, CompilerMode::Compatible, "Compatible (SigmaStudio-exact)")
+                .on_hover_text(
+                    "Builds exactly the program SigmaStudio would build for this design. The safe default.",
+                );
             ui.radio_value(&mut mode, CompilerMode::Optimised, "Optimised").on_hover_text(
-                "Fewer instructions and RAM words for the same sound: shared crossfades (stereo / multi-output \
-                 clickless muxes), fused GPIO selectors, unused cells dropped; a Delay of 0 samples is a true \
-                 pass-through (SigmaStudio's delay plays stale data at 0). Checked against Compatible in a \
-                 DSP simulator, not by SigmaStudio. Native blocks use their own code (e.g. a linked Gain \
-                 takes one parameter word for all its channels). Parameter names and addresses differ \
-                 from Compatible (external controllers must use this program's map).",
+                "Builds a smaller program with the same sound, leaving room for more processing. A \
+                 microcontroller that tunes the board must use this program's parameter map.",
             );
             if mode != self.compiler {
                 self.compiler = mode;
@@ -942,13 +940,10 @@ impl App {
                     egui::Checkbox::new(&mut elide, "Remove redundant NOPs (unconfirmed on hardware)"),
                 )
                 .on_hover_text(
-                    "Optimised mode: delete every NOP that SigmaStudio's own pipeline rules don't need, \
-                     freeing instruction slots (at most 1016 per sample) for more processing. Same \
-                     instructions, addresses and parameters otherwise. The rules are SigmaStudio's and \
-                     have not yet been verified on a board: test the result on your hardware before \
-                     relying on it.",
+                    "Makes the program shorter still, leaving room for more processing. Not yet confirmed \
+                     on a board: test the result on your hardware before relying on it.",
                 )
-                .on_disabled_hover_text("Only in Optimised mode (Compatible is SigmaStudio's program, byte for byte).");
+                .on_disabled_hover_text("Only in Optimised mode.");
             if toggle.changed() {
                 self.elide_nops = elide;
                 self.compile();

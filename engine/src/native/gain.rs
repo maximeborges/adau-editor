@@ -355,8 +355,7 @@ impl NativeGen for Gain {
             s.push(NativeSetting::tunable(
                 "Invert",
                 SettingKind::Flag,
-                "Invert the polarity of every channel (the gain word's sign). Untick Linked to invert \
-                 channels separately.",
+                "Invert the polarity of every channel. Untick Linked to invert channels separately.",
                 vec![0],
             ));
         } else {
@@ -364,7 +363,7 @@ impl NativeGen for Gain {
                 NativeSetting::tunable(
                     channels::label("Invert", self.channels, ch),
                     SettingKind::Flag,
-                    "Invert this channel's polarity (its gain word's sign).",
+                    "Invert this channel's polarity.",
                     vec![ch],
                 )
             }));

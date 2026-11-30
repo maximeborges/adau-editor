@@ -303,8 +303,8 @@ impl App {
                 nodes: vec![i],
                 text: format!(
                     "{} (#{}) is set to 0 samples, which isn't a pass-through with the Compatible \
-                     compiler (SigmaStudio's delay reads its line before writing it, so it plays stale \
-                     data); use the Optimised compiler or a delay of at least 1 sample",
+                     compiler (it plays stale samples); use the Optimised compiler or a delay of at \
+                     least 1 sample",
                     self.nodes[i].title(),
                     self.nodes[i].id
                 ),

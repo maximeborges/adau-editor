@@ -185,7 +185,7 @@ pub fn check_eeprom_capacity(len: usize, capacity: usize) -> Result<(), String> 
     if len > capacity {
         Err(format!(
             "the self-boot image is {len} bytes but the EEPROM holds {capacity} bytes ({} kbit), so \
-             nothing was written. Set the EEPROM size in Device ▸ Connection if the board has a \
+             nothing was written. Set the EEPROM size in Device › Connection if the board has a \
              bigger one, or make the design smaller.",
             capacity * 8 / 1024
         ))

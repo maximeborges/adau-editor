@@ -416,12 +416,7 @@ impl NativeGen for Sweep {
                 SettingKind::Flag,
                 "Start the sweep from an input pin instead of the On setting.",
             ),
-            NativeSetting::tunable(
-                "On",
-                SettingKind::Flag,
-                "Output the signal (off: silence, a parameter write).",
-                on,
-            ),
+            NativeSetting::tunable("On", SettingKind::Flag, "Output the signal (off: silence).", on),
         ]
     }
 

@@ -815,12 +815,10 @@ impl Node {
                 };
                 (
                     name,
-                    format!("Input channel {p} (ser_port read {p}).\n{sig}.\nMode: {modestr}. Physical source is set by the ADAU1701 serial-input register."),
+                    format!("Input channel {p}.\n{sig}.\nMode: {modestr}. The source is set in Hardware configuration."),
                 )
             }
-            Kind::Out { digout } => {
-                ("sig".into(), format!("Signal routed to {} (digout[{}])", digout_name(*digout), digout))
-            }
+            Kind::Out { digout } => ("sig".into(), format!("Signal routed to {}", digout_name(*digout))),
             Kind::PortIn { .. } => ("".into(), "Signal entering the sub-diagram".into()),
             Kind::PortOut { .. } => ("".into(), "Signal leaving the sub-diagram".into()),
             Kind::Group if is_input && p < self.switch.as_ref().map_or(0, |d| d.in_offset()) => {
@@ -829,7 +827,7 @@ impl Node {
                     "Case".into(),
                     format!(
                         "Case selector: the case index as an integer in 28.0 format (0 = the first case, \
-                         up to {}), as SigmaStudio's index multiplexers take it",
+                         up to {})",
                         n.saturating_sub(1)
                     ),
                 )

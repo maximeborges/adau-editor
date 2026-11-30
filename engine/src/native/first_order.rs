@@ -274,8 +274,7 @@ impl NativeGen for FirstOrder {
             NativeSetting::structural(
                 "Type",
                 SettingKind::Choice(FirstOrderType::ALL.iter().map(|t| t.label().to_string()).collect()),
-                "The filter. Switching between the filters is a parameter change; to or from the DC \
-                 blocker rebuilds the program.",
+                "The filter type.",
             ),
         ]
     }

@@ -442,7 +442,7 @@ impl App {
         let op = format!("Downloading to DSP over {}", self.connection.label());
         self.start_flash(&op, TransferKind::Download, prog, |d, prog, hw, t| {
             d.download_live_tracked(&prog, &hw, t)?;
-            Ok("Live download OK (registers + param + program RAM written, core running).".into())
+            Ok("Download OK: the DSP is running the design.".into())
         });
     }
 
@@ -742,7 +742,7 @@ impl App {
             "Live: topology changed — full download…".into()
         } else {
             let n = baseline.as_ref().map(|p| cand.param_diff(p).len()).unwrap_or(0);
-            format!("Live: pushing {n} changed coeff(s)…")
+            format!("Live: sending {n} changed value(s)…")
         });
         std::thread::spawn(move || {
             // Lock + reuse the ONE shared USBi handle so the push never races a flash or a meter
@@ -1224,10 +1224,9 @@ impl App {
         if ui
             .checkbox(&mut safeload, "Glitch-free live tuning (safeload)")
             .on_hover_text(
-                "Live tuning loads changed coefficients through the DSP's safeload registers, up to 5 \
-                 at a time within one audio frame, so a filter never runs with half-updated \
-                 coefficients. Turn off to write parameter RAM directly (e.g. if a programmer clone \
-                 misbehaves).",
+                "Live tuning updates a block's values together within one audio sample, so a filter \
+                 never runs half-updated. Turn off to write each value directly (e.g. if a programmer \
+                 clone misbehaves).",
             )
             .changed()
         {
@@ -1603,12 +1602,12 @@ impl App {
             let live_resp = ui
                 .add_enabled(present && !busy, egui::Button::selectable(self.live, live_label))
                 .on_hover_text(if present {
-                    "Live tuning: push changed COEFFICIENTS to the running DSP as you edit. \
-                 Requires the current program to already be Downloaded; any topology change \
-                 (add/remove/rewire a node) disconnects Live until you Download again."
+                    "Live tuning: send your edits to the running DSP as you make them. \
+                 Requires the current design to be Downloaded; adding, removing or rewiring a \
+                 block disconnects Live until you Download again."
                 } else {
-                    "Live tuning (connect a USBi + ADAU1701 to enable): streams coefficient \
-                 edits to the running DSP."
+                    "Live tuning (connect a USBi + ADAU1701 to enable): sends your edits to \
+                 the running DSP."
                 });
             if live_resp.clicked() {
                 if self.live {
@@ -1625,7 +1624,7 @@ impl App {
                             // detected and pushed on the first tick.
                             self.live_sig = self.live_pushed.as_ref().map(Self::live_signature).unwrap_or(0);
                             self.live_dirty_since = None;
-                            self.set_status("Live tuning ON — parameter edits stream to the DSP.");
+                            self.set_status("Live tuning ON — edits go straight to the DSP.");
                         }
                         Err(GateFail::NotLoaded) => {
                             self.set_status(
@@ -1645,12 +1644,12 @@ impl App {
             let meters_resp = ui
                 .add_enabled(present && !busy, egui::Button::selectable(self.meters, "📊 Meters"))
                 .on_hover_text(if present {
-                    "Live meters: poll readback points on the running DSP (limiter ratio/active, \
-                 ReadBackAlg) and show live values. ~25 Hz; shares the USBi with live tuning. \
-                 Needs the current program Downloaded; a topology change disconnects it."
+                    "Live meters: show values read from the running DSP (limiter ratio / active, \
+                 Readback cells), about 25 times a second. Needs the current design Downloaded; \
+                 adding, removing or rewiring a block disconnects it."
                 } else {
-                    "Live meters (connect a USBi + ADAU1701 to enable): polls readback points on \
-                 the running DSP and shows live values."
+                    "Live meters (connect a USBi + ADAU1701 to enable): show values read from \
+                 the running DSP."
                 });
             if meters_resp.clicked() {
                 if self.meters {

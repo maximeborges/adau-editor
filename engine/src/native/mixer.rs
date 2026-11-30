@@ -840,8 +840,7 @@ impl NativeGen for Mixer {
                 Set::RouteTo => NativeSetting::tunable(
                     "Routed to",
                     SettingKind::Choice(self.routed().iter().map(|o| format!("Output {}", o + 1)).collect()),
-                    "Which Route output carries the input; the others are silent (a parameter write, \
-                     live-tunable).",
+                    "Which Route output carries the input; the others are silent.",
                     vec![self.coeff_index(Coeff::Route)],
                 ),
             })

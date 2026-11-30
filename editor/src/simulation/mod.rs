@@ -236,7 +236,7 @@ impl App {
             self.simulation.apply_board();
             self.download_live();
             self.set_status(
-                "Simulation mode: the design runs on the built-in DSP simulator (Device ▸ Simulation).",
+                "Simulation mode: the design runs on the built-in DSP simulator (Device › Simulation).",
             );
         } else {
             self.simulation.runtime = None;

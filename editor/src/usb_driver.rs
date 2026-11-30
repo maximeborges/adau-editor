@@ -108,16 +108,16 @@ pub(crate) fn open_hint(st: &Status) -> Option<String> {
     } else if d.is_vendor() {
         format!(
             "{} is bound, but adau-editor couldn't reach the USBi through it. Close SigmaStudio and \
-             retry; if that doesn't help, use Device ▸ USBi Driver ▸ Use WinUSB.",
+             retry; if that doesn't help, use Device › USBi Driver › Use WinUSB.",
             d.label()
         )
     } else if st.vendor.is_some() {
-        "The USBi has no driver. SigmaStudio's driver is installed: use Device ▸ USBi Driver ▸ Use \
+        "The USBi has no driver. SigmaStudio's driver is installed: use Device › USBi Driver › Use \
          SigmaStudio's driver (adau-editor uses it directly, SigmaStudio keeps working)."
             .into()
     } else {
         "The USBi has no driver. Install SigmaStudio (adau-editor uses its driver directly), or use \
-         Device ▸ USBi Driver ▸ Use WinUSB."
+         Device › USBi Driver › Use WinUSB."
             .into()
     })
 }

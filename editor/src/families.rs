@@ -1025,7 +1025,7 @@ impl App {
                     [label_w, ui.spacing().interact_size.y],
                     egui::Label::new("Channels").truncate(),
                 )
-                .on_hover_text("Signals split by this one design, sharing its coefficients");
+                .on_hover_text("Signals split by this one design, all sharing its settings");
                 egui::ComboBox::from_id_salt(("xover_channels", self.nodes[i].id))
                     .selected_text(cur.to_string())
                     .width(ctl_w)

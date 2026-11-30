@@ -20,6 +20,37 @@ categories = ["multimedia::audio", "embedded", "development-tools"]
 [profile.dev.package.sigma100]
 opt-level = 3
 
+# The egui stack (layout, tessellation, glyph rasterisation, font parsing and shaping) is lightly
+# optimised in debug builds too: unoptimised, a frame of a large schematic takes several times
+# longer, which made the headless-render fuzz tests take minutes and a debug editor sluggish. Only
+# these crates, so a clean debug build stays quick; built once, then cached.
+[profile.dev.package.egui]
+opt-level = 1
+[profile.dev.package.epaint]
+opt-level = 1
+[profile.dev.package.emath]
+opt-level = 1
+[profile.dev.package.ecolor]
+opt-level = 1
+[profile.dev.package.vello_cpu]
+opt-level = 1
+[profile.dev.package.vello_common]
+opt-level = 1
+[profile.dev.package.fearless_simd]
+opt-level = 1
+[profile.dev.package.kurbo]
+opt-level = 1
+[profile.dev.package.peniko]
+opt-level = 1
+[profile.dev.package.skrifa]
+opt-level = 1
+[profile.dev.package.read-fonts]
+opt-level = 1
+[profile.dev.package.font-types]
+opt-level = 1
+[profile.dev.package.harfrust]
+opt-level = 1
+
 [profile.release]
 lto = "thin"
 strip = true
@@ -33,6 +64,33 @@ opt-level = 1
 debug = "line-tables-only"
 
 [profile.fast.package."*"]
+opt-level = 3
+# `fast` inherits dev's per-crate overrides above, which would beat `*`: restore them to 3.
+[profile.fast.package.egui]
+opt-level = 3
+[profile.fast.package.epaint]
+opt-level = 3
+[profile.fast.package.emath]
+opt-level = 3
+[profile.fast.package.ecolor]
+opt-level = 3
+[profile.fast.package.vello_cpu]
+opt-level = 3
+[profile.fast.package.vello_common]
+opt-level = 3
+[profile.fast.package.fearless_simd]
+opt-level = 3
+[profile.fast.package.kurbo]
+opt-level = 3
+[profile.fast.package.peniko]
+opt-level = 3
+[profile.fast.package.skrifa]
+opt-level = 3
+[profile.fast.package.read-fonts]
+opt-level = 3
+[profile.fast.package.font-types]
+opt-level = 3
+[profile.fast.package.harfrust]
 opt-level = 3
 
 [profile.fast.package.sigma100]

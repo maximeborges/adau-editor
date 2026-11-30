@@ -25,6 +25,7 @@ conventions.
 | [Filters and EQ](internals/FILTERS.md) | RBJ biquads, multi-band EQ, SigmaStudio's EQ designs. |
 | [Repeater cells](internals/REPEATERS.md) | Growable cells: unit counts, pin order, how their code is produced. |
 | [Optimising compiler](internals/OPTIMISER.md) | The Optimised mode's rewrites and how they're checked. |
+| [Native blocks](internals/NATIVE.md) | Blocks with their own code generators: model, compile hooks, coefficient names, validation, how to add one. |
 | [Simulator](internals/SIMULATOR.md) | The instruction-level interpreter behind Simulation mode and the optimiser tests. |
 | [Cell parameter semantics](internals/PARAM-SEMANTICS.md) | Generated: what every cell coefficient means (control, unit, range, formula). |
 | [Cell parameter map](internals/CELL-PARAM-MAP.md) | Every catalog cell's coefficients in order, with data and instruction counts (a snapshot of the templates). |

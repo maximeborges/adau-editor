@@ -86,6 +86,9 @@ const TEXT_AT_END: &[&str] = &["ChimeAlg", "OptimizedChimeAlg"];
 /// `get_Code` puts it (prefix for nearly every cell), then `@inst` → the instance number (names
 /// without `@inst`, e.g. `output1`, carry no instance suffix: `BufferAlg1output1`).
 fn spi_name(cell_type: &str, ord: u16, name: &str, inst: u32) -> String {
+    if crate::native::is_native(cell_type) {
+        return crate::native::spi_name(cell_type, ord, &expand_inst(name, inst));
+    }
     let text = format!("{cell_type}{ord}");
     let full = if TEXT_BEFORE_INST.contains(&cell_type) && name.ends_with("_@inst") {
         format!("{}{text}_@inst", &name[..name.len() - "_@inst".len()])
@@ -421,6 +424,11 @@ struct Template {
 /// class whose body is synthesized at compile time, so the `Template` view is produced the same
 /// way from an in-memory IR string.
 fn cell_template(cell: &crate::schematic::CellInstance) -> Result<Template, String> {
+    // Native blocks: the block's own generator (see `crate::native`).
+    if let Some(body) = crate::native::cell_body(cell) {
+        let body = body?;
+        return parse_named(body.lines.iter().map(|s| s.as_str()), &body.layout);
+    }
     if let Some(d) = &cell.design {
         let dp = cell.cell_type.ends_with("AlgDP");
         // A multi-channel crossover (`repeat` = channel count) reads the same `_in` once per band
@@ -1675,8 +1683,8 @@ pub fn compile_ic(ic: &Ic) -> Result<CompiledProgram, String> {
                 };
                 cell_ord.insert(cell.id, ord);
                 // Coeff VALUES: crossover / multi-band-EQ cells derive them from their design's
-                // `coeff_layout` (their synthesized body carries no netlist params); every other
-                // cell uses `cell.params` in order.
+                // `coeff_layout` and native blocks from their settings (their synthesized body
+                // carries no netlist params); every other cell uses `cell.params` in order.
                 let design_vals: Option<Vec<f64>> = cell
                     .design
                     .as_ref()
@@ -1685,7 +1693,8 @@ pub fn compile_ic(ic: &Ic) -> Result<CompiledProgram, String> {
                         cell.eq_design.as_ref().map(|b| {
                             crate::filter::eq_coeff_layout(b, None).into_iter().map(|(_, v)| v).collect()
                         })
-                    });
+                    })
+                    .or_else(|| cell.native.as_ref().map(|b| b.generator().coeff_values()));
                 let mut named_i = 0usize; // index into the value source (named coeffs only, in order)
                 let mut block = 0usize; // index of the next reserved block (`#increment_autocoeff`)
                 let mut last_named: Option<&str> = None;

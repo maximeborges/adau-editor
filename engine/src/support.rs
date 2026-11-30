@@ -158,7 +158,10 @@ fn schematic_pin_uncached(class: &str, repeat: u16, is_input: bool, ordinal: usi
 /// Add one `class` cell at `repeat` units, with the same params/design a freshly placed cell gets.
 fn add_cell(ic: &mut Ic, class: &str, repeat: u16) -> u32 {
     let base_params = catalog::params(class).map(|p| p.len()).unwrap_or(0);
-    if class == MULTIBAND_EQ_CLASS {
+    // A native block's channel count travels as `repeat` here, as a multi-channel crossover's does.
+    if let Some(block) = crate::native::NativeBlock::default_for(class, repeat) {
+        ic.add_native(block)
+    } else if class == MULTIBAND_EQ_CLASS {
         ic.add_multiband_eq(class, vec![filter::Biquad::IDENTITY; 3])
     } else if class == compile::AUX_ADC_INPUT_CLASS || class == compile::GPIO_INPUT_CLASS {
         ic.add(class, vec![0.0])

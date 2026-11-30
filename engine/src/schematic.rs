@@ -59,6 +59,10 @@ pub struct CellInstance {
     /// e.g. a generated selector lookup whose value says which case is playing.
     #[serde(default)]
     pub tap: bool,
+    /// Settings of a native block (class `"Native.<Name>"`): its body, coefficients and pins come
+    /// from the block's generator, not from the catalog. See [`crate::native`].
+    #[serde(default)]
+    pub native: Option<crate::native::NativeBlock>,
 }
 
 /// Configuration for the synthetic IC-boundary cells (ADC input / DAC output). These values
@@ -188,6 +192,19 @@ impl Ic {
             design: None,
             eq_design: Some(bands),
             repeat: 0,
+            ..Default::default()
+        });
+        id
+    }
+
+    /// Add a native block (class [`crate::native::NativeBlock::class`]); returns its id. Its
+    /// coefficient values come from the block's settings at compile time.
+    pub fn add_native(&mut self, block: crate::native::NativeBlock) -> u32 {
+        let id = self.cells.len() as u32;
+        self.cells.push(CellInstance {
+            id,
+            cell_type: block.class().to_string(),
+            native: Some(block),
             ..Default::default()
         });
         id

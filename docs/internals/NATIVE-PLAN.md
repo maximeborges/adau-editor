@@ -71,7 +71,7 @@ native versions exist).
 |---|---|---|---|
 | M0 | Multi-corner wires; multi-channel crossover; export removal | – | ✅ / ✅ / 🚧 |
 | H1 | Pipeline-hazard checker (`engine/src/hazard.rs`), corpus ratchet, NOP-mutation snapshot, `dis` annotations | – | 🚧 |
-| N1 | Engine framework (`native/`, `NativeGen`, hooks, `reference()` lowering) + first block: Gain | M0 | ⏳ |
+| N1 | Engine framework (`native/`, `NativeGen`, hooks, `reference()` lowering) + first block: Gain ([NATIVE.md](NATIVE.md)) | M0 | ✅ |
 | N2 | Editor framework (node / project fields, generic panel, native toolbox + checkbox, `build_ic`) | N1 | ⏳ |
 | N3 | Gain family: Volume, Mute, Polarity, DC, Clipper, Output trim | N2 | ⏳ |
 | N4 | EQ family: Parametric EQ, Filter, First-order, DC blocker, Tone | N2 | ⏳ |
@@ -91,7 +91,8 @@ native versions exist).
 ## Risks
 
 - Hazard rules: until a board confirms them, generators keep SigmaStudio-style gaps by default.
-- Coefficient naming and addresses become an API: frozen in N1.
+- Coefficient naming and addresses become an API: frozen in N1 (`{Block}{ord}_{coeff}`, see
+  [NATIVE.md](NATIVE.md#coefficient-names-spi_map)).
 - Folding changes rounding: Optimised only, with stated tolerances.
 - The crossover currently stores its channel count in `repeat`; N5 moves it to `channels`,
   converting on load.

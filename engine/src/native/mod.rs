@@ -1,0 +1,311 @@
+//! Native blocks: cells with their own code generators instead of SigmaStudio's cell code.
+//!
+//! A native block is a [`CellInstance`] whose class is `"Native.<Name>"` and whose typed settings
+//! sit in [`CellInstance::native`]. Its generator ([`NativeGen`]) emits IR with named pins
+//! (`I{k}_in` / `O{k}_out`) that goes through the same parse / link / allocate / assemble path as
+//! every catalog cell (`compile::cell_template`), so instance ordinals, `spi_map` names, net
+//! ownership and the cost report work unchanged.
+//!
+//! Every block also describes its SigmaStudio equivalent ([`NativeGen::reference`]): the cell graph
+//! it replaces. Tests compare the two in the simulator, and Compatible mode compiles that graph
+//! instead of the generator ([`lower`]), so a Compatible program only ever holds SigmaStudio's own
+//! code. See docs/internals/NATIVE.md.
+
+pub mod gain;
+
+pub use gain::Gain;
+
+use crate::schematic::{CellInstance, Ic, Net, PinRef};
+use serde::{Deserialize, Serialize};
+use std::borrow::Cow;
+use std::collections::HashMap;
+
+/// Class-name prefix of every native block (`"Native.Gain"`).
+pub const PREFIX: &str = "Native.";
+
+/// Whether `class` names a native block (registered or not).
+pub fn is_native(class: &str) -> bool {
+    class.starts_with(PREFIX)
+}
+
+/// A native block's settings, one variant per block. Serialized externally tagged
+/// (`{"Gain": {...}}`); every settings struct is `#[serde(default)]`, so fields added later load
+/// from older files and unknown fields from newer ones are ignored.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub enum NativeBlock {
+    /// [`Gain`]: N channels, one shared or N per-channel gain coefficients.
+    Gain(Gain),
+}
+
+/// Default settings of a block with the given channel count.
+type DefaultFn = fn(u16) -> NativeBlock;
+
+/// The registry: every native class with its default settings constructor (`channels` ≥ 1).
+const REGISTRY: &[(&str, DefaultFn)] =
+    &[(gain::CLASS, |channels| NativeBlock::Gain(Gain { channels, ..Gain::default() }))];
+
+/// Every registered native class, in toolbox order.
+pub fn classes() -> impl Iterator<Item = &'static str> {
+    REGISTRY.iter().map(|(c, _)| *c)
+}
+
+impl NativeBlock {
+    /// Default settings of native `class` with `channels` channels (0 is taken as 1; blocks without
+    /// channels ignore it). `None` if `class` is not a registered native block.
+    pub fn default_for(class: &str, channels: u16) -> Option<NativeBlock> {
+        REGISTRY.iter().find(|(c, _)| *c == class).map(|(_, f)| f(channels.max(1)))
+    }
+
+    /// The block's generator.
+    pub fn generator(&self) -> &dyn NativeGen {
+        match self {
+            NativeBlock::Gain(g) => g,
+        }
+    }
+
+    /// The block's generator, mutable (to set controls).
+    pub fn generator_mut(&mut self) -> &mut dyn NativeGen {
+        match self {
+            NativeBlock::Gain(g) => g,
+        }
+    }
+
+    /// The block's class name (`"Native.Gain"`).
+    pub fn class(&self) -> &'static str {
+        self.generator().class()
+    }
+}
+
+/// A generated cell body: IR lines with named pins and the pin layout for
+/// `compile::parse_named` (space-separated `I{k}` / `O{k}`, inputs first, then outputs).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Body {
+    /// IR lines: `#define_spi_coeff` / `#define_data` declarations, then the process lines.
+    pub lines: Vec<String>,
+    /// Pin order (`"I0 I1 O0 O1"`): schematic pin `P{n}` is entry `n - 1`.
+    pub layout: String,
+}
+
+/// One user-facing control of a native block: the Rust-side sibling of
+/// [`crate::params::Control`], for blocks whose settings are not in SigmaStudio's schema.
+#[derive(Debug, Clone, PartialEq)]
+pub struct NativeControl {
+    /// Label shown next to the control (`"Gain"`, `"Gain 2"`).
+    pub label: String,
+    /// Display unit (`"dB"`), if any.
+    pub unit: Option<&'static str>,
+    /// Suggested slider range.
+    pub min: f64,
+    pub max: f64,
+    /// Widest value the coefficient can represent (≥ the slider range).
+    pub hard_min: f64,
+    pub hard_max: f64,
+    /// Value of a freshly placed block.
+    pub default: f64,
+    /// Indices, in coefficient declaration order ([`crate::compile::coeff_names`]), of the
+    /// coefficients this control writes.
+    pub coeffs: Vec<usize>,
+}
+
+/// A block's SigmaStudio equivalent: catalog cells (local ids `0..`) and their internal nets, plus
+/// where each of the native block's pins lands.
+#[derive(Debug, Clone, Default)]
+pub struct Reference {
+    /// The SigmaStudio cells and the nets between them, in emission order.
+    pub ic: Ic,
+    /// Per native input (by ordinal): the reference input pins it feeds.
+    pub inputs: Vec<Vec<PinRef>>,
+    /// Per native output (by ordinal): the reference output pin that drives it.
+    pub outputs: Vec<PinRef>,
+}
+
+/// A native block's code generator and its metadata.
+///
+/// Settings split into **structural** ones (anything that changes the program or the `spi_map`:
+/// channel count, linking, topology) and **tunables** (anything else, which only changes
+/// coefficient values, so Live tuning stays a safeload). [`NativeGen::structure_key`] names the
+/// structural part; a test per block checks that changing only tunables keeps
+/// `CompiledProgram::same_layout`.
+pub trait NativeGen {
+    /// The block's class name (`"Native.Gain"`).
+    fn class(&self) -> &'static str;
+
+    /// Pin labels: (inputs, outputs). Schematic pins are the inputs (P1..), then the outputs.
+    fn pins(&self) -> (Vec<String>, Vec<String>);
+
+    /// The cell body, or why these settings can't be built.
+    fn body(&self) -> Result<Body, String>;
+
+    /// Coefficient values in the body's declaration order (one per `#define_spi_coeff`).
+    fn coeff_values(&self) -> Vec<f64>;
+
+    /// What the program depends on: equal keys ⇒ same program and `spi_map`.
+    fn structure_key(&self) -> String;
+
+    /// User-facing controls.
+    fn controls(&self) -> Vec<NativeControl>;
+
+    /// The current value of control `k` (in [`NativeGen::controls`] order).
+    fn control_value(&self, k: usize) -> Option<f64>;
+
+    /// Set control `k`; returns whether `k` exists. Only ever changes tunables.
+    fn set_control(&mut self, k: usize, value: f64) -> bool;
+
+    /// The equivalent SigmaStudio cell graph (see [`Reference`]).
+    fn reference(&self) -> Reference;
+}
+
+/// The `spi_map` name of native coefficient `name` in the `ord`-th (1-based, emission order)
+/// instance of `class`: `{Block}{ord}_{name}`, e.g. `Gain1_gain`, `Gain2_gain_ch3`. Stable across
+/// edits elsewhere in the design except for the per-class ordinal, as SigmaStudio's names are.
+pub fn spi_name(class: &str, ord: u16, name: &str) -> String {
+    let block = class.strip_prefix(PREFIX).unwrap_or(class);
+    format!("{block}{ord}_{name}")
+}
+
+/// Split native schematic pin `pin` (1-based) into (is input, ordinal), given the block's pin
+/// counts. Native blocks number their inputs first, then their outputs.
+fn pin_ordinal(ins: usize, outs: usize, pin: u16) -> Option<(bool, usize)> {
+    let p = (pin as usize).checked_sub(1)?;
+    if p < ins {
+        Some((true, p))
+    } else if p < ins + outs {
+        Some((false, p - ins))
+    } else {
+        None
+    }
+}
+
+/// `ic` with every native block replaced by its SigmaStudio [`Reference`] (Compatible mode).
+///
+/// The reference cells take the native cell's place in `ic.cells` (so emission order is kept); the
+/// first one keeps the native cell's id, the others get fresh ids above every existing one. Nets
+/// keep their order: a net from a native output starts at the reference pin driving it, a native
+/// input becomes the reference pins it feeds, and each reference's internal nets follow. Without
+/// native blocks `ic` is returned as is.
+pub fn lower(ic: &Ic) -> Result<Cow<'_, Ic>, String> {
+    if ic.cells.iter().all(|c| c.native.is_none()) {
+        return Ok(Cow::Borrowed(ic));
+    }
+    let mut next_id = ic.cells.iter().map(|c| c.id).max().map_or(0, |m| m + 1);
+    let mut out = Ic { cells: Vec::with_capacity(ic.cells.len()), nets: Vec::new() };
+    // Per native cell: (input pin counts, output pin counts, reference with global ids).
+    let mut lowered: HashMap<u32, (usize, usize, Reference)> = HashMap::new();
+    let mut internal: Vec<Net> = Vec::new();
+    for cell in &ic.cells {
+        let Some(block) = &cell.native else {
+            out.cells.push(cell.clone());
+            continue;
+        };
+        check_class(cell, block)?;
+        let g = block.generator();
+        g.body()?;
+        let (ins, outs) = g.pins();
+        let r = g.reference();
+        let ids: HashMap<u32, u32> =
+            r.ic.cells
+                .iter()
+                .enumerate()
+                .map(|(k, c)| {
+                    let id = if k == 0 {
+                        cell.id
+                    } else {
+                        next_id += 1;
+                        next_id - 1
+                    };
+                    (c.id, id)
+                })
+                .collect();
+        let map = |p: PinRef| PinRef { cell: ids[&p.cell], pin: p.pin };
+        out.cells.extend(r.ic.cells.iter().map(|c| CellInstance { id: ids[&c.id], ..c.clone() }));
+        internal.extend(
+            r.ic.nets.iter().map(|n| Net { from: map(n.from), to: n.to.iter().copied().map(map).collect() }),
+        );
+        let mapped = Reference {
+            ic: Ic::default(),
+            inputs: r.inputs.iter().map(|v| v.iter().copied().map(map).collect()).collect(),
+            outputs: r.outputs.iter().copied().map(map).collect(),
+        };
+        lowered.insert(cell.id, (ins.len(), outs.len(), mapped));
+    }
+    for n in &ic.nets {
+        let from = match lowered.get(&n.from.cell) {
+            Some((ins, outs, r)) => match pin_ordinal(*ins, *outs, n.from.pin) {
+                Some((false, k)) => r.outputs[k],
+                _ => return Err(format!("{}: pin {} is not an output", n.from.cell, n.from.pin)),
+            },
+            None => n.from,
+        };
+        let mut to = Vec::with_capacity(n.to.len());
+        for t in &n.to {
+            match lowered.get(&t.cell) {
+                Some((ins, outs, r)) => match pin_ordinal(*ins, *outs, t.pin) {
+                    Some((true, k)) => to.extend(r.inputs[k].iter().copied()),
+                    _ => return Err(format!("{}: pin {} is not an input", t.cell, t.pin)),
+                },
+                None => to.push(*t),
+            }
+        }
+        // `connect` merges nets that now share a source and keeps first-seen order.
+        for t in to {
+            out.connect(from, t);
+        }
+    }
+    for n in internal {
+        for t in n.to {
+            out.connect(n.from, t);
+        }
+    }
+    Ok(Cow::Owned(out))
+}
+
+/// A native cell's class must be its settings' class (a mismatch is a corrupt project).
+pub(crate) fn check_class(cell: &CellInstance, block: &NativeBlock) -> Result<(), String> {
+    if cell.cell_type == block.class() {
+        Ok(())
+    } else {
+        Err(format!("{} (cell {}): settings are for {}", cell.cell_type, cell.id, block.class()))
+    }
+}
+
+/// The body of native cell `cell` for `compile::cell_template`: `None` if it isn't native.
+pub(crate) fn cell_body(cell: &CellInstance) -> Option<Result<Body, String>> {
+    match &cell.native {
+        Some(b) => Some(check_class(cell, b).and_then(|_| b.generator().body())),
+        None if is_native(&cell.cell_type) => {
+            Some(Err(format!("{} (cell {}): missing block settings", cell.cell_type, cell.id)))
+        }
+        None => None,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn registry_builds_every_class() {
+        for class in classes() {
+            let b = NativeBlock::default_for(class, 2).unwrap();
+            assert_eq!(b.class(), class);
+            assert!(is_native(class));
+            b.generator().body().unwrap();
+        }
+        assert!(NativeBlock::default_for("Native.Nope", 1).is_none());
+    }
+
+    #[test]
+    fn pins_are_inputs_then_outputs() {
+        assert_eq!(pin_ordinal(2, 3, 1), Some((true, 0)));
+        assert_eq!(pin_ordinal(2, 3, 3), Some((false, 0)));
+        assert_eq!(pin_ordinal(2, 3, 5), Some((false, 2)));
+        assert_eq!(pin_ordinal(2, 3, 6), None);
+        assert_eq!(pin_ordinal(2, 3, 0), None);
+    }
+
+    #[test]
+    fn spi_names_drop_the_prefix() {
+        assert_eq!(spi_name("Native.Gain", 1, "gain"), "Gain1_gain");
+        assert_eq!(spi_name("Native.Gain", 2, "gain_ch3"), "Gain2_gain_ch3");
+    }
+}

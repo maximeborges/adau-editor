@@ -29,6 +29,7 @@ output wherever a reference exists.
 | `compile.rs` | `compile_ic`: cell templates → linked IR → `CompiledProgram { program, spi_map, params, readback, cell_cost, … }`. |
 | `optimise.rs` | `CompilerMode::{Compatible, Optimised}`; Optimised rewrites the schematic before `compile_ic`. See [OPTIMISER.md](OPTIMISER.md). |
 | `filter.rs`, `curves.rs` | Crossover, EQ and RBJ biquad design; compressor curves. Bit-exact with SigmaStudio's math. See [CROSSOVER.md](CROSSOVER.md), [FILTERS.md](FILTERS.md). |
+| `native/` | Native blocks: cells with their own code generators (`NativeGen`), checked against the SigmaStudio cells they replace, which Compatible mode compiles instead (`native::lower`). See [NATIVE.md](NATIVE.md). |
 | `delay.rs` | Delay cells' code (their templates are stubs). See [REPEATERS.md](REPEATERS.md). |
 | `params.rs`, `support.rs` | Cell controls from `data/param_semantics.json` (see [PARAM-SEMANTICS.md](PARAM-SEMANTICS.md)); pin counts, repeat bounds, parameter layouts for the editor. |
 | `fixed.rs` | 5.23 fixed-point codec (28-bit two's complement). |
@@ -87,6 +88,8 @@ These hold for every compile and are what makes the output byte-identical to Sig
 - `spi_map` names are the cell code's names with the cell's `Text` re-inserted (`spi_name`: as a
   prefix, before `_@inst`, or appended; no `_inst` without `@inst`). Names without `@inst` are made
   instance-local, so two instances never share a coefficient.
+- Native blocks use `{Block}{ord}_{coeff}` (`Gain1_gain`, `Gain2_gain_ch3`): no instance number,
+  snapshot-tested as an API (see [NATIVE.md](NATIVE.md#coefficient-names-spi_map)).
 - A reserved block (`#increment_autocoeff N`) is the tail of the preceding coefficient's table and
   is written to parameter RAM: `CellInstance.tables[k]` (the k-th block), else
   `params::default_tail` (SigmaStudio's default: flat compressor curves, reciprocal / tanh tables).
@@ -100,6 +103,8 @@ generators and then goes through the same linking, allocation and assembly as ca
   `CellInstance.design: Option<Crossover>`. See [CROSSOVER.md](CROSSOVER.md).
 - **Multi-band EQ** (`filter::eq_ir_body`, synthetic class `"MultiBandEQ"`): N cascaded
   single-precision sections, coefficients `[B0, B1, A1, B2, A2]` per section.
+- **Native blocks** (`CellInstance.native`, classes `Native.*`): the block's generator; Compatible
+  mode compiles their SigmaStudio reference cells instead. See [NATIVE.md](NATIVE.md).
 - **Delays** (`delay.rs`), sized by `CellInstance.max_delay` (samples per channel).
 - **Grown cells** (`CellInstance.repeat`): SigmaStudio's own captured code for that unit count,
   else `delay.rs`, else a reconstructed grower, else an error. See [REPEATERS.md](REPEATERS.md).

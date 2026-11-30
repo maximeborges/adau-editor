@@ -63,7 +63,10 @@ impl OptReport {
 /// Compile `ic` in `mode`.
 pub fn compile(ic: &Ic, mode: CompilerMode) -> Result<(CompiledProgram, OptReport), String> {
     match mode {
-        CompilerMode::Compatible => Ok((compile::compile_ic(ic)?, OptReport::default())),
+        // Native blocks compile as their SigmaStudio reference cells (see `native::lower`).
+        CompilerMode::Compatible => {
+            Ok((compile::compile_ic(&*crate::native::lower(ic)?)?, OptReport::default()))
+        }
         CompilerMode::Optimised => {
             // The whole design must compile: an error in a cell nothing reads still counts, even
             // though the optimiser would drop that cell.

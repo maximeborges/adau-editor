@@ -116,8 +116,9 @@ More in [FLASHING.md](docs/FLASHING.md) and [HARDWARE.md](docs/HARDWARE.md).
   - **TCP bridge** (experimental): tested against a mock server only
 - **Simulation mode**: built-in DSP model, test signals or audio files, scope, spectrum, WAV
   render, PipeWire / JACK ports on Linux
-- **Recovery tools** ([RECOVERY.md](docs/RECOVERY.md)): *Analyze* (a board's program back to a
-  cell graph), *Monitor* (a schematic from a board microcontroller's parameter writes)
+- **Recovery tools** ([RECOVERY.md](docs/RECOVERY.md)):
+  - **Analyze**: a board's program back to a cell graph
+  - **Monitor**: a schematic from a board microcontroller's parameter writes
 - **Projects**: `.adauproj` files ([Project files](#project-files)), unsaved-changes prompts,
   recent files, open from the command line
 - **`.dspproj` import** (ADAU1701): cells, wiring (T-junctions, hierarchical boards), positions,

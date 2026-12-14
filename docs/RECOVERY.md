@@ -1,80 +1,76 @@
 # Recovering a design from a running board
 
-Many ADAU1701 products ship without the SigmaStudio project, and some (amplifiers and car-audio
-DSPs with an on-board microcontroller) don't even keep a readable program image you can start from.
-adau-editor has two tools for these boards, both on the top bar:
+Many ADAU1701 products ship without their SigmaStudio project, and some (amplifiers and car-audio
+DSPs with a microcontroller) don't keep a readable program either. Two top-bar tools help:
 
-- **Analyze** turns a *program* (read back from the DSP, or the current compile) into a cell graph.
-- **Monitor** works from the *parameter values* alone, for boards whose program you can't get, by
-  watching what the board's own microcontroller writes into the DSP's parameter RAM.
+- **Analyze**: a *program* (read back from the DSP, or the current compile) → a cell graph.
+- **Monitor**: the *parameter values* alone → likely nodes, by watching what the board's
+  microcontroller writes into parameter RAM.
 
-Neither replaces the original project, but together they usually tell you what the signal chain
-is, where every control lives in parameter RAM, and what the filters are set to. Read the
-[I2C bus caution](#shared-i2c-bus-caution) below before connecting a programmer to such a board.
+Together they usually give the signal chain, where each control lives in parameter RAM and the filter
+settings. Read the [I2C bus caution](#shared-i2c-bus-caution) before connecting a programmer to such a
+board.
 
 ## Analyze: from a program to a cell graph
 
 ![Analyze window](img/analyze.png)
 
-Analyze disassembles the program and matches every cell body the compiler can produce against it,
-modulo address renaming: all catalog cells, every unit count of growable cells, oscillators,
-multi-band EQs, aux-ADC inputs and crossover bands (single and double precision). A match needs the
-same instruction fields, the same ROM constants and a one-to-one address mapping; wiring is
-recovered from the data addresses cells share. Bands regroup into 2- and 3-way crossovers (and
-native crossovers of up to 6 ways, see below).
+Analyze disassembles the program and matches every cell body the compiler can produce, modulo
+address renaming: all catalog cells, every unit count of growable cells, oscillators, multi-band EQs,
+aux-ADC inputs and crossover bands (single and double precision).
 
-The result lists the identified cells, the words it couldn't explain, and **Controllable params**:
-for each parameter-RAM address, the cell and coefficient it drives. That last list is what a
-board's microcontroller writes to, so it is the map you need to drive the board yourself.
+- **A match**: same instruction fields, same ROM constants, a one-to-one address mapping.
+- **Wiring**: from the data addresses cells share.
+- **Crossovers**: bands regroup into 2- and 3-way crossovers (native: up to 6 ways, below).
+
+The result lists:
+
+- **Identified cells**.
+- **Unexplained words**.
+- **Controllable params**: per parameter-RAM address, the cell and coefficient it drives. This is
+  what the board's microcontroller writes to, so it's your map to drive the board.
 
 Programs SigmaStudio compiled are explained completely in our tests (every single-cell reference
-program, plus full reference projects round-tripping to their schematic). Some cells compile to
-identical code (structural twins), so Analyze may name a sibling class with the same behaviour.
+program; full reference projects round-trip to their schematic). Structural twins (cells with
+identical code) may come back as a sibling class with the same behaviour.
 
 ### Native blocks
 
-Programs built from native blocks (Optimised mode) are recognised too. Every native class is
-probed at representative settings: 1 to 8 channels, EQs of 1 to 10 bands in both precisions,
-crossovers of 2 to 6 ways (folded or not), mixers with Mix, Select, Crossfade and Route outputs
-up to 8 × 8, every compressor, envelope, comparator and source variant. A multi-channel block comes
-back as **one node** (`Native.EQ [channels=2 precision=Double bands=5 …]`) with its structural settings;
-the tunables (gains, frequencies) are in parameter RAM, at the addresses listed. The GPIO pins and
-aux-ADC channel a block uses and a delay's maximum length are read from the program as well.
+Programs from native blocks (Optimised mode) are recognised too. Each native class is probed at
+representative settings: 1 to 8 channels, EQs of 1 to 10 bands in both precisions, crossovers of 2
+to 6 ways (folded or not), mixers with Mix, Select, Crossfade and Route outputs up to 8 × 8, every
+compressor, envelope, comparator and source variant.
 
-- **Crossovers.** A `Native.Crossover` of 2 to 6 ways comes back as one node with its way count,
-  channels, precision and each edge's section structure (edge types with the same sections, such
-  as Linkwitz-Riley 24 and Butterworth 24, compile to the same code; their coefficients tell them
-  apart). Its bands are matched one by one, every section structure in both precisions, and
-  regrouped: a channel's bands follow each other and every channel reuses the first one's
-  coefficients. **Phase-aligned** crossovers (3 ways and more, see
-  [CROSSOVER.md §6](internals/CROSSOVER.md#6-n-way-crossovers-native-block-no-sigmastudio-equivalent))
-  are recognised too and come back with `phase_aligned` on and each split's Linkwitz-Riley type.
-  Their splits are chained (each split runs on the previous split's high-pass) and every band
-  carries the all-passes of the splits above it, so a band's code depends on every split type
-  above it: these bands aren't probed ahead but generated for the section runs the program holds,
-  then regrouped by how each reads the previous one's high-pass.
+- **One node per block**: e.g. `Native.EQ [channels=2 precision=Double bands=5 …]` with its
+  structural settings; tunables (gains, frequencies) at the listed parameter addresses. GPIO pins,
+  aux-ADC channel and a delay's maximum length are read from the program too.
+- **Crossovers**: a 2- to 6-way `Native.Crossover` comes back with way count, channels, precision
+  and each edge's section structure. Edge types with the same sections (e.g. Linkwitz-Riley 24 and
+  Butterworth 24) share code; the coefficients tell them apart.
+- **Phase-aligned crossovers** (3+ ways, see
+  [CROSSOVER.md §6](internals/CROSSOVER.md#6-n-way-crossovers-native-block-no-sigmastudio-equivalent)):
+  recognised, with `phase_aligned` on and each split's Linkwitz-Riley type. Their band code depends on
+  every split above, so bands are generated from the program's section runs rather than probed ahead.
+- **SigmaStudio first**: many blocks compile at one channel to exactly a SigmaStudio cell (a native
+  gain *is* `Gain1940AlgNS`, a 4-channel linked volume a 4-unit `SWGain1940DBAlg`).
+  - Such code reads as the SigmaStudio cell, with the native equivalent alongside (`≡ Native.Gain
+    channels=1 …`).
+  - A run of cells forming one native block (five chained EQ cells = a 5-band EQ) is listed under
+    **Native readings**.
+  - Native shapes are tried only when SigmaStudio's cells leave words unexplained or two cells share
+    a parameter address (only a native block's channels do).
+- **Parameter names**: as in the compiler's `spi_map` (`Gain1_gain`, `EQ1_band2_b0`,
+  `Crossover1_B0_3`); the number is the block's rank among its class in the program, a SigmaStudio
+  cell sharing a native block's code counting as that block.
+- **Limits**:
+  - EQs over 10 bands: several native readings of up to 10 bands.
+  - Mixers beyond 8 × 8: only as SigmaStudio cells where the code coincides.
+  - NOP elision (Optimised, opt-in): words around removed NOPs are unexplained. Crossovers keep all
+    their NOPs, so they still read back.
 
-- **SigmaStudio first.** Many native blocks compile, at one channel, to exactly a SigmaStudio cell's
-  code (a native gain *is* `Gain1940AlgNS`, a 4-channel linked volume *is* a 4-unit
-  `SWGain1940DBAlg`). A program SigmaStudio could have compiled reads as SigmaStudio cells, and the
-  native block with the same code is shown next to the cell (`≡ Native.Gain channels=1 …`). A run
-  of cells that is one native block's code (a 5-band EQ is five chained EQ cells) is listed under
-  **Native readings**. Native shapes are tried only when SigmaStudio's cells leave words
-  unexplained or two cells share a parameter address, which no two SigmaStudio cells do but the
-  channels of a native block do.
-- **Parameter names.** Native coefficients are named as the compiler names them in the
-  `spi_map` (`Gain1_gain`, `EQ1_band2_b0`, `Crossover1_B0_3`): the number is the block's rank
-  among the blocks of its class in the program, counting a SigmaStudio cell whose code a native
-  block shares as that block.
-- **Limits.** EQs of more than 10 bands read as several native readings of up to 10 bands;
-  mixers beyond 8 × 8 only as SigmaStudio cells where their code coincides.
-  Programs whose NOPs were removed (Optimised mode's opt-in NOP elision) aren't recognised where
-  NOPs went: those words are listed as unexplained. A crossover keeps all its NOPs (each one
-  separates a section's MACs from its result's store), so crossovers still read back.
-
-Monitor needs nothing special for native blocks: a multi-channel block declares each coefficient
-once for all its channels, so an EQ band or crossover section is one biquad run whatever the
-channel count, in the coefficient orders Monitor already tries.
+Monitor needs nothing special for native blocks: a multi-channel block declares each coefficient once
+for all channels, so an EQ band or crossover section is one biquad run in the orders Monitor already
+tries.
 
 Implementation: `engine/src/reconstruct.rs`.
 
@@ -82,61 +78,50 @@ Implementation: `engine/src/reconstruct.rs`.
 
 ![Monitor window](img/monitor.png)
 
-On a board with a microcontroller, the MCU usually writes the "live" settings (volume, tone,
-crossover, EQ) into parameter RAM at power-up and whenever a knob or encoder moves. Monitor reads
-parameter RAM back over the programmer and turns what it sees into likely nodes:
+A board's microcontroller usually writes the live settings (volume, tone, crossover, EQ) into
+parameter RAM at power-up and whenever a knob or encoder moves. Monitor reads parameter RAM back
+over the programmer:
 
-- **Watch** polls parameter RAM (~4 Hz) and highlights the addresses that changed recently: turn a
-  control and see which coefficients move.
-- **Recover schematic** groups the observed values into contiguous runs and scans them for stable
-  biquads (each reported with its shape, corner frequency and gain) and single gain coefficients.
-  It works on the dense parameter RAM, zeros included, so flat or unity biquads still group
-  correctly; windows with a zero `b0` are treated as unused RAM, not filters. **Build nodes** puts
-  the result on the canvas.
-- **Capture A / Diff vs A** maps one control at a time with a single-shot A/B diff (see below).
-- **Load aux-ADC pot probe** handles potentiometers wired to the DSP's auxiliary ADC (see below).
+- **Watch**: polls (~4 Hz) and highlights recently changed addresses; turn a control to see which
+  coefficients move.
+- **Recover schematic**: groups the values into contiguous runs and finds stable biquads (shape,
+  corner frequency, gain) and single gains. Works on the dense RAM, zeros included, so flat or unity
+  biquads still group; a window with a zero `b0` is unused RAM. **Build nodes** puts the result on
+  the canvas.
+- **Capture A / Diff vs A**: maps one control at a time with a single-shot A/B diff (below).
 
-The biquad coefficient order can't be proven from values alone: both `[b0, b1, a1, b2, a2]` and
-`[b0, b1, b2, a1, a2]` are tried, and a run is flagged ambiguous when both parse as stable. The
+Biquad coefficient order can't be proven from values alone: `[b0, b1, a1, b2, a2]` and
+`[b0, b1, b2, a1, a2]` are both tried, and a run is flagged ambiguous when both parse as stable. The
 recovered frequency response is right either way.
 
 Implementation: `engine/src/recover.rs`.
 
 ### Shared I2C bus caution
 
-On most such boards the programmer and the board's microcontroller are **both masters on the same
-I2C bus**. Continuous polling collides with the MCU's own writes: controls can misbehave mid-turn
-(a volume encoder skipping, for example) and settings can be written wrongly. Use the single-shot
-**A/B diff** instead:
+On most such boards the programmer and the microcontroller are **both masters on the same I2C bus**.
+Continuous polling collides with the MCU's writes: controls misbehave mid-turn (a volume encoder
+skipping) and settings can be written wrongly. Use the single-shot **A/B diff**:
 
 1. Capture A.
 2. Physically disconnect the programmer.
 3. Move exactly one control.
 4. Reconnect and click **Diff vs A**.
 
-The addresses that changed belong to that control. Never poll continuously while you're turning a
-knob the MCU handles.
+The changed addresses belong to that control. Never poll continuously while turning a knob the MCU
+handles.
 
 ### Potentiometers on the auxiliary ADC
 
-Pots that go to the DSP's auxiliary ADC never appear as parameter writes: the program reads them
-from coefficient addresses `AUX_ADC_0..3` (1557–1560), above the parameter-RAM range the control
-port can read (0–1023). Watching parameter RAM shows "nothing changed" even while you turn them.
-
-**Load aux-ADC pot probe** downloads a tiny program, `accum0 = 0 + coeff[AUX_ADC_n]*data[one];
-data[n] = accum0`, that copies the four aux-ADC channels into readable slots 0–3, then reads them.
-It needs the relevant MP pins set to Aux ADC and the aux ADC enabled; the Hardware panel's "All
-GPIO-input pins to Aux ADC (+ enable)" button does both. It **replaces the running program**, so note the
-board's state first. If a pot still doesn't move any probed slot, it is analog-only and not
-connected to the DSP.
+Aux-ADC pots never appear as parameter writes: the program reads them from coefficient addresses
+`AUX_ADC_0..3` (1557–1560), outside the control port's readable range. Find them through Analyze
+(the program's Aux ADC cells) instead.
 
 ## A typical session
 
-1. Connect the programmer with the board powered, and read the program back if the board allows it
-   (Analyze, Re-read). If you get a program, Analyze gives the topology and the parameter map.
-2. Without a program, open Monitor, read parameter RAM once, and **Recover schematic** for the
-   filters and gains the MCU set at power-up.
-3. Map each control with A/B diffs.
-4. Probe the aux ADC for pots that didn't show up.
-5. Rebuild the design in the editor from what you found, compare by ear or in the Simulation
-   window, and only then consider writing your own EEPROM image (see [FLASHING.md](FLASHING.md)).
+1. Connect the programmer with the board powered; read the program back if possible (Analyze,
+   Re-read). With a program, Analyze gives the topology and parameter map.
+2. Without one: Monitor, read parameter RAM once, **Recover schematic** for the filters and gains
+   set at power-up.
+3. Map each control with A/B diffs; check Analyze for aux-ADC pots, which never show up there.
+4. Rebuild the design, compare by ear or in the Simulation window, and only then consider writing
+   your own EEPROM image (see [FLASHING.md](FLASHING.md)).

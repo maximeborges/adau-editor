@@ -4,97 +4,87 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/).
 
-The release workflow uses the section whose heading matches the tag (`## [0.1.0]` for `v0.1.0`) as
-the GitHub release notes.
-
-## [Unreleased]
-
-## [0.1.0]
+The release workflow uses the section whose heading matches the tag (`## [0.1.0]
 
 First public release.
 
 ### Added
 
-- **Schematic editor** (egui) with SigmaStudio's cell library (original names, toolbox tree, pin
-  labels), curated to the cells that work on the ADAU1701; variant-heavy cells folded into one
-  toolbox entry with selectors; undo/redo, clipboard, favorites, search; wires with multi-corner
-  routes.
-- **Native blocks**: the editor's own gain (volume, mute, polarity), parametric EQ, first-order
-  filters, crossover (2 to 6 ways, optionally phase-aligned), mixer / router (replacing mixers,
-  crossfades, muxes and demuxes, with a matrix editor), delay (0 samples is a true pass-through
-  in Optimised mode), compressor / limiter / gate with a curve editor, signal generators, and
-  control and I/O blocks. Any channel count in one block; each is checked in the simulator against
-  the SigmaStudio cells it replaces. In Compatible mode they compile to those cells.
-- **Settings panels for every cell** using SigmaStudio's controls, units, ranges and formulas, with
-  the raw coefficients under "Advanced".
-- **Filter design** with live response plots (magnitude, optional phase, crossover sum):
-  crossovers (Linkwitz-Riley, Butterworth, Bessel; single or double precision; 1 to 8 channels
-  sharing one design) and parametric EQ, both bit-identical to SigmaStudio; first-order filters;
-  standard and free-form compressor/limiter curves.
+- **Schematic editor** (egui): SigmaStudio's cell library (original names, toolbox tree, pin
+  labels) curated to ADAU1701 cells, variant-heavy cells as one entry with selectors, undo/redo,
+  clipboard, favorites, search, multi-corner wire routes
+- **Native blocks**: gain (volume, mute, polarity), parametric EQ, first-order filters, crossover
+  (2 to 6 ways, optionally phase-aligned), mixer / router with matrix editor (replaces mixers,
+  crossfades, muxes, demuxes), delay (0 samples a true pass-through in Optimised mode),
+  compressor / limiter / gate with curve editor, signal generators, control and I/O blocks
+- Native blocks: any channel count, simulator-checked against the SigmaStudio cells they replace,
+  compiled to those cells in Compatible mode
+- **Settings panels for every cell**: SigmaStudio's controls, units, ranges and formulas; raw
+  coefficients under "Advanced"
+- **Filter design** with live plots (magnitude, optional phase, crossover sum): crossovers
+  (Linkwitz-Riley, Butterworth, Bessel; single or double precision; 1 to 8 channels per design)
+  and parametric EQ bit-identical to SigmaStudio, first-order filters, standard and free-form
+  compressor/limiter curves
 - **Growable cells** (adders, mixers, splitters, multi-channel gain/mute, delays) at every unit
-  count SigmaStudio supports.
-- **Sub-diagrams and Switch / Case** containers, selected from the panel, a pin, GPIO pins or a
-  potentiometer. Their inputs and outputs are added, removed, named and reordered from the block's
-  Properties.
-- **Compiler**: schematic → 1024-word program + parameter RAM + `spi_map`, byte-exact with
-  SigmaStudio on all 246 single-cell oracles and the reference projects; SigmaStudio-compatible
-  `.dat` exports and a self-boot EEPROM image. Programs are checked against SigmaStudio's pipeline
-  rules. An **Optimised** mode builds smaller programs (native blocks, shared crossfades, dead-code
-  removal, optionally fewer NOPs), checked sound-identical in the simulator.
+  count SigmaStudio supports
+- **Sub-diagrams and Switch / Case**: selected from the panel, a pin, GPIO pins or a pot; ports
+  added, removed, named and reordered from Properties
+- **Compiler**: 1024-word program, parameter RAM, `spi_map`; byte-exact with SigmaStudio on all
+  246 single-cell oracles and the reference projects; `.dat` exports; checked against
+  SigmaStudio's pipeline rules
+- **Optimised mode**: smaller programs (native blocks, shared crossfades, dead-code removal,
+  optional NOP removal), sound-identical in the simulator
 - **Hardware** over an ADI USBi or clone, or SigmaStudio's TCP/IP protocol: live download, live
-  tuning through safeload, EEPROM writing, hardware register setup. **Device ▸ Connection** sets the
-  EEPROM's size, page size and address width to match the chip on the board.
-- **Hardware configuration is per project**; File ▸ New and the examples start from your default,
-  set with **Set as default** / **Reset to default** in the Hardware panel.
-- **USBi on Windows**: SigmaStudio's own USBi driver is used directly (SigmaStudio keeps working);
-  without it, **Device ▸ USBi Driver** binds Windows' WinUSB driver (and switches back). The driver
-  switch is tested on real Windows.
-- A board that doesn't answer on I2C is reported at once ("no I2C device answered at 0x34")
-  instead of a timeout, from the USBi's own I2C status.
-- **Help ▸ About** lists the build, OS and USBi state (backend and Windows driver), with a Copy
-  button for bug reports.
-- **Simulation mode**: run the compiled program offline on test signals or audio files, with scope,
-  spectrum, WAV render, and PipeWire / JACK ports on Linux. **Meters** show live readback values
-  (levels, limiter state, the playing case of a switch) in Simulation.
-- **Recovery tools**: *Analyze* (disassemble a board's program back into a cell graph, native
-  blocks included) and *Monitor* (reconstruct a schematic from a board's own parameter writes).
-- **SigmaStudio `.dspproj` import** (ADAU1701), including T-junctions, hierarchical boards, cell
-  settings, crossovers/EQ and hardware registers.
-- **Self-boot EEPROM image in SigmaStudio's own layout**, byte-identical to the image SigmaStudio
-  wrote for a reference project (trimmed program, page-aligned interface registers, end message).
-  EEPROM writes check the image against the EEPROM's capacity, read the whole image back to verify
-  it, show progress and can be cancelled; an armed Write button disarms after a timeout, and closing
-  the window mid-transfer asks first. TCP transfers resynchronise after an error.
-- **File ▸ Examples** with built-in designs (2-way active crossover, 2.1 system with a subwoofer
-  pot, tone control + volume pot, test signal generator, GPIO switch and source select).
-- Cells and outputs can be named; delays are set in ms, metres or samples.
-- Native `.adauproj` project files (format v1, frozen: later changes are additive), recent files,
-  Linux desktop integration and a udev rule (`packaging/linux/70-adau-usbi.rules`) for using the
-  USBi without root.
-- Linux (x86-64), Windows (x86-64) and macOS (Apple Silicon, unsigned and untested) release builds
-  from GitHub Actions; CI runs rustfmt, clippy, rustdoc,
-  the tests and a licence check, and versioned hooks (`.githooks/`) run the same lint gate locally.
-- `THIRD-PARTY-LICENSES.md` (generated with cargo-about) ships with the release archives.
-- A [hardware test plan](docs/HARDWARE-TEST-PLAN.md) for everything not yet confirmed on a board.
+  tuning (safeload), EEPROM writing, register setup
+- **Device ▸ Connection**: EEPROM size, page size and address width
+- **Per-project hardware configuration**: File ▸ New and examples start from your default
+  (**Set as default** / **Reset to default** in the Hardware panel)
+- **USBi on Windows**: SigmaStudio's driver used directly (SigmaStudio keeps working); otherwise
+  **Device ▸ USBi Driver** binds WinUSB and back (driver switch tested on real Windows)
+- **I2C status**: a board that doesn't answer reported at once ("no I2C device answered at
+  0x34"), not as a timeout
+- **Help ▸ About**: build, OS, USBi backend and Windows driver, with **Copy** for bug reports
+- **Simulation mode**: test signals or audio files, scope, spectrum, WAV render, PipeWire / JACK
+  ports on Linux
+- **Recovery tools**: *Analyze* (a board's program back to a cell graph, native blocks included),
+  *Monitor* (a schematic from a board's own parameter writes)
+- **`.dspproj` import** (ADAU1701): T-junctions, hierarchical boards, cell settings,
+  crossovers/EQ, hardware registers
+- **Self-boot EEPROM image** in SigmaStudio's layout (trimmed program, page-aligned interface
+  registers, end message), byte-identical to SigmaStudio's for a reference project
+- **EEPROM writes**: capacity check, full read-back verify, progress, cancel; armed Write button
+  disarms after a timeout; closing mid-transfer asks first
+- TCP transfers resynchronise after an error
+- **File ▸ Examples**: 2-way active crossover, 2.1 with subwoofer pot, tone control + volume pot,
+  test signal generator, GPIO switch and source select
+- Named cells and outputs; delays in ms, metres or samples
+- **`.adauproj` project files** (format v1, frozen, later changes additive), recent files
+- Linux desktop integration; udev rule (`packaging/linux/70-adau-usbi.rules`) for the USBi
+  without root
+- **Release builds**: Linux (x86-64), Windows (x86-64), macOS (Apple Silicon, unsigned, untested)
+- CI: rustfmt, clippy, rustdoc, tests, licence check; same lint gate locally via `.githooks/`
+- `THIRD-PARTY-LICENSES.md` (cargo-about) in the release archives
+- [Hardware test plan](docs/HARDWARE-TEST-PLAN.md) for everything not yet confirmed on a board
 
 ### Experimental
 
-Implemented and tested against mocks and the simulator, not yet confirmed on real hardware: live
-tuning through safeload, program read-back, writing the EEPROM with our image, the TCP
-bridge, and USB transfers on Windows (the USBi driver switch itself is tested on real Windows;
-the SigmaStudio-driver (CyUSB) path is not). Meters are off with a real board for now (a board's
-data RAM isn't readable from the control port); they work in Simulation.
+Tested against mocks and the simulator, not yet confirmed on real hardware:
+
+- Live tuning through safeload
+- Program read-back
+- Writing the EEPROM with our image
+- TCP bridge
+- USB transfers on Windows (the driver switch is tested on real Windows, the CyUSB path is not)
 
 ### Hardened
 
-- `.dspproj` import validates counts and sizes, bounds the BinaryFormatter walk by the input size,
-  and is fuzzed.
-- The compiler reports data RAM and parameter RAM overflow instead of wrapping.
-- Compressor curve generation terminates on non-finite breakpoints.
-- Project and export files are written atomically, so a crash mid-save can't truncate a project.
-- The unsaved-changes marker no longer re-encodes the document every frame.
-- Windows release builds don't open a console window; start-up retries without multisampling when
-  no matching OpenGL configuration exists.
+- `.dspproj` import: count and size validation, BinaryFormatter walk bounded by input size, fuzzed
+- Data RAM and parameter RAM overflow reported, not wrapped
+- Compressor curve generation terminates on non-finite breakpoints
+- Atomic project and export writes (no truncated project after a crash)
+- Unsaved-changes marker no longer re-encodes the document every frame
+- Windows: no console window; start-up retries without multisampling when no matching OpenGL
+  configuration exists
 
 [Unreleased]: https://github.com/maximeborges/adau-editor/compare/v0.1.0...HEAD
 [0.1.0]: https://github.com/maximeborges/adau-editor/releases/tag/v0.1.0

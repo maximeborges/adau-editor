@@ -241,9 +241,9 @@ The details and rationale are in [ARCHITECTURE.md](docs/internals/ARCHITECTURE.m
 
 - Single IC per project.
 - **Meters don't work on a board**: they read parameter RAM at a data-RAM address, but data RAM
-  isn't control-port readable; only the simulator (which serves data RAM) shows right values. The
-  fix via the data-capture registers is planned in
-  [LIVE-READBACK-PLAN.md](docs/internals/LIVE-READBACK-PLAN.md).
+  isn't control-port readable; only the simulator (which serves data RAM) shows right values, so
+  the editor offers Meters only there (`App::meters_readable`). The fix via the data-capture
+  registers is planned in [LIVE-READBACK-PLAN.md](docs/internals/LIVE-READBACK-PLAN.md).
 - Not yet confirmed on hardware: safeload live tuning, writing our EEPROM image, program
   read-back, the TCP bridge, USB transfers on Windows (the CyUSB backend is built for
   `x86_64-pc-windows-gnu` and unit-tested, not yet run on real Windows; the Device ▸ USBi Driver

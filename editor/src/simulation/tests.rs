@@ -124,6 +124,7 @@ fn simulation_mode_downloads_and_live_tunes_through_the_device_path() {
     let e = eq_chain(&mut app, &Biquad::peaking(1000.0, 0.0, 1.0, FS_DEFAULT));
     app.set_simulation(true);
     assert!(matches!(app.connection, Connection::Sim(_)));
+    assert!(app.meters_readable(), "the simulator serves data RAM to Meters");
     wait_flash(&mut app);
     assert!(app.simulation.board.lock().loaded, "{}", app.status);
     let base = app.live_pushed.clone().expect("download sets the Live baseline");
@@ -146,6 +147,7 @@ fn simulation_mode_downloads_and_live_tunes_through_the_device_path() {
     assert_eq!(words[0], [w0[3], w0[4], w0[5], w0[6], w0[7]]);
     app.set_simulation(false);
     assert!(!matches!(app.connection, Connection::Sim(_)));
+    assert!(!app.meters_readable(), "a board's data RAM isn't readable: no Meters");
     let _ = std::fs::remove_dir_all(cfg);
 }
 

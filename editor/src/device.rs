@@ -237,6 +237,13 @@ impl App {
         }
     }
 
+    /// Whether Meters can read real values from the connection. They read data memory, which the
+    /// ADAU1701's control port doesn't expose (it reads parameter RAM at that address instead), so
+    /// only the simulator, which serves data memory, gives right values.
+    pub(crate) fn meters_readable(&self) -> bool {
+        matches!(self.connection, Connection::Sim(_))
+    }
+
     /// True when device actions can be attempted: a USBi is plugged in, or a TCP board is configured
     /// (whether it answers is only known once we connect).
     pub(crate) fn device_available(&self) -> bool {
@@ -799,7 +806,7 @@ impl App {
     /// fresh). Manages the poll thread's lifecycle, keeps its tap list in sync with the current
     /// program, and drains readings into `meter_vals`.
     pub(crate) fn meters_tick(&mut self, ctx: &egui::Context) {
-        let active = self.meters && self.device_available() && self.flash.is_none();
+        let active = self.meters && self.meters_readable() && self.device_available() && self.flash.is_none();
 
         // Tear the thread down when meters are off / device gone / a full flash owns the bus.
         if !active {
@@ -1641,9 +1648,13 @@ impl App {
             // Meters toggle: when on + a device is present, poll the program's readback
             // points (limiter ratio/active, ReadBackAlg) and show live values on nodes /
             // in the limiter editor.
+            let readable = self.meters_readable();
             let meters_resp = ui
-                .add_enabled(present && !busy, egui::Button::selectable(self.meters, "📊 Meters"))
-                .on_hover_text(if present {
+                .add_enabled(present && !busy && readable, egui::Button::selectable(self.meters, "📊 Meters"))
+                .on_hover_text(if !readable {
+                    "Live meters work in Simulation only for now: a board's control port can't read \
+                 the data memory the meters show."
+                } else if present {
                     "Live meters: show values read from the running DSP (limiter ratio / active, \
                  Readback cells), about 25 times a second. Needs the current design Downloaded; \
                  adding, removing or rewiring a block disconnects it."

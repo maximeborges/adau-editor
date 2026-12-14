@@ -300,8 +300,8 @@ input pins), and the panel names it. It is a what-if view only, not saved in the
 
 **On the board.** With **📊 Meters** on and the program downloaded, the generated lookup's output
 (the case index actually playing) is read back like any meter, and that tab / input is outlined in
-**green**; it wins over the simulation. (This works in Simulation only for now: on a real board
-Meters don't read the right values yet.)
+**green**; it wins over the simulation. (Simulation only for now: Meters are turned off with a real
+board.)
 
 A push button stepping through the cases isn't offered: none of SigmaStudio's counters wraps around
 (the Counter cell counts by itself, coefficient-driven, and stops at Max; Pulse Count counts up
@@ -532,9 +532,9 @@ panel says when the project differs from it. Opening a project never changes you
   signal-flow order compiles to a different (corrected) program now, so it also needs one
   Download.
 - **Meters** shows live readback values (levels, the limiter's ratio and active flag) on the cells'
-  output pins. Same requirement: Download first. **Meters work in Simulation only for now**: on a
-  real board they show wrong values, because the ADAU1701's data RAM can't be read from the control
-  port (see [the plan](internals/LIVE-READBACK-PLAN.md)).
+  output pins. Same requirement: Download first. **Meters work in Simulation only for now**: with a
+  real board the button is greyed out, because the ADAU1701's data RAM can't be read from the
+  control port (see [the plan](internals/LIVE-READBACK-PLAN.md)).
 
 ### Making it permanent: Write EEPROM
 

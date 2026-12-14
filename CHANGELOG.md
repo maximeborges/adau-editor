@@ -27,6 +27,8 @@ The release workflow uses the section whose heading matches the tag (`## [0.1.0-
 
 ### Fixed
 
+- **Meters** are turned off when connected to a real board, where they showed wrong values (the
+  ADAU1701's data RAM isn't readable from the control port). They keep working in Simulation.
 - **Write EEPROM** on a 2 KB (24C16) or 4 KB (24C32) EEPROM wrote with the 8 KB chip's address
   width and page size, corrupting the image. The EEPROM size setting now also sets both.
 - **Close when finished** no longer closes the window when the transfer fails; the error (and the

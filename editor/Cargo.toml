@@ -47,8 +47,9 @@ rtrb = "0.4.1"
 re-oracle = { path = "../re-oracle" }
 
 # Simulation audio as named PipeWire / JACK ports (Linux). `jack` loads libjack at run time
-# (`dynamic_loading`, a default feature): no build-time dependency, and the editor still runs where
-# neither JACK nor pipewire-jack is installed.
+# (`dynamic_loading`), so the editor still runs where neither JACK nor pipewire-jack is installed
+# and the binary doesn't link it. Building does need jack.pc: jack-sys's build script requires it
+# through pkg-config on Linux.
 [target.'cfg(target_os = "linux")'.dependencies]
 jack = { version = "0.14.0", default-features = false, features = ["dynamic_loading"] }
 # Wayland title bar: GNOME draws none, so winit draws it in the window. Its default is a bare

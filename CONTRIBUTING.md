@@ -9,14 +9,14 @@ humans and coding agents alike. Docs index: [docs/README.md](docs/README.md).
 
 ## Building
 
-Rust 1.95+ (<https://rustup.rs>). Linux also needs the ALSA headers and pkg-config (cpal);
-Windows and macOS need nothing else.
+Rust 1.95+ (<https://rustup.rs>). Linux also needs the ALSA and JACK headers and pkg-config
+(cpal, jack); Windows and macOS need nothing else.
 
-| Distribution  | Packages                      |
-| ------------- | ----------------------------- |
-| Debian/Ubuntu | `libasound2-dev pkg-config`   |
-| Fedora        | `alsa-lib-devel pkgconf`      |
-| Arch/Manjaro  | `alsa-lib pkgconf`            |
+| Distribution  | Packages                                                     |
+| ------------- | ------------------------------------------------------------ |
+| Debian/Ubuntu | `libasound2-dev libjack-jackd2-dev pkg-config`               |
+| Fedora        | `alsa-lib-devel pipewire-jack-audio-connection-kit-devel pkgconf` |
+| Arch/Manjaro  | `alsa-lib pipewire-jack pkgconf`                             |
 
 ```sh
 cargo run --release -p adau-editor        # the editor

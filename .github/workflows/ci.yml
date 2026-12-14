@@ -33,7 +33,7 @@ jobs:
       - uses: actions/checkout@v7
       # The editor's audio (Simulation mode, cpal) links ALSA on Linux.
       - name: Install ALSA headers
-        run: sudo apt-get update -qq && sudo apt-get install -y -qq libasound2-dev pkg-config
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq libasound2-dev libjack-jackd2-dev pkg-config
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: rustfmt, clippy
@@ -84,7 +84,7 @@ jobs:
       - uses: actions/checkout@v7
       - name: Install ALSA headers
         if: runner.os == 'Linux'
-        run: sudo apt-get update -qq && sudo apt-get install -y -qq libasound2-dev pkg-config
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq libasound2-dev libjack-jackd2-dev pkg-config
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
       - name: Build
@@ -117,7 +117,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - name: Install ALSA headers
-        run: sudo apt-get update -qq && sudo apt-get install -y -qq libasound2-dev pkg-config
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq libasound2-dev libjack-jackd2-dev pkg-config
       - name: Read rust-version from Cargo.toml
         id: msrv
         run: |

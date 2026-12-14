@@ -34,13 +34,13 @@ xattr -dr com.apple.quarantine adau-editor.app
 
 ### Build from source
 
-Rust 1.95+ (<https://rustup.rs>). Linux also needs the ALSA headers and pkg-config (Simulation
-audio); Windows and macOS need nothing else.
+Rust 1.95+ (<https://rustup.rs>). Linux also needs the ALSA and JACK headers and pkg-config
+(Simulation audio); Windows and macOS need nothing else.
 
 ```sh
-sudo apt install libasound2-dev pkg-config     # Debian / Ubuntu
-sudo dnf install alsa-lib-devel pkgconf        # Fedora
-sudo pacman -S alsa-lib pkgconf                # Arch / Manjaro
+sudo apt install libasound2-dev libjack-jackd2-dev pkg-config        # Debian / Ubuntu
+sudo dnf install alsa-lib-devel pipewire-jack-audio-connection-kit-devel pkgconf   # Fedora
+sudo pacman -S alsa-lib pipewire-jack pkgconf                         # Arch / Manjaro
 
 cargo run --release -p adau-editor
 ```

@@ -52,7 +52,8 @@ cargo clippy --workspace --all-targets --locked -- -D warnings
 RUSTDOCFLAGS="-D warnings" cargo doc --workspace --no-deps --locked
 ```
 
-- Linux needs `libasound2-dev` + `pkg-config` (cpal). Rust 1.95+. rustfmt: `max_width = 110`.
+- Linux needs `libasound2-dev`, `libjack-jackd2-dev` (jack-sys checks for it at build time, though
+  libjack is only loaded at run time) + `pkg-config`. Rust 1.95+. rustfmt: `max_width = 110`.
 - **Oracles.** `engine/build.rs` and `editor/build.rs` (keep them in sync) look for
   `$ADAU_RE_DIR/testdata`, else `../adau-editor-re/testdata`. When found they set `cfg(oracles)`
   and `ADAU_RE_TESTDATA`; tests read fixtures through `tests/common/re_testdata.rs` /

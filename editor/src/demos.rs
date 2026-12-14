@@ -106,8 +106,14 @@ impl App {
             None => (ex.build)(self),
         }
         // The pin setup starts from the user's default, as File ▸ New does, not from whatever the
-        // example file was saved with.
+        // example file was saved with; then the pins its blocks read (a pot's aux ADC, a switch's
+        // GPIO) are set up for them, as picking the pin in the block's panel does, so an example
+        // opens without hardware warnings.
         self.hw = crate::hardware_panel::load_default_hardware();
+        let mut pins = Vec::new();
+        for i in 0..self.nodes.len() {
+            pins.extend(self.configure_pins_for(i));
+        }
         self.compile();
         self.sel_nodes.clear();
         self.project_path = None;
@@ -116,7 +122,9 @@ impl App {
         self.reset_history();
         self.needs_fit = true;
         let compiled = std::mem::take(&mut self.status);
-        self.set_status(format!("Opened example “{}” (save it to keep changes). {compiled}", ex.title));
+        let pins =
+            if pins.is_empty() { String::new() } else { format!(" Pins set up: {}.", pins.join(", ")) };
+        self.set_status(format!("Opened example “{}” (save it to keep changes). {compiled}{pins}", ex.title));
     }
 }
 
@@ -863,6 +871,26 @@ mod tests {
 
     fn instructions(p: &sigma100::compile::CompiledProgram) -> u32 {
         p.cell_cost.iter().map(|c| c.instructions as u32).sum()
+    }
+
+    /// File ▸ Examples, on the default pin setup: every example opens without hardware notes (a
+    /// pot's or switch's pin gets set up for it), and the status says which pins changed.
+    #[test]
+    fn examples_open_without_hardware_notes() {
+        for (k, ex) in EXAMPLES.iter().enumerate() {
+            let (mut app, cfg) = test_app(&format!("open-{k}"));
+            app.open_example(k);
+            app.refresh_hw_notes();
+            let notes: Vec<&str> = app.hw_notes.iter().map(|n| n.text.as_str()).collect();
+            assert!(notes.is_empty(), "{}: {notes:?}", ex.title);
+            let _ = std::fs::remove_dir_all(cfg);
+        }
+        let (mut app, cfg) = test_app("open-pot");
+        let pot =
+            EXAMPLES.iter().position(|e| e.file.is_some_and(|f| f.name == "system_2_1_sub_pot.adauproj"));
+        app.open_example(pot.unwrap());
+        assert!(app.status.contains("Pins set up: MP9"), "{}", app.status);
+        let _ = std::fs::remove_dir_all(cfg);
     }
 
     /// Every example, as File ▸ Examples builds it: compiles in both modes within the program and

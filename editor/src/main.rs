@@ -26,6 +26,7 @@ mod device;
 mod document;
 mod edit;
 mod families;
+mod file_dialog;
 #[cfg(test)]
 mod fuzz_tests;
 mod group;
@@ -245,6 +246,8 @@ struct App {
     recent: Vec<std::path::PathBuf>,
     /// A document-replacing action awaiting the "save changes?" confirmation.
     confirm: Option<DocAction>,
+    /// The main window's open file dialog (run off the UI thread) and what its answer is for.
+    file_dialog: Option<file_dialog::Pending<document::FileFor>>,
     /// Set once quitting was confirmed, so the close request is no longer intercepted.
     allow_close: bool,
     /// Quit was chosen from the File menu; the window is closed on the next frame.
@@ -452,6 +455,7 @@ impl App {
             saved_sig: 0,
             recent: load_recent(),
             confirm: None,
+            file_dialog: None,
             allow_close: false,
             quit_requested: false,
             title_shown: String::new(),
@@ -1034,6 +1038,7 @@ impl eframe::App for App {
     /// Runs before every `ui`, and also while the main window is hidden (eframe then runs no ui
     /// pass): the Simulation window lives on its own and its requests are carried out here.
     fn logic(&mut self, _ctx: &egui::Context, _frame: &mut eframe::Frame) {
+        self.poll_file_dialog();
         self.simulation_logic();
     }
 

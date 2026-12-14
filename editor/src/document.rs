@@ -15,6 +15,18 @@ pub(crate) enum DocAction {
     Quit,
 }
 
+/// What a main-window file dialog was opened for (see [`App::ask_path`]).
+pub(crate) enum FileFor {
+    Open,
+    Import,
+    /// Save As; then run the document action that asked to save first (New, Open, Quit…).
+    SaveAs {
+        then: Option<DocAction>,
+    },
+    Export,
+    Render,
+}
+
 pub(crate) const SC_NEW: egui::KeyboardShortcut =
     egui::KeyboardShortcut::new(egui::Modifiers::COMMAND, egui::Key::N);
 pub(crate) const SC_OPEN: egui::KeyboardShortcut =
@@ -182,21 +194,29 @@ impl App {
     pub(crate) fn export(&mut self) {
         // Always recompile: `last` can predate edits made since the last Compile.
         self.compile();
-        let Some(p) = self.last.clone() else {
+        if self.last.is_none() {
             return; // compile() already put the error in the status bar
-        };
+        }
         let start = self
             .project_path
             .as_ref()
             .and_then(|p| p.parent().map(|d| d.to_path_buf()))
             .or_else(|| std::env::current_dir().ok());
-        let mut dlg = rfd::FileDialog::new().set_title("Export compiled program to folder");
-        if let Some(dir) = start {
-            dlg = dlg.set_directory(dir);
-        }
-        let Some(dir) = dlg.pick_folder() else {
-            self.set_status("Export cancelled (no folder chosen).");
-            return;
+        self.ask_path(FileFor::Export, move || {
+            let mut dlg = rfd::FileDialog::new().set_title("Export compiled program to folder");
+            if let Some(dir) = start {
+                dlg = dlg.set_directory(dir);
+            }
+            dlg.pick_folder()
+        });
+    }
+
+    /// Write the compiled program's `.dat` files and EEPROM image into `dir`.
+    fn export_to(&mut self, dir: std::path::PathBuf) {
+        // The design may have been edited while the dialog was open: export what it is now.
+        self.compile();
+        let Some(p) = self.last.clone() else {
+            return; // compile() already put the error in the status bar
         };
         let mut wrote = Vec::new();
         let mut err = None;
@@ -428,18 +448,13 @@ impl App {
                 self.set_status("New project.");
             }
             DocAction::Example(k) => self.open_example(k),
-            DocAction::Open(path) => {
-                let path = path.or_else(|| {
-                    rfd::FileDialog::new()
-                        .add_filter("adau-editor project", &[project::EXTENSION])
-                        .add_filter("SigmaStudio project", &["dspproj"])
-                        .pick_file()
-                });
-                match path {
-                    Some(path) => self.open_path(path),
-                    None => self.set_status("Open cancelled (no file chosen)."),
-                }
-            }
+            DocAction::Open(Some(path)) => self.open_path(path),
+            DocAction::Open(None) => self.ask_path(FileFor::Open, || {
+                rfd::FileDialog::new()
+                    .add_filter("adau-editor project", &[project::EXTENSION])
+                    .add_filter("SigmaStudio project", &["dspproj"])
+                    .pick_file()
+            }),
             DocAction::Quit => {
                 self.allow_close = true;
                 self.quit_requested = true;
@@ -481,33 +496,94 @@ impl App {
         }
     }
 
-    /// Save to the current file, or ask for one if untitled. Returns true if the document was saved.
-    pub(crate) fn save(&mut self) -> bool {
+    /// Save to the current file, or ask for one if untitled; then run `then` (an action that asked
+    /// to save first) if the document was saved.
+    pub(crate) fn save_then(&mut self, then: Option<DocAction>) {
         match self.project_path.clone() {
-            Some(path) => self.write_to(path),
-            None => self.save_as(),
+            Some(path) => {
+                if self.write_to(path) {
+                    if let Some(action) = then {
+                        self.perform(action);
+                    }
+                }
+            }
+            None => self.save_as_then(then),
         }
     }
 
-    pub(crate) fn save_as(&mut self) -> bool {
-        let mut dlg = rfd::FileDialog::new()
-            .add_filter("adau-editor project", &[project::EXTENSION])
-            .set_file_name(format!(
-                "{}.{}",
-                self.doc_name().trim_end_matches(&format!(".{}", project::EXTENSION)),
-                project::EXTENSION
-            ));
-        if let Some(dir) = self.project_path.as_ref().and_then(|p| p.parent()) {
-            dlg = dlg.set_directory(dir);
+    pub(crate) fn save(&mut self) {
+        self.save_then(None);
+    }
+
+    pub(crate) fn save_as(&mut self) {
+        self.save_as_then(None);
+    }
+
+    /// Ask for a file and save to it; then run `then` if the document was saved.
+    fn save_as_then(&mut self, then: Option<DocAction>) {
+        let name = format!(
+            "{}.{}",
+            self.doc_name().trim_end_matches(&format!(".{}", project::EXTENSION)),
+            project::EXTENSION
+        );
+        let dir = self.project_path.as_ref().and_then(|p| p.parent()).map(|d| d.to_path_buf());
+        self.ask_path(FileFor::SaveAs { then }, move || {
+            let mut dlg = rfd::FileDialog::new()
+                .add_filter("adau-editor project", &[project::EXTENSION])
+                .set_file_name(name);
+            if let Some(dir) = dir {
+                dlg = dlg.set_directory(dir);
+            }
+            dlg.save_file()
+        });
+    }
+
+    /// Show a file dialog (built and run by `dialog`) without blocking the window; the answer is
+    /// handled by [`App::poll_file_dialog`] according to `purpose`. One at a time.
+    pub(crate) fn ask_path(
+        &mut self,
+        purpose: FileFor,
+        dialog: impl FnOnce() -> Option<std::path::PathBuf> + Send + 'static,
+    ) {
+        if self.file_dialog.is_some() {
+            self.set_status("A file dialog is already open.");
+            return;
         }
-        let Some(mut path) = dlg.save_file() else {
-            self.set_status("Save cancelled (no file chosen) — the project is not saved.");
-            return false;
+        let ctx = self.egui_ctx.clone();
+        self.file_dialog =
+            Some(crate::file_dialog::Pending::spawn(purpose, ctx, egui::ViewportId::ROOT, dialog));
+    }
+
+    /// Carry out the answer of the main window's file dialog, once it is closed. Runs every frame
+    /// (also while the main window is hidden: Render is started from the Simulation window).
+    pub(crate) fn poll_file_dialog(&mut self) {
+        let Some((purpose, path)) = crate::file_dialog::take_answer(&mut self.file_dialog) else {
+            return;
         };
-        if path.extension().is_none_or(|e| e != project::EXTENSION) {
-            path.set_extension(project::EXTENSION);
+        match (purpose, path) {
+            // Open was asked after the unsaved-changes prompt; Import asks now that it has a file.
+            (FileFor::Open, Some(path)) => self.open_path(path),
+            (FileFor::Import, Some(path)) => self.request(DocAction::Open(Some(path))),
+            (FileFor::Open, None) => self.set_status("Open cancelled (no file chosen)."),
+            (FileFor::Import, None) => self.set_status("Import cancelled (no file chosen)."),
+            (FileFor::SaveAs { then }, Some(mut path)) => {
+                if path.extension().is_none_or(|e| e != project::EXTENSION) {
+                    path.set_extension(project::EXTENSION);
+                }
+                if self.write_to(path) {
+                    if let Some(action) = then {
+                        self.perform(action);
+                    }
+                }
+            }
+            (FileFor::SaveAs { .. }, None) => {
+                self.set_status("Save cancelled (no file chosen) — the project is not saved.")
+            }
+            (FileFor::Export, Some(dir)) => self.export_to(dir),
+            (FileFor::Export, None) => self.set_status("Export cancelled (no folder chosen)."),
+            (FileFor::Render, Some(path)) => self.render_to_file(path),
+            (FileFor::Render, None) => self.set_status("Render cancelled (no file chosen)."),
         }
-        self.write_to(path)
     }
 
     pub(crate) fn write_to(&mut self, path: std::path::PathBuf) -> bool {
@@ -603,10 +679,9 @@ impl App {
         });
         if item(ui, "Import SigmaStudio Project…", None) {
             ui.close();
-            match rfd::FileDialog::new().add_filter("SigmaStudio project", &["dspproj"]).pick_file() {
-                Some(path) => self.request(DocAction::Open(Some(path))),
-                None => self.set_status("Import cancelled (no file chosen)."),
-            }
+            self.ask_path(FileFor::Import, || {
+                rfd::FileDialog::new().add_filter("SigmaStudio project", &["dspproj"]).pick_file()
+            });
         }
         ui.separator();
         if item(ui, "Save", Some(&SC_SAVE)) {
@@ -650,9 +725,7 @@ impl App {
                 ui.horizontal(|ui| {
                     if ui.button("Save").clicked() {
                         self.confirm = None;
-                        if self.save() {
-                            self.perform(action.clone());
-                        }
+                        self.save_then(Some(action.clone()));
                     }
                     if ui.button("Don't save").clicked() {
                         self.confirm = None;

@@ -100,6 +100,16 @@ pub(crate) struct Panel {
     out_level: [f32; OUTPUTS],
     /// Requests for the editor.
     cmds: Vec<SimCmd>,
+    /// The Simulation window's open file dialog (run off the UI thread).
+    dialog: Option<crate::file_dialog::Pending<SimPick>>,
+}
+
+/// What a Simulation-window file dialog was opened for.
+enum SimPick {
+    /// The WAV file to record to while playing.
+    Record,
+    /// The audio file feeding input channel `ch`.
+    Source(usize),
 }
 
 impl Default for Panel {
@@ -127,6 +137,7 @@ impl Default for Panel {
             in_level: [0.0; INPUTS],
             out_level: [0.0; OUTPUTS],
             cmds: Vec::new(),
+            dialog: None,
         }
     }
 }
@@ -363,16 +374,23 @@ impl App {
     /// outputs, for the length of the longest audio-file source (else the set duration).
     pub(crate) fn simulation_render(&mut self) {
         self.compile();
-        let Some(prog) = self.last.clone() else { return };
-        let Some(mut path) = rfd::FileDialog::new()
-            .set_title("Render simulation to WAV")
-            .add_filter("WAV audio", &["wav"])
-            .set_file_name("simulation.wav")
-            .save_file()
-        else {
-            self.set_status("Render cancelled (no file chosen).");
+        if self.last.is_none() {
             return;
-        };
+        }
+        self.ask_path(crate::document::FileFor::Render, || {
+            rfd::FileDialog::new()
+                .set_title("Render simulation to WAV")
+                .add_filter("WAV audio", &["wav"])
+                .set_file_name("simulation.wav")
+                .save_file()
+        });
+    }
+
+    /// Render the current program offline to `path` (chosen in [`App::simulation_render`]).
+    pub(crate) fn render_to_file(&mut self, mut path: std::path::PathBuf) {
+        // The design may have been edited while the dialog was open: render what it is now.
+        self.compile();
+        let Some(prog) = self.last.clone() else { return };
         if path.extension().is_none() {
             path.set_extension("wav");
         }
@@ -594,6 +612,25 @@ fn panel_ui(ui: &mut egui::Ui, p: &mut Panel, board: &SimBoard, sh: &Shared) {
     });
     let mut cfg = sh.cfg.lock().unwrap_or_else(|e| e.into_inner()).clone();
     let before = cfg.clone();
+    // A file chosen in this window's dialog (it runs off the UI thread, see `file_dialog`).
+    match crate::file_dialog::take_answer(&mut p.dialog) {
+        Some((SimPick::Record, path)) => p.record_to = path,
+        Some((SimPick::Source(ch), Some(picked))) => {
+            if let Some(Source::File { path, .. }) = cfg.sources.get_mut(ch) {
+                *path = picked;
+            }
+        }
+        Some((SimPick::Source(_), None)) | None => {}
+    }
+    // Open `pick`'s dialog, unless one is already open.
+    let ctx = ui.ctx().clone();
+    let ask = |p: &mut Panel, pick: SimPick, dialog: fn() -> Option<std::path::PathBuf>| {
+        if p.dialog.is_none() {
+            let ctx = ctx.clone();
+            let id = ctx.viewport_id();
+            p.dialog = Some(crate::file_dialog::Pending::spawn(pick, Some(ctx), id, dialog));
+        }
+    };
     ui.horizontal_wrapped(|ui| {
         ui.checkbox(&mut cfg.loop_files, "Loop audio files");
         let mut rec = p.record_to.is_some();
@@ -602,15 +639,16 @@ fn panel_ui(ui: &mut egui::Ui, p: &mut Panel, board: &SimBoard, sh: &Shared) {
             .on_hover_text("Write the outputs ticked \"Rec\" to a WAV file from Play to Stop")
             .changed()
         {
-            p.record_to = if rec {
-                rfd::FileDialog::new()
-                    .set_title("Record simulation to WAV")
-                    .add_filter("WAV audio", &["wav"])
-                    .set_file_name("recording.wav")
-                    .save_file()
-            } else {
-                None
-            };
+            p.record_to = None;
+            if rec {
+                ask(p, SimPick::Record, || {
+                    rfd::FileDialog::new()
+                        .set_title("Record simulation to WAV")
+                        .add_filter("WAV audio", &["wav"])
+                        .set_file_name("recording.wav")
+                        .save_file()
+                });
+            }
         }
         if let Some(path) = &p.record_to {
             ui.weak(path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default());
@@ -704,7 +742,14 @@ fn panel_ui(ui: &mut egui::Ui, p: &mut Panel, board: &SimBoard, sh: &Shared) {
             } else {
                 "Not read by the design (enable it on the Input node)"
             });
-            ui.horizontal(|ui| source_ui(ui, ch, &mut cfg.sources[ch], jack));
+            if ui.horizontal(|ui| source_ui(ui, ch, &mut cfg.sources[ch], jack)).inner {
+                ask(p, SimPick::Source(ch), || {
+                    rfd::FileDialog::new()
+                        .set_title("Audio file")
+                        .add_filter("Audio", &["wav", "flac", "mp3", "ogg"])
+                        .pick_file()
+                });
+            }
             level_bar(ui, p.in_level[ch]);
             ui.end_row();
         }
@@ -895,7 +940,10 @@ fn device_combo(
 
 /// A source picker and its settings, inline.
 /// With `ports` (PipeWire / JACK), "System input" is the channel's own port.
-fn source_ui(ui: &mut egui::Ui, ch: usize, s: &mut Source, ports: bool) {
+/// One input's source row. Returns true when its audio file is to be chosen (the caller opens the
+/// dialog: it must not block this window).
+fn source_ui(ui: &mut egui::Ui, ch: usize, s: &mut Source, ports: bool) -> bool {
+    let mut pick = false;
     let mut kind = s.kind();
     let name = |k: usize| if ports && k == 7 { "Port" } else { Source::KINDS[k] };
     egui::ComboBox::from_id_salt(("sim_src", ch)).selected_text(name(kind)).width(100.0).show_ui(ui, |ui| {
@@ -910,7 +958,7 @@ fn source_ui(ui: &mut egui::Ui, ch: usize, s: &mut Source, ports: bool) {
         if let Source::SystemIn { channel } = s {
             *channel = ch;
             ui.weak(format!("port {}", jack_port_name(ch)));
-            return;
+            return false;
         }
     }
     let level = |ui: &mut egui::Ui, db: &mut f32| {
@@ -969,13 +1017,7 @@ fn source_ui(ui: &mut egui::Ui, ch: usize, s: &mut Source, ports: bool) {
                 .on_hover_text(path.display().to_string())
                 .clicked()
             {
-                if let Some(p) = rfd::FileDialog::new()
-                    .set_title("Audio file")
-                    .add_filter("Audio", &["wav", "flac", "mp3", "ogg"])
-                    .pick_file()
-                {
-                    *path = p;
-                }
+                pick = true;
             }
             ui.add(egui::DragValue::new(channel).update_while_editing(false).range(0..=7).prefix("ch "));
         }
@@ -983,6 +1025,7 @@ fn source_ui(ui: &mut egui::Ui, ch: usize, s: &mut Source, ports: bool) {
             ui.add(egui::DragValue::new(channel).update_while_editing(false).range(0..=31).prefix("ch "));
         }
     }
+    pick
 }
 
 /// The PipeWire / JACK input port of DSP input channel `ch`.

@@ -215,6 +215,10 @@ The details and rationale are in [ARCHITECTURE.md](docs/internals/ARCHITECTURE.m
   in an elevated relaunch (`--usbi-driver winusb|vendor|status`). Only needed without SigmaStudio's
   driver; with it the editor uses CyUSB.sys directly. `open_hint` picks the error hint from what's
   bound and installed.
+- **File dialogs** (`file_dialog.rs`): rfd dialogs block, so they run on a worker thread and the
+  window polls the answer (`App::ask_path` / `poll_file_dialog`; the Simulation window has its own
+  slot). Never call rfd on the UI thread: GNOME flags a window that stops answering as not
+  responding.
 - **Help ▸ About** (`build_info.rs`): build, OS and display rows plus connection, USBi backend and
   Windows driver; **Copy** puts them on the clipboard for bug reports.
 - **Simulation** (`editor/src/simulation/`): a `dsp-simulation` thread runs 256-frame blocks;

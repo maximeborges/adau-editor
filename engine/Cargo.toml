@@ -1,6 +1,6 @@
 [package]
 name = "sigma100"
-version = "0.1.0-alpha.1"
+version = "0.1.0"
 edition.workspace = true
 rust-version.workspace = true
 description = "SigmaStudio-compatible compiler, assembler and simulator for the ADAU1701 (Sigma100) DSP"

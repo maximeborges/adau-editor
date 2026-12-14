@@ -2,16 +2,16 @@
 
 All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
-[Semantic Versioning](https://semver.org/) (pre-releases as `0.1.0-alpha.N`).
+[Semantic Versioning](https://semver.org/).
 
-The release workflow uses the section whose heading matches the tag (`## [0.1.0-alpha.1]` for
-`v0.1.0-alpha.1`) as the GitHub release notes.
+The release workflow uses the section whose heading matches the tag (`## [0.1.0]` for `v0.1.0`) as
+the GitHub release notes.
 
 ## [Unreleased]
 
-## [0.1.0-alpha.1]
+## [0.1.0]
 
-First public alpha.
+First public release.
 
 ### Added
 
@@ -95,5 +95,5 @@ data RAM isn't readable from the control port); they work in Simulation.
 - Windows release builds don't open a console window; start-up retries without multisampling when
   no matching OpenGL configuration exists.
 
-[Unreleased]: https://github.com/maximeborges/adau-editor/compare/v0.1.0-alpha.1...HEAD
-[0.1.0-alpha.1]: https://github.com/maximeborges/adau-editor/releases/tag/v0.1.0-alpha.1
+[Unreleased]: https://github.com/maximeborges/adau-editor/compare/v0.1.0...HEAD
+[0.1.0]: https://github.com/maximeborges/adau-editor/releases/tag/v0.1.0

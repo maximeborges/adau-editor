@@ -1,7 +1,7 @@
 name: Release
 
-# Push a semver tag matching the editor's Cargo version, e.g. `v0.1.0-alpha.1`:
-#   git tag v0.1.0-alpha.1 && git push origin v0.1.0-alpha.1
+# Push a semver tag matching the editor's Cargo version, e.g. `v0.1.0`:
+#   git tag v0.1.0 && git push origin v0.1.0
 # → Linux + Windows archives, SHA256SUMS, and a GitHub Release (a pre-release when the version has a
 # `-` suffix). Notes come from the matching CHANGELOG.md section, else GitHub's generated notes.
 

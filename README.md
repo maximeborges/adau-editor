@@ -8,7 +8,7 @@ It reimplements SigmaStudio's ADAU1701 compiler and cell library behaviour, dete
 SigmaStudio for interoperability, and checks its output **byte-for-byte** against SigmaStudio's own
 (see [Validation](#validation)). It opens SigmaStudio `.dspproj` projects.
 
-> **Alpha.** This is an early public release. The compiler is well tested against SigmaStudio, but
+> **Early release.** This is the first public version. The compiler is well tested against SigmaStudio, but
 > several hardware features have only been tested against mocks and the simulator so far (marked
 > *experimental* below; see the [hardware test plan](docs/HARDWARE-TEST-PLAN.md)). Do a
 > **Download (live)** before the first **Write EEPROM** on any board, and please report what works
@@ -103,12 +103,11 @@ tone control, test generator, GPIO), also in [`examples/`](examples/). The
 
 Prebuilt binaries for Linux (x86-64, glibc 2.35 or newer) and Windows (x86-64) are attached to each
 version on the [GitHub Releases](https://github.com/maximeborges/adau-editor/releases) page, with a
-`SHA256SUMS` file. Versions follow [semver](https://semver.org/); alphas and betas
-(`v0.1.0-alpha.1`) are marked as pre-releases.
+`SHA256SUMS` file. Versions follow [semver](https://semver.org/).
 
-To cut a release, set `version` in `editor/Cargo.toml` (e.g. `0.1.0-alpha.2`), add a matching
-`## [0.1.0-alpha.2]` section to [CHANGELOG.md](CHANGELOG.md), then push the tag `v` + that version:
-`git tag v0.1.0-alpha.2 && git push origin v0.1.0-alpha.2`. The release workflow refuses a tag that
+To cut a release, set `version` in `editor/Cargo.toml` (e.g. `0.1.1`), add a matching
+`## [0.1.1]` section to [CHANGELOG.md](CHANGELOG.md), then push the tag `v` + that version:
+`git tag v0.1.1 && git push origin v0.1.1`. The release workflow refuses a tag that
 doesn't match the editor version, builds both archives and publishes the release with the changelog
 section as notes (GitHub's generated notes when there is none).
 

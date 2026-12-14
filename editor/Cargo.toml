@@ -1,6 +1,6 @@
 [package]
 name = "adau-editor"
-version = "0.1.0-alpha.1"
+version = "0.1.0"
 edition.workspace = true
 rust-version.workspace = true
 description = "Cross-platform egui editor for the sigma100 (ADAU1701) DSP engine"

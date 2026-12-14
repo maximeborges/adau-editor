@@ -8,6 +8,7 @@
 use super::*;
 use crate::designs::CrossoverDesign;
 use crate::switch::SwitchDesign;
+use sigma100::native::NativeBlock;
 
 /// One built-in example: its menu title, hover text, file under `examples/` with its embedded
 /// bytes (what File ▸ Examples opens; `None` = built from code only), and builder (the same design
@@ -41,6 +42,14 @@ pub(crate) const EXAMPLES: &[Example] = &[
                 alignment) and limiter → woofers on DAC0/1, tweeters on DAC2/3.",
         file: example_file!("active_crossover_2way.adauproj"),
         build: active_crossover_2way,
+    },
+    Example {
+        title: "3-way active speaker (stereo)",
+        about: "ADC L/R → parametric EQ → LR24 crossover at 300 Hz / 3 kHz → mid and tweeter delays \
+                (time alignment) → a linked limiter per way → woofers on DAC0/1, mids on DAC2/3, \
+                tweeters on DIG0/1. Built only from native blocks.",
+        file: example_file!("active_speaker_3way.adauproj"),
+        build: active_speaker_3way,
     },
     Example {
         title: "2.1 system with sub level pot",
@@ -400,6 +409,96 @@ pub(crate) fn active_crossover_2way(app: &mut App) {
             }
             let side = if ch == 0 { "L" } else { "R" };
             let out = output(app, dacs[ch], &format!("{name} {side}"), 1340.0, y + 80.0 * ch as f32);
+            wire(app, (lim, ch), (out, 0));
+        }
+    }
+    app.compile();
+}
+
+/// A native block of `block`'s class with its settings, named `name`.
+fn native(app: &mut App, block: NativeBlock, name: &str, x: f32, y: f32) -> usize {
+    let i = add(app, Kind::Cell(block.class().into()), x, y);
+    app.nodes[i].native = Some(block);
+    app.nodes[i].refresh_native();
+    app.nodes[i].label = name.into();
+    i
+}
+
+/// A wire whose vertical segment sits at `bend` (0..1) of the way between its pins, so the wires
+/// fanning out of one block don't share a vertical.
+fn wire_at(app: &mut App, from: PinAddr, to: PinAddr, bend: f32) {
+    app.wires.push(Wire { from, to, elbow: true, bend: Some(bend), route: Vec::new() });
+}
+
+/// Stereo 3-way active speaker built only from native blocks: a parametric EQ, one stereo 3-way
+/// crossover, a time-alignment delay on the mids and tweeters, and a linked limiter per way.
+///
+/// ```text
+/// ADC0/1 ─► Parametric EQ ─► Crossover (2 ch, ─ Low ────────────────► Woofer limiter ──► DAC0, DAC1
+///           (2 ch, 3 bands)   LR24 300 Hz,    ─ Mid ──► Mid delay ──► Mid limiter ─────► DAC2, DAC3
+///                             3 kHz)          ─ High ─► Tweeter delay ► Tweeter limiter ► DIG0, DIG1
+/// ```
+///
+/// The EQ lifts the bass (low shelf 80 Hz, +3 dB), dips 2.5 kHz by 2 dB and adds 1.5 dB of air
+/// (high shelf 10 kHz). The crossover's one design splits both channels; the tweeter band is 2 dB
+/// down (tweeters are usually the most sensitive driver). The mids are 4 samples (0.08 ms,
+/// ~3 cm) late and the tweeters 10 (0.21 ms, ~7 cm), typical offsets for drivers whose acoustic
+/// centres are ahead of the woofer's on a flat baffle; the woofers get no delay block. Each way's
+/// limiter is linked across L and R, so limiting never shifts the stereo image; the tweeters limit
+/// lower.
+pub(crate) fn active_speaker_3way(app: &mut App) {
+    use sigma100::native::eq::{Band, BandType};
+    use sigma100::native::{compressor, Crossover, Delay, Equalizer};
+    const ROW: f32 = 170.0; // one way per row: woofer, mid, tweeter
+    const Y: f32 = 135.0; // the input, EQ and crossover, centred on the three rows
+    let inp = add(app, Kind::In { mode: InMode::I2s }, 0.0, Y);
+    let mut eq = Equalizer::parametric(2, 3);
+    eq.bands = vec![
+        Band::new(BandType::LowShelf, 80.0, 3.0),
+        Band::new(BandType::Peaking, 2500.0, -2.0),
+        Band::new(BandType::HighShelf, 10_000.0, 1.5),
+    ];
+    let eq = native(app, NativeBlock::Eq(eq), "Parametric EQ", 180.0, Y);
+    let mut x = Crossover::three_way(2);
+    x.set_corner(0, false, 300.0);
+    x.set_corner(1, false, 3000.0);
+    x.bands[2].gain_db = -2.0;
+    let xo = native(app, NativeBlock::Crossover(x), "Crossover", 400.0, Y);
+    for ch in 0..2 {
+        wire(app, (inp, ch), (eq, ch));
+        wire(app, (eq, ch), (xo, ch));
+    }
+    // Per way (crossover band): name, delay in samples, limiter threshold, outputs (L, R). The
+    // crossover's outputs are by channel, then band (Low 1, Mid 1, High 1, Low 2, …); `bends` places
+    // each fan-out wire's vertical (L, R) so that no two share one and they cross as little as the
+    // reordering allows.
+    let ways = [
+        ("Woofer", None, -3.0, [8u16, 9], [0.05, 0.13]),
+        ("Mid", Some(4), -3.0, [10, 11], [0.6, 0.8]),
+        ("Tweeter", Some(10), -6.0, [0, 1], [0.4, 0.2]),
+    ];
+    for (band, (name, delay, threshold_db, outs, bends)) in ways.into_iter().enumerate() {
+        let y = ROW * band as f32;
+        let mut lim = compressor::limiter_preset(2);
+        if let NativeBlock::Compressor(c) = &mut lim {
+            c.threshold_db = threshold_db;
+        }
+        let lim = native(app, lim, &format!("{name} limiter"), 940.0, y);
+        let first = match delay {
+            Some(samples) => {
+                let d = Delay { channels: 2, max_delay: 48, delay: samples, ..Delay::default() };
+                let d = native(app, NativeBlock::Delay(d), &format!("{name} delay"), 720.0, y);
+                for ch in 0..2 {
+                    wire(app, (d, ch), (lim, ch));
+                }
+                d
+            }
+            None => lim,
+        };
+        for ch in 0..2 {
+            wire_at(app, (xo, 3 * ch + band), (first, ch), bends[ch]);
+            let side = if ch == 0 { "L" } else { "R" };
+            let out = output(app, outs[ch], &format!("{name} {side}"), 1180.0, y + 76.0 * ch as f32);
             wire(app, (lim, ch), (out, 0));
         }
     }
@@ -851,6 +950,41 @@ mod tests {
                 high[tweeter] > 0.07 && high[tweeter] > 30.0 * low[tweeter],
                 "tweeter {ch}: {low:?} {high:?}"
             );
+        }
+        let _ = std::fs::remove_dir_all(cfg);
+    }
+
+    /// The 3-way speaker is native blocks only (Compatible lowers them to SigmaStudio cells), and
+    /// each way carries its band: 80 Hz on the woofers (DAC0/1), 1 kHz on the mids (DAC2/3), 10 kHz
+    /// on the tweeters (DIG0/1), in both compiler modes.
+    #[test]
+    fn three_way_speaker_splits_the_bands() {
+        let (mut app, cfg) = test_app("3way-functional");
+        active_speaker_3way(&mut app);
+        for n in &app.nodes {
+            match &n.kind {
+                Kind::In { .. } | Kind::Out { .. } => {}
+                Kind::Cell(c) => assert!(sigma100::native::is_native(c) && n.native.is_some(), "{c}"),
+                _ => panic!("{}: not a native block", n.title()),
+            }
+        }
+        check_example("active_speaker_3way.adauproj", &app);
+        for mode in [CompilerMode::Compatible, CompilerMode::Optimised] {
+            let ic = app.build_ic_in(mode);
+            let (p, _) = sigma100::optimise::compile(&ic, mode).unwrap();
+            let [low, mid, high] = [80.0, 1000.0, 10_000.0].map(|hz| rms(&p, 0.0, 4800, tone(hz, 0.1)));
+            for (way, outs, own, others) in [
+                ("woofer", [8, 9], &low, [&mid, &high]),
+                ("mid", [10, 11], &mid, [&low, &high]),
+                ("tweeter", [0, 1], &high, [&low, &mid]),
+            ] {
+                for o in outs {
+                    assert!(own[o] > 0.04, "{mode:?} {way} {o}: {}", own[o]);
+                    for other in others {
+                        assert!(own[o] > 10.0 * other[o], "{mode:?} {way} {o}: {} vs {}", own[o], other[o]);
+                    }
+                }
+            }
         }
         let _ = std::fs::remove_dir_all(cfg);
     }

@@ -76,6 +76,9 @@ Several entries are one block with different starting settings: a Filter is a on
 EQ and can grow more bands; Limiter and Noise gate are compressors. More native blocks are planned
 ([internals/NATIVE-PLAN.md](internals/NATIVE-PLAN.md)).
 
+Example: `examples/active_speaker_3way.adauproj` (File ▸ Examples ▸ *3-way active speaker
+(stereo)*), native blocks only: EQ, 3-way crossover, delays and a limiter per way on 6 outputs.
+
 **Hidden cells.** The Toolbox hides SigmaStudio cells a native block replaces (hover one to see
 which), legacy cells, duplicates and cells this version can't build yet. Tick **Show SigmaStudio
 cells** to list them, greyed, with the reason on hover. Projects using them still load and compile.

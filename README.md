@@ -52,9 +52,9 @@ needed.
 ### First steps
 
 Drag cells from the toolbox, wire output pins to input pins, press **Compile**. **File ▸ Examples**
-opens ready-made designs (crossover, 2.1 + pot, tone control, test generator, GPIO), also in
-[`examples/`](examples/). The [user guide](docs/USER-GUIDE.md) walks through a full session; all
-docs are indexed in [docs/README.md](docs/README.md).
+opens ready-made designs (crossover, 3-way speaker from native blocks, 2.1 + pot, tone control, test
+generator, GPIO), also in [`examples/`](examples/). The [user guide](docs/USER-GUIDE.md) walks
+through a full session; all docs are indexed in [docs/README.md](docs/README.md).
 
 ### Linux desktop integration (optional)
 

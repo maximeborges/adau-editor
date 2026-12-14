@@ -57,8 +57,8 @@ First public release.
 - **EEPROM writes**: capacity check, full read-back verify, progress, cancel; armed Write button
   disarms after a timeout; closing mid-transfer asks first
 - TCP transfers resynchronise after an error
-- **File ▸ Examples**: 2-way active crossover, 2.1 with subwoofer pot, tone control + volume pot,
-  test signal generator, GPIO switch and source select
+- **File ▸ Examples**: 2-way active crossover, 3-way active speaker (native blocks only), 2.1 with
+  subwoofer pot, tone control + volume pot, test signal generator, GPIO switch and source select
 - Named cells and outputs; delays in ms, metres or samples
 - **`.adauproj` project files** (format v1, frozen, later changes additive), recent files
 - Linux desktop integration; udev rule (`packaging/linux/70-adau-usbi.rules`) for the USBi

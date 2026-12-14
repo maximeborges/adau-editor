@@ -6,7 +6,7 @@ Status: **plan only**, parked until a board is available to test on. Written 202
 
 The Meters feature (`compile::readback_out_pins`, `CompiledProgram::readback_points`,
 `Device::read_words`) polls **parameter RAM** at the address of a cell's **data** slot, on the
-assumption (formerly stated in [FLASHING.md](../FLASHING.md#live-readback--meters-simulation-only-for-now))
+assumption (formerly stated in [FLASHING.md](../FLASHING.md#live-readback--meters-not-available-yet))
 that the DSP's data RAM *is* the control-port-readable parameter RAM. That assumption is wrong:
 
 - ADAU1701 datasheet (Rev. C), Table 20 "RAM Map": only parameter RAM (0x0000–0x03FF) and program

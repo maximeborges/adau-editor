@@ -303,7 +303,6 @@ fn device_images_never_panic() {
         let observed: Vec<recover::Param> =
             (0..m).map(|_| recover::Param { addr: r.next() as u16, value: r.value() }).collect();
         let _ = recover::describe(&recover::recover(&observed));
-        let _ = recover::aux_adc_probe_program(r.next() as u16);
     }
     // USB payload framing (pure; the live-tuning and EEPROM paths feed it).
     for _ in 0..iters(2000) {

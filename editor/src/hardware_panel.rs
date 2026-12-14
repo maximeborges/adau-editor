@@ -446,10 +446,7 @@ impl App {
             }
             self.hw.set_control_adc_enabled(true);
             dirty = true;
-            self.set_status(format!(
-                "Set {n} non-serial MP pin(s) to Aux ADC — Download (live), then \
-                                     re-run the pot probe."
-            ));
+            self.set_status(format!("Set {n} non-serial MP pin(s) to Aux ADC; Download (live) to apply."));
         }
         egui::CollapsingHeader::new("MP0-MP11 table").default_open(true).show(ui, |ui| {
             egui::Grid::new("hw-mp").num_columns(3).spacing([12.0, 4.0]).striped(true).show(ui, |ui| {

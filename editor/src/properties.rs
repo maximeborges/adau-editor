@@ -447,9 +447,9 @@ impl App {
                     }
                     ui.label(
                         egui::RichText::new(
-                            "Reads a pot / control voltage on this aux-ADC channel; enable 📊 \
-                                     Meters to see its value. Picking a channel sets its pin to Aux \
-                                     ADC and enables the control ADC (Hardware panel).",
+                            "Reads a pot / control voltage on this aux-ADC channel. Picking a \
+                                     channel sets its pin to Aux ADC and enables the control ADC \
+                                     (Hardware panel).",
                         )
                         .weak()
                         .small(),
@@ -1737,12 +1737,6 @@ impl App {
                     }),
                 );
             });
-        } else {
-            ui.label(
-                egui::RichText::new("Enable Meters (top bar) to see live ratio + active flag.")
-                    .weak()
-                    .small(),
-            );
         }
 
         let avail_w = ui.available_width();

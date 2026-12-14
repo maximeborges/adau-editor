@@ -273,31 +273,6 @@ fn lin_to_db(v: f64) -> f64 {
     }
 }
 
-/// Build a tiny **aux-ADC probe program**: for each of the `channels` auxiliary-ADC channels, copy
-/// its value into a low, control-port-READABLE param slot, so pot positions can be read back.
-///
-/// Why this is needed: the ADAU1701 exposes the aux-ADC results at DSP addresses `AUX_ADC_0..3`
-/// (1557..1560 — confirmed from the RE'd compiler symbol table), which are ABOVE the readable param
-/// RAM (0..1023). So a plain param read can't see them; a running program must relocate them. Each
-/// channel becomes `accum0 = 0 + coeff[AUX_ADC_n]*data[one]; data[n] = accum0` (a unity copy), and
-/// the returned addresses (`0..channels-1`) are then read over the control port.
-///
-/// Download this (with the aux ADC enabled + the pot pins set to Aux-ADC in the hardware config),
-/// then read the returned addresses to see live pot positions. Returns `(program_words, addrs)`.
-pub fn aux_adc_probe_program(channels: u16) -> Result<(Vec<u64>, Vec<u16>), String> {
-    let n = channels.clamp(1, 4);
-    let mut lines: Vec<String> = Vec::new();
-    let mut addrs: Vec<u16> = Vec::new();
-    for ch in 0..n {
-        lines.push(format!("accum0 = 0 + coeff[AUX_ADC_{ch}]*data[one]"));
-        lines.push(format!("data[{ch}] = accum0"));
-        addrs.push(ch);
-    }
-    let refs: Vec<&str> = lines.iter().map(String::as_str).collect();
-    let words = crate::asm::assemble(&refs, &crate::asm::SymTab::with_constants())?;
-    Ok((words, addrs))
-}
-
 /// Human-readable summary of a recovery.
 pub fn describe(nodes: &[RecoveredNode]) -> String {
     let mut s = String::new();
@@ -435,24 +410,6 @@ mod tests {
         assert!(shapes[0].contains("peaking"), "{shapes:?}");
         assert!(shapes[2].contains("low-pass") && shapes[3].contains("low-pass"), "{shapes:?}");
         assert!(shapes[5].contains("high-pass") && shapes[6].contains("high-pass"), "{shapes:?}");
-    }
-
-    #[test]
-    fn aux_adc_probe_assembles() {
-        use crate::word::{mux, reg_dest, Word};
-        let (prog, addrs) = aux_adc_probe_program(4).unwrap();
-        assert_eq!(prog.len(), 1024, "padded to full program");
-        assert_eq!(addrs, vec![0, 1, 2, 3]);
-        // First instruction: accum0 = 0 + coeff[AUX_ADC_0 = 1557] * data[one = 8190].
-        let w0 = Word::decode(prog[0]);
-        assert_eq!(w0.reg_dest, reg_dest::ACCUM0);
-        assert_eq!(w0.mux, mux::ZERO);
-        assert_eq!(w0.coeff_addr, 1557, "AUX_ADC_0 coeff address");
-        // Second: data[0] = accum0.
-        let w1 = Word::decode(prog[1]);
-        assert_eq!(w1.reg_dest, reg_dest::DATA);
-        assert_eq!(w1.data_addr, 0);
-        assert_eq!(w1.mux, mux::ACCUM0);
     }
 
     #[test]

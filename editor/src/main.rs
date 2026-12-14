@@ -349,10 +349,6 @@ struct App {
     mon_read_pending: Option<ReadAction>,
     /// Rendered A→B diff (which addresses changed, old→new), for the control-mapping workflow.
     mon_diff: Option<String>,
-    /// Aux-ADC pot-probe worker: downloads a probe program that copies AUX_ADC_0..3 into readable
-    /// slots, then reads them. Result = the 4 channel values (pot positions).
-    mon_pot_job: Option<std::sync::mpsc::Receiver<Result<Vec<f64>, String>>>,
-    mon_pots: Option<Vec<f64>>,
 
     // ---- Live parameter tuning (see `live_tick`) ----
     /// "Live" toggle: while on + a device is present, coefficient edits stream to the running DSP's
@@ -415,9 +411,11 @@ struct App {
     probe_topo_sig: u64,
 
     // ---- Live readback / meters (see `meters_tick`) ----
-    /// "Meters" toggle: while on + a device is Present, a background thread polls the current
-    /// program's readback points (limiter ratio/active, ReadBackAlg) ~25×/s and posts decoded
-    /// values. Subtle + zero-cost when off (no thread, no polling).
+    /// Meters: while on + a device is Present, a background thread polls the current program's
+    /// readback points (limiter ratio/active, ReadBackAlg) ~25×/s and posts decoded values.
+    /// Nothing in the UI turns it on yet: the values sit in data memory, which a board's control
+    /// port can't read, so the toggle waits for the data-capture readback
+    /// (docs/internals/LIVE-READBACK-PLAN.md). Tests drive it in the simulator.
     meters: bool,
     /// The readback tap list the poll thread reads, shared so the UI can swap it when the program's
     /// readback layout changes (addresses/points differ) without respawning the thread.
@@ -518,8 +516,6 @@ impl App {
             mon_read_job: None,
             mon_read_pending: None,
             mon_diff: None,
-            mon_pot_job: None,
-            mon_pots: None,
             live: false,
             live_safeload: load_live_safeload(),
             live_pushed: None,

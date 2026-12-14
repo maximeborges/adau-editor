@@ -199,7 +199,7 @@ link-pass port. Unsupported cells import as placeholders with warnings.
 - Single IC only (one ADAU1701 per project).
 - Not yet confirmed on real hardware: safeload live tuning, writing the EEPROM with our image,
   program read-back, the TCP bridge and USB transfers on Windows (the USBi driver switch is
-  tested on real Windows; the CyUSB path is not). Meters don't work on a board yet
+  tested on real Windows; the CyUSB path is not). Meters have no UI toggle until they can read a board
   ([LIVE-READBACK-PLAN.md](LIVE-READBACK-PLAN.md)). See
   [../HARDWARE-TEST-PLAN.md](../HARDWARE-TEST-PLAN.md).
 - `.dspproj` import doesn't keep SigmaStudio's saved instance names (e.g. `DCInpAlg2` after a

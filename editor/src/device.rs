@@ -1278,8 +1278,7 @@ impl App {
             .on_hover_text(
                 "Run the design on the built-in ADAU1701 simulator instead of a board, and hear it: \
                  audio files, test signals or the system input go in, the outputs play on the system \
-                 output, record to WAV or show on a scope. Download, Live and Meters work as with a \
-                 board.",
+                 output, record to WAV or show on a scope. Download and Live work as with a board.",
             )
             .changed()
         {
@@ -1709,49 +1708,6 @@ impl App {
                         }
                         Err(GateFail::Compile(e)) => {
                             self.set_status(format!("Can't go Live — compile error: {e}"))
-                        }
-                    }
-                }
-            }
-            // Meters toggle: when on + a device is present, poll the program's readback
-            // points (limiter ratio/active, ReadBackAlg) and show live values on nodes /
-            // in the limiter editor.
-            let readable = self.meters_readable();
-            let meters_resp = ui
-                .add_enabled(present && !busy && readable, egui::Button::selectable(self.meters, "📊 Meters"))
-                .on_hover_text(if !readable {
-                    "Live meters work in Simulation only for now: a board's control port can't read \
-                 the data memory the meters show."
-                } else if present {
-                    "Live meters: show values read from the running DSP (limiter ratio / active, \
-                 Readback cells), about 25 times a second. Needs the current design Downloaded; \
-                 adding, removing or rewiring a block disconnects it."
-                } else {
-                    "Live meters (connect a USBi + ADAU1701 to enable): show values read from \
-                 the running DSP."
-                });
-            if meters_resp.clicked() {
-                if self.meters {
-                    self.meters = false;
-                    self.meter_layout_sig = 0;
-                    self.set_status("Meters OFF.");
-                } else {
-                    // Meters read specific readback addresses that only match the RUNNING
-                    // program — same gate as Live: the current graph must be what's loaded.
-                    match self.device_program_match() {
-                        Ok(_) => {
-                            self.meters = true;
-                            self.meter_layout_sig = 0; // force a tap-list refresh next tick
-                            self.set_status("Meters ON.");
-                        }
-                        Err(GateFail::NotLoaded) => {
-                            self.set_status(
-                                "Press Download (live) first — meters need the \
-                                           running program to match this graph.",
-                            );
-                        }
-                        Err(GateFail::Compile(e)) => {
-                            self.set_status(format!("Can't enable meters — compile error: {e}"))
                         }
                     }
                 }

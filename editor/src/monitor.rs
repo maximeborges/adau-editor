@@ -26,10 +26,7 @@ pub(crate) fn words5_to_u64(words: &[[u8; 5]]) -> Vec<u64> {
 impl App {
     /// A Monitor worker is running (the Monitor window polls it).
     pub(crate) fn monitor_busy(&self) -> bool {
-        self.monitor_job.is_some()
-            || self.mon_read_job.is_some()
-            || self.mon_write_job.is_some()
-            || self.mon_pot_job.is_some()
+        self.monitor_job.is_some() || self.mon_read_job.is_some() || self.mon_write_job.is_some()
     }
 
     /// Stop watching param RAM once the Monitor window is closed.
@@ -131,29 +128,6 @@ impl App {
             }
             _ => {}
         }
-        // Drain the aux-ADC pot-probe worker.
-        let pots = self.mon_pot_job.as_ref().map(|rx| rx.try_recv());
-        match pots {
-            Some(Ok(res)) => {
-                self.mon_pot_job = None;
-                match res {
-                    Ok(vals) => {
-                        self.device_ok();
-                        self.mon_pots = Some(vals);
-                        self.set_status(
-                            "Pot probe loaded — aux-ADC channels read. Turn a pot and \
-                                         re-read (or Watch addr 0..3).",
-                        );
-                    }
-                    Err(e) => self.set_status(format!("Pot probe failed: {e}")),
-                }
-            }
-            Some(Err(std::sync::mpsc::TryRecvError::Disconnected)) => {
-                self.mon_pot_job = None;
-                self.set_status("Pot probe failed: the device worker stopped unexpectedly.");
-            }
-            _ => {}
-        }
         // Drain the one-shot zero-write worker.
         let zeroed = self.mon_write_job.as_ref().map(|rx| rx.try_recv());
         match zeroed {
@@ -245,51 +219,6 @@ impl App {
             let _ = tx.send(res);
         });
         self.set_status("Reading param RAM (one shot)…");
-    }
-
-    /// Download the aux-ADC pot probe (copies AUX_ADC_0..3 into readable slots 0..3) with the current
-    /// hardware config (which must have the pot pins set to Aux-ADC + the control ADC enabled — the
-    /// Hardware panel's "All GPIO-input pins → Aux ADC" button does that), then read the 4 slots.
-    /// Replaces the running program with the probe. After this, plain reads / Watch of addr 0..3 show
-    /// live pot positions.
-    pub(crate) fn monitor_probe_pots(&mut self) {
-        if self.mon_pot_job.is_some() || self.transfer_busy() {
-            return;
-        }
-        let (words, addrs) = match sigma100::recover::aux_adc_probe_program(4) {
-            Ok(v) => v,
-            Err(e) => {
-                self.set_status(format!("Pot probe build failed: {e}"));
-                return;
-            }
-        };
-        // Minimal CompiledProgram carrying just the probe words (no coeffs/params).
-        let prog = compile::CompiledProgram {
-            program: words,
-            spi_map: vec![],
-            params: vec![],
-            data_used: addrs.len() as u16,
-            coeff_used: 0,
-            readback: vec![],
-            cell_cost: vec![],
-        };
-        // Ensure the aux ADC is actually on for the probe, regardless of the saved config.
-        let mut hw = self.hw.clone();
-        hw.set_control_adc_enabled(true);
-        let (tx, rx) = std::sync::mpsc::channel();
-        self.mon_pot_job = Some(rx);
-        let dev = self.dev.clone();
-        let conn = self.connection.clone();
-        std::thread::spawn(move || {
-            let res = with_device(&dev, &conn, |d| {
-                d.download_live_with(&prog, &hw)?;
-                d.read_words(&addrs)
-            })
-            .map(|w| w.into_iter().map(compile::CompiledProgram::decode_readback).collect())
-            .map_err(|e| format!("{e}"));
-            let _ = tx.send(res);
-        });
-        self.set_status("Loading aux-ADC pot probe + reading channels…");
     }
 
     /// Build the A→B diff report: which addresses changed between snapshot A and the current
@@ -578,44 +507,6 @@ impl App {
                 }
                 ui.add(egui::Label::new(egui::RichText::new(diff).monospace()).wrap());
             });
-        }
-        ui.separator();
-
-        // --- Aux-ADC pots (potentiometers wired to the ADAU aux ADC, not the MCU) ---
-        // The aux-ADC results live at DSP addresses 1557..1560 — ABOVE readable param RAM — so a
-        // plain read can't see them. This loads a tiny probe program that copies them into readable
-        // slots 0..3. Requires the pot pins set to Aux-ADC + control ADC enabled (Hardware panel).
-        ui.label(egui::RichText::new("Pots via aux ADC").strong());
-        ui.label(
-            egui::RichText::new(
-                "Pots don't hit the MCU — they go DSP-internal via the aux ADC (addr 1557–1560, not \
-             directly readable). First set the pins to Aux-ADC (Hardware panel), then load this probe \
-             (copies the 4 channels into readable slots 0–3). Replaces the running program.",
-            )
-            .weak(),
-        );
-        let probing = self.mon_pot_job.is_some();
-        ui.horizontal(|ui| {
-            if ui
-                .add_enabled(present && !probing, egui::Button::new("Load aux-ADC pot probe"))
-                .on_disabled_hover_text(NEED_DEVICE)
-                .clicked()
-            {
-                self.monitor_probe_pots();
-            }
-            if let Some(pots) = &self.mon_pots {
-                let s: Vec<String> = pots.iter().enumerate().map(|(i, v)| format!("ch{i}={v:.4}")).collect();
-                ui.label(egui::RichText::new(s.join("  ")).monospace());
-            }
-        });
-        if self.mon_pots.is_some() {
-            ui.label(
-                egui::RichText::new(
-                    "Now turn a pot and press “Read once” (or Watch) — addr 0–3 track the pots. If they \
-                 stay put, the pot isn't on that aux-ADC channel (or is analog / not DSP-connected).",
-                )
-                .weak(),
-            );
         }
         ui.separator();
 

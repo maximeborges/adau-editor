@@ -324,7 +324,7 @@ impl App {
         ));
         let to = match &self.simulation.jack {
             Some(j) => format!("ports of client \"{}\": route them with qpwgraph, Helvum or pw-link", j.name),
-            None => out_dev.map_or("no audio output: scope and meters only".into(), |d| d.label),
+            None => out_dev.map_or("no audio output: scope only".into(), |d| d.label),
         };
         let mut msg = format!("Simulation playing at {} kHz ({to}).", rate as f32 / 1000.0);
         if rate != design_rate {

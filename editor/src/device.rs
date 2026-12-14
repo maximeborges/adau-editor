@@ -36,6 +36,22 @@ pub(crate) fn with_device<T>(
     }
 }
 
+/// What the connect-time read-back found: program RAM, parameter RAM (`None` if it couldn't be
+/// read) and the link they were read on.
+pub(crate) struct ProbeResult {
+    pub(crate) program: Vec<[u8; 5]>,
+    pub(crate) params: Option<Vec<[u8; 4]>>,
+    pub(crate) link: u64,
+}
+
+/// A finished Live push: the program now on the device, the link it was written on, and whether
+/// it went as a full download (`Some(why)`) rather than a parameter diff.
+pub(crate) struct LivePushed {
+    pub(crate) prog: compile::CompiledProgram,
+    pub(crate) link: u64,
+    pub(crate) full: Option<&'static str>,
+}
+
 /// Which explicit transfer is running.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum TransferKind {
@@ -244,6 +260,11 @@ impl App {
         matches!(self.connection, Connection::Sim(_))
     }
 
+    /// Id of the open device link (see [`Device::link_id`]); 0 when none is open.
+    pub(crate) fn device_link(&self) -> u64 {
+        self.dev.lock().unwrap_or_else(|e| e.into_inner()).as_deref().map_or(0, |d| d.link_id())
+    }
+
     /// True when device actions can be attempted: a USBi is plugged in, or a TCP board is configured
     /// (whether it answers is only known once we connect).
     pub(crate) fn device_available(&self) -> bool {
@@ -309,6 +330,8 @@ impl App {
                 if let Some(p) = self.flash_dl_prog.take() {
                     self.live_sig = Self::live_signature(&p);
                     self.live_pushed = Some(p);
+                    self.live_link = self.device_link();
+                    self.live_core = self.flash_dl_core.take();
                 }
                 if job.kind == TransferKind::Eeprom {
                     self.xfer.warning = None;
@@ -446,6 +469,7 @@ impl App {
         };
         self.flash_dl_ids = Some(self.nodes.iter().map(|n| n.id).collect());
         self.flash_dl_prog = Some(prog.clone()); // becomes the Live baseline on success
+        self.flash_dl_core = Some(self.hw.core_control() as u16);
         let op = format!("Downloading to DSP over {}", self.connection.label());
         self.start_flash(&op, TransferKind::Download, prog, |d, prog, hw, t| {
             d.download_live_tracked(&prog, &hw, t)?;
@@ -633,10 +657,17 @@ impl App {
                 match res {
                     Ok(pushed) => {
                         self.device_ok();
-                        self.live_pushed = Some(pushed);
+                        if pushed.full.is_some() {
+                            self.live_core = Some(self.hw.core_control() as u16);
+                        }
+                        self.live_pushed = Some(pushed.prog);
+                        self.live_link = pushed.link;
                         // These node IDs are now the ones running in RAM.
                         self.on_device = self.live_ids.iter().copied().collect();
-                        self.set_status("Live: pushed.");
+                        self.set_status(match pushed.full {
+                            Some(why) => format!("Live: pushed ({why})."),
+                            None => "Live: pushed.".into(),
+                        });
                     }
                     Err(e) => {
                         self.device_failed(&e);
@@ -739,6 +770,8 @@ impl App {
         let conn = self.connection.clone();
         let dev = self.dev.clone();
         let baseline = self.live_pushed.clone();
+        let baseline_link = self.live_link;
+        let core = self.live_core.unwrap_or(self.hw.core_control() as u16);
         let safeload = self.live_safeload;
         // Decide + message BEFORE moving into the thread so the status reads immediately.
         let full = match &baseline {
@@ -755,25 +788,36 @@ impl App {
             // Lock + reuse the ONE shared USBi handle so the push never races a flash or a meter
             // read for the device (opening/claiming from two threads at once fails).
             let res = with_device(&dev, &conn, |d| {
-                match &baseline {
-                    Some(prev) if cand.same_layout(prev) => {
+                // A re-opened link may have reset the DSP (a network bridge reloading its stored
+                // image): the baseline no longer describes it.
+                let same_link = d.link_id() == baseline_link;
+                let full = match &baseline {
+                    Some(prev) if cand.same_layout(prev) && same_link => {
                         // Coefficients-only change → param-RAM diff, through the safeload
-                        // registers (glitch-free, ≤5 words per audio frame) unless the user chose
-                        // direct writes. The core-control value is the one the download set.
+                        // registers unless the user chose direct writes: one transfer per batch,
+                        // and no filter's coefficients split across two (see `safeload::Groups`).
+                        // The core-control value is the one the download set.
                         let diff = cand.param_diff(prev);
                         if safeload {
-                            d.safeload_param_words(&diff, hw.core_control() as u16)?;
+                            d.safeload_param_words(&cand.safeload_batches(&diff), core)?;
                         } else {
                             d.write_param_words(&diff)?;
                         }
+                        None
                     }
-                    _ => {
-                        // First push / topology change → full live download (stops core, loads
-                        // RAM + registers, restarts).
+                    other => {
+                        // First push / topology change / new link → full live download (stops
+                        // core, loads RAM + registers, restarts).
                         d.download_live_with(&cand, &hw)?;
+                        Some(match other {
+                            Some(prev) if cand.same_layout(prev) => {
+                                "the connection was re-opened, so the design was downloaded again"
+                            }
+                            _ => "full download",
+                        })
                     }
-                }
-                Ok(cand.clone())
+                };
+                Ok(LivePushed { prog: cand.clone(), link: d.link_id(), full })
             });
             let _ = tx.send(res.map_err(|e| format!("{e}")));
         });
@@ -973,7 +1017,13 @@ impl App {
             let conn = self.connection.clone();
             let c = ctx.clone();
             std::thread::spawn(move || {
-                let res = with_device(&dev, &conn, |d| d.read_program_words(1024));
+                let res = with_device(&dev, &conn, |d| {
+                    let program = d.read_program_words(1024)?;
+                    // The coefficients the DSP runs may not be the document's (it may have booted
+                    // an image with other settings): Live diffs need the real ones.
+                    let params = d.read_param_words(1024).ok();
+                    Ok(ProbeResult { program, params, link: d.link_id() })
+                });
                 let _ = tx.send(res.map_err(|e| match e {
                     // No board answering is its own message, not a read-back limitation.
                     DeviceError::Usbi(sigma100::usbi::UsbiError::Nack { .. }) => e.to_string(),
@@ -995,12 +1045,15 @@ impl App {
                 self.probe_done = true;
                 self.probe_topo_sig = 0; // force a match check next
                 match res {
-                    Ok(words) => {
-                        self.dev_program = Some(words);
+                    Ok(r) => {
+                        self.dev_program = Some(r.program);
+                        self.dev_params = r.params;
+                        self.dev_link = r.link;
                         self.device_ok();
                     }
                     Err(e) => {
                         self.dev_program = None;
+                        self.dev_params = None;
                         self.set_status(e);
                     }
                 }
@@ -1024,12 +1077,25 @@ impl App {
                         // The DSP is already running exactly this graph.
                         self.on_device = self.nodes.iter().map(|n| n.id).collect();
                         if self.live_pushed.is_none() {
-                            self.live_sig = Self::live_signature(&cand);
-                            self.live_pushed = Some(cand);
-                            self.set_status(
-                                "Device is already running this program — Live available \
-                                           (no re-download needed).",
-                            );
+                            match &self.dev_params {
+                                // Its coefficients are whatever it booted with: diff against
+                                // those, so the first push writes every value that differs.
+                                Some(params) => {
+                                    let base = cand.with_param_words(params);
+                                    self.live_sig = Self::live_signature(&base);
+                                    self.live_pushed = Some(base);
+                                    self.live_link = self.dev_link;
+                                    self.live_core = None;
+                                    self.set_status(
+                                        "Device is already running this program — Live available \
+                                         (no re-download needed).",
+                                    );
+                                }
+                                None => self.set_status(
+                                    "Device is running this program, but its parameters couldn't be \
+                                     read back: Download (live) before going Live.",
+                                ),
+                            }
                         }
                     }
                 }
@@ -1165,6 +1231,7 @@ impl App {
         self.meters = false;
         // Re-probe (read back program RAM) on the next connection.
         self.dev_program = None;
+        self.dev_params = None;
         self.probe_done = false;
         self.probe_topo_sig = 0;
     }
@@ -1233,7 +1300,8 @@ impl App {
             .on_hover_text(
                 "Live tuning updates a block's values together within one audio sample, so a filter \
                  never runs half-updated. Turn off to write each value directly (e.g. if a programmer \
-                 clone misbehaves).",
+                 clone misbehaves): a filter then runs briefly with some new and some old values, \
+                 which can click or, for big changes, burst loudly.",
             )
             .changed()
         {
@@ -1775,6 +1843,160 @@ mod tests {
         let pushes = Arc::new(AtomicUsize::new(0));
         *app.dev.lock().unwrap() = Some(Box::new(SlowBoard { steps, fail_at, pushes: pushes.clone() }));
         pushes
+    }
+
+    /// A board that records what reaches it, on link `link` (changed by a test to mimic a
+    /// re-opened connection), whose RAM reads back as `program` / `params` (`None` = unreadable).
+    struct LinkBoard {
+        link: Arc<std::sync::atomic::AtomicU64>,
+        log: Arc<Mutex<Vec<String>>>,
+        program: Vec<[u8; 5]>,
+        params: Option<Vec<[u8; 4]>>,
+    }
+
+    impl Device for LinkBoard {
+        fn download_live_tracked(
+            &self,
+            _: &compile::CompiledProgram,
+            _: &HardwareConfig,
+            _: &Transfer,
+        ) -> Result<(), DeviceError> {
+            self.log.lock().unwrap().push("download".into());
+            Ok(())
+        }
+        fn write_eeprom_tracked(
+            &self,
+            _: &compile::CompiledProgram,
+            _: &HardwareConfig,
+            _: &Transfer,
+        ) -> Result<bool, DeviceError> {
+            Ok(true)
+        }
+        fn write_param_words(&self, w: &[(u16, [u8; 4])]) -> Result<(), DeviceError> {
+            self.log.lock().unwrap().push(format!("write {}", w.len()));
+            Ok(())
+        }
+        fn write_register(&self, _: u16, _: &[u8]) -> Result<(), DeviceError> {
+            Ok(())
+        }
+        fn safeload_param_words(
+            &self,
+            batches: &[sigma100::safeload::Batch],
+            _: u16,
+        ) -> Result<(), DeviceError> {
+            let sizes: Vec<String> = batches.iter().map(|b| b.len().to_string()).collect();
+            self.log.lock().unwrap().push(format!("safeload {}", sizes.join(",")));
+            Ok(())
+        }
+        fn read_words(&self, a: &[u16]) -> Result<Vec<[u8; 4]>, DeviceError> {
+            Ok(vec![[0; 4]; a.len()])
+        }
+        fn read_program_words(&self, n: usize) -> Result<Vec<[u8; 5]>, DeviceError> {
+            let mut p = self.program.clone();
+            p.resize(n, [0; 5]);
+            Ok(p)
+        }
+        fn read_param_words(&self, n: usize) -> Result<Vec<[u8; 4]>, DeviceError> {
+            let mut p = self.params.clone().ok_or_else(|| DeviceError::Invalid("no param read".into()))?;
+            p.resize(n, [0; 4]);
+            Ok(p)
+        }
+        fn link_id(&self) -> u64 {
+            self.link.load(Ordering::Relaxed)
+        }
+    }
+
+    /// Attach a [`LinkBoard`] on link 1 running `prog`'s program with all-zero parameters.
+    fn attach_link_board(
+        app: &mut App,
+        prog: &compile::CompiledProgram,
+        params: bool,
+    ) -> (Arc<std::sync::atomic::AtomicU64>, Arc<Mutex<Vec<String>>>) {
+        let link = Arc::new(std::sync::atomic::AtomicU64::new(1));
+        let log = Arc::new(Mutex::new(Vec::new()));
+        *app.dev.lock().unwrap() = Some(Box::new(LinkBoard {
+            link: link.clone(),
+            log: log.clone(),
+            program: prog.program_words_5b(),
+            params: params.then(|| vec![[0; 4]; 1024]),
+        }));
+        (link, log)
+    }
+
+    fn finish_push(app: &mut App) {
+        let t0 = Instant::now();
+        while app.poll_live_job() {
+            assert!(t0.elapsed() < Duration::from_secs(10), "push never finished");
+            std::thread::sleep(Duration::from_millis(2));
+        }
+    }
+
+    /// A Live push sends filter-aware safeload batches; once the link has been re-opened (the
+    /// board may have been reset), it downloads the whole design instead of a diff.
+    #[test]
+    fn live_push_keeps_filters_whole_and_redownloads_after_a_reconnect() {
+        let mut app = test_app("live-link");
+        let cand = app.compile_program().unwrap();
+        let (link, log) = attach_link_board(&mut app, &cand, true);
+        // The baseline holds zeros: every non-zero coefficient differs (the EQ's five among them).
+        app.live_pushed = Some(cand.with_param_words(&[[0; 4]; 1024]));
+        app.live_link = 1;
+        app.spawn_live_push(cand.clone());
+        finish_push(&mut app);
+        let groups = sigma100::safeload::Groups::from_program(&cand.program);
+        let diff = cand.param_diff(app.live_pushed.as_ref().unwrap());
+        assert!(diff.is_empty(), "the pushed program is the new baseline");
+        let sent = log.lock().unwrap().clone();
+        assert_eq!(sent.len(), 1);
+        let want = cand.safeload_batches(&cand.param_diff(&cand.with_param_words(&[[0; 4]; 1024])));
+        let sizes: Vec<String> = want.iter().map(|b| b.len().to_string()).collect();
+        assert_eq!(sent[0], format!("safeload {}", sizes.join(",")));
+        // Each changed filter's words are in one transfer.
+        let changed = cand.param_diff(&cand.with_param_words(&[[0; 4]; 1024]));
+        for &(a, _) in &changed {
+            let Some(g) = groups.group(a) else { continue };
+            let batch = want.iter().position(|b| b.iter().any(|w| w.0 == a)).unwrap();
+            for &(o, _) in changed.iter().filter(|w| groups.group(w.0) == Some(g)) {
+                assert!(want[batch].iter().any(|w| w.0 == o), "{a} and {o} split");
+            }
+        }
+
+        // The connection is re-opened: a change is now a full download, and the new link is kept.
+        link.store(2, Ordering::Relaxed);
+        app.live_pushed = Some(cand.with_param_words(&[[0; 4]; 1024]));
+        app.spawn_live_push(cand.clone());
+        finish_push(&mut app);
+        assert_eq!(log.lock().unwrap().last().map(String::as_str), Some("download"));
+        assert!(app.status.contains("re-opened"), "{}", app.status);
+        assert_eq!(app.live_link, 2);
+    }
+
+    /// A board already running the design is adopted with the coefficients it reports, not the
+    /// document's; without a parameter read-back it isn't adopted at all.
+    #[test]
+    fn a_running_program_is_adopted_with_the_boards_own_parameters() {
+        let ctx = egui::Context::default();
+        for readable in [true, false] {
+            let mut app = test_app("live-adopt");
+            let cand = app.compile_program().unwrap();
+            let (_, _) = attach_link_board(&mut app, &cand, readable);
+            let t0 = Instant::now();
+            while !app.probe_done || app.probe_job.is_some() {
+                app.probe_device(&ctx, true);
+                assert!(t0.elapsed() < Duration::from_secs(10), "probe never finished");
+                std::thread::sleep(Duration::from_millis(2));
+            }
+            app.probe_device(&ctx, true); // the match check
+            if readable {
+                let base = app.live_pushed.as_ref().expect("adopted");
+                assert!(base.param_words().iter().all(|(_, w)| *w == [0; 4]), "the board's zeros");
+                assert!(!cand.param_diff(base).is_empty(), "so the first push writes the design's values");
+                assert_eq!(app.live_link, 1);
+            } else {
+                assert!(app.live_pushed.is_none());
+                assert!(app.status.contains("couldn't be read back"), "{}", app.status);
+            }
+        }
     }
 
     /// Poll until the transfer finishes (bounded).

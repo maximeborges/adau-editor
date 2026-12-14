@@ -94,8 +94,19 @@ Registers and sequence (`engine/src/safeload.rs`, `Device::safeload_param_words`
 | DSP core control | `0x081C` | 2 | the running core value with **IST** (`0x0020`) set |
 
 Per batch of ≤ 5 words: slot `i` data, slot `i` address, …, then one core-control write with IST.
-The core value is the Hardware config's (`HardwareConfig::core_control`, `0x001C` by default, i.e.
-`0x003C` with IST): every other bit is kept. Only the slots written since the last transfer are
+The core value is the one the last download set (`HardwareConfig::core_control`, `0x001C` by
+default, i.e. `0x003C` with IST): every other bit is kept.
+
+**Batches never split a filter.** The DSP keeps running between two transfers (a batch takes
+~0.4 ms over 400 kHz I2C, longer over a network bridge), so a biquad whose coefficients straddled
+two batches would run meanwhile with new feedback coefficients next to old ones, which can be
+unstable: full-scale noise until the second batch lands and the filter recovers. The editor groups
+the changed words by the program itself (`safeload::Groups`): the coefficients multiplied into one
+accumulator chain, such as a biquad's B0…A2 or a crossover stage, go in the same transfer, and
+groups are packed up to five words a transfer. Only a group with more than five changed words (a
+wide mixer's gains, say) is split, in address order. `engine/tests/safeload_batches.rs` plays a
+gain change plus a low-pass moved from 5 kHz to 50 Hz through the simulator, one transfer at a time:
+cut in address order the output clips at full scale; grouped, it stays at the signal level. Only the slots written since the last transfer are
 copied, so a short batch leaves the other slots alone; IST clears itself. No wait is inserted
 between batches (SigmaStudio inserts none either): the transfer completes within one LRCLK (21 µs at
 48 kHz), and the next batch's first register write takes longer than that on any control-port
@@ -539,8 +550,14 @@ the 7-bit forms in `wValue`.)
   the safeload registers (`0x0810`–`0x0819`, then `0x081C`; see "Safeload" above), which works
   through any server that forwards writes. With **Board performs safeload** ticked in the connection
   window they go out instead as SigmaStudio's TCP drivers send them: writes to the parameter
-  addresses with `SL = 1`, leaving the safeload to the board. With safeload off: direct writes,
-  consecutive addresses coalesced into one frame.
+  addresses with `SL = 1`, leaving the safeload to the board, one frame per safeload batch (so a
+  board that safeloads each frame never splits a filter); a batch whose addresses aren't
+  consecutive can't be one frame and goes through the safeload registers instead. With safeload
+  off: direct writes, consecutive addresses coalesced into one frame.
+- **Re-opened connections**: a bridge may reset the DSP when its client disconnects (reloading its
+  stored image, say). Each stream has its own id (`SigmaTcp::link_id`); when Live finds the
+  connection was re-opened since its baseline was set, it downloads the design again instead of
+  sending a difference against RAM contents it can no longer vouch for.
 - **Meters / Analyze / Monitor**: reads (`0x0A`) of parameter / program RAM.
 - **Write EEPROM**: the self-boot image as writes to `CA = 0xA0`, where `AA` is the EEPROM byte
   address; frames never cross a 64-byte page. Then a read-back of the whole image (≤ 256-byte reads).
@@ -561,5 +578,6 @@ the 7-bit forms in `wValue`.)
   Answer `CA = 0xA0` reads from the stored copy so the editor can verify.
 - Reply to every read with the framing's reply header, status 0 on success.
 - Writes with `SL = 1` (only sent if the user ticks **Board performs safeload**): parameter words to
-  load glitch-free. Either do the safeload yourself (≤ 5 words per transfer through `0x0810`–`0x0819`
-  and the IST bit of `0x081C`, as above) or simply write them directly.
+  load glitch-free, at most five per frame, each frame one batch that must be applied in one
+  transfer. Either do the safeload yourself (the frame's words through `0x0810`–`0x0819`, then the
+  IST bit of `0x081C`, as above; don't re-split the frame) or simply write them directly.

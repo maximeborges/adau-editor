@@ -4,6 +4,7 @@
 
 use crate::compile::CompiledProgram;
 use crate::hardware::HardwareConfig;
+use crate::safeload;
 use crate::simdev::{SimBoard, SimDevice};
 use crate::tcp::{SigmaTcp, TcpConfig, TcpError};
 use crate::usbi::{Usbi, UsbiConfig, UsbiError};
@@ -184,11 +185,13 @@ pub trait Device: Send {
     fn write_param_words(&self, words: &[(u16, [u8; 4])]) -> Result<(), DeviceError>;
     /// Write `data` to the DSP control-port register `reg`.
     fn write_register(&self, reg: u16, data: &[u8]) -> Result<(), DeviceError>;
-    /// Write changed param-RAM words through the ADAU1701 safeload registers (glitch-free: each
-    /// batch of up to 5 words lands in one audio frame). `core` is the core-control value the DSP
-    /// is running with; it is rewritten with only the IST bit added. See [`crate::safeload`].
-    fn safeload_param_words(&self, words: &[(u16, [u8; 4])], core: u16) -> Result<(), DeviceError> {
-        for w in crate::safeload::plan(words, core).map_err(DeviceError::Invalid)? {
+    /// Write changed param-RAM words through the ADAU1701 safeload registers, one transfer per
+    /// batch (each ≤ 5 words, landing in one audio frame; build them with
+    /// [`crate::safeload::Groups::batches`] so no filter is split). `core` is the core-control
+    /// value the DSP is running with; it is rewritten with only the IST bit added. See
+    /// [`crate::safeload`].
+    fn safeload_param_words(&self, batches: &[safeload::Batch], core: u16) -> Result<(), DeviceError> {
+        for w in safeload::plan(batches, core).map_err(DeviceError::Invalid)? {
             self.write_register(w.reg, &w.data)?;
         }
         Ok(())
@@ -199,6 +202,12 @@ pub trait Device: Send {
     fn read_program_words(&self, count: usize) -> Result<Vec<[u8; 5]>, DeviceError>;
     /// Read back the first `count` param-RAM words.
     fn read_param_words(&self, count: usize) -> Result<Vec<[u8; 4]>, DeviceError>;
+    /// Id of the link to the DSP. When it changes, whatever was known about the DSP's RAM may be
+    /// stale (the board may have been reset in between). Constant for links whose re-opening
+    /// can't reset the DSP; SigmaTCP gives each stream its own ([`SigmaTcp::link_id`]).
+    fn link_id(&self) -> u64 {
+        0
+    }
 }
 
 impl Device for Usbi {
@@ -258,13 +267,25 @@ impl Device for SigmaTcp {
     fn write_register(&self, reg: u16, data: &[u8]) -> Result<(), DeviceError> {
         Ok(SigmaTcp::write_register(self, reg, data)?)
     }
-    fn safeload_param_words(&self, words: &[(u16, [u8; 4])], core: u16) -> Result<(), DeviceError> {
-        let plan = crate::safeload::plan(words, core).map_err(DeviceError::Invalid)?;
-        if self.config().server_safeload {
-            return Ok(self.write_param_words_server_safeload(words)?);
+    fn safeload_param_words(&self, batches: &[safeload::Batch], core: u16) -> Result<(), DeviceError> {
+        let plan = |b: &[safeload::Batch]| safeload::plan(b, core).map_err(DeviceError::Invalid);
+        if !self.config().server_safeload {
+            for w in plan(batches)? {
+                self.write_register(w.reg, &w.data)?;
+            }
+            return Ok(());
         }
-        for w in plan {
-            self.write_register(w.reg, &w.data)?;
+        // The server safeloads each frame on its own, so one frame carries one batch. A frame
+        // holds consecutive addresses only: a batch that isn't one run is safeloaded from here.
+        plan(batches)?; // validates every batch first
+        for batch in batches.iter().filter(|b| !b.is_empty()) {
+            if crate::usbi::coalesce_param_bursts(batch).len() == 1 {
+                self.write_param_words_server_safeload(batch)?;
+            } else {
+                for w in plan(std::slice::from_ref(batch))? {
+                    self.write_register(w.reg, &w.data)?;
+                }
+            }
         }
         Ok(())
     }
@@ -276,5 +297,8 @@ impl Device for SigmaTcp {
     }
     fn read_param_words(&self, count: usize) -> Result<Vec<[u8; 4]>, DeviceError> {
         Ok(SigmaTcp::read_param_words(self, count)?)
+    }
+    fn link_id(&self) -> u64 {
+        SigmaTcp::link_id(self)
     }
 }

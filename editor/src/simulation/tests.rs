@@ -138,7 +138,8 @@ fn simulation_mode_downloads_and_live_tunes_through_the_device_path() {
     assert!(cand.same_layout(&base), "a coefficient-only change");
     let diff = cand.param_diff(&base);
     let core = app.hw.core_control() as u16;
-    with_device(&app.dev, &app.connection, |d| d.safeload_param_words(&diff, core)).unwrap();
+    with_device(&app.dev, &app.connection, |d| d.safeload_param_words(&cand.safeload_batches(&diff), core))
+        .unwrap();
     let boosted = live_peak(&app);
     assert!((20.0 * (boosted / flat).log10() - 6.0).abs() < 0.2, "{flat} → {boosted}");
     // The connect-time program read-back recognises the running program.

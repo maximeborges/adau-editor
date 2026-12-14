@@ -526,9 +526,13 @@ panel says when the project differs from it. Opening a project never changes you
   stored permanently: a power cycle restores whatever the board boots from.
 - **Live** streams parameter changes to the running DSP as you edit (a fader drag is sent within
   ~50 ms). A value you type into a number field is applied only when you press Enter or leave
-  the field, so typing -30 over -20 never sends -3 on the way. It only turns on when the board is running exactly the current program, so press
-  Download first. Changing the schematic itself (adding, removing or rewiring cells) turns Live
-  off until you Download again. A project saved by an older version whose cells weren't placed in
+  the field, so typing -30 over -20 never sends -3 on the way. It only turns on when the board is
+  running exactly the current program, so press Download first; when you connect to a board
+  already running it, the editor reads its current values back and starts from those. Each
+  filter's coefficients are always updated together, so a change never leaves a filter
+  half-updated. Changing the schematic itself (adding, removing or rewiring cells) turns Live
+  off until you Download again. If the connection to a network bridge drops and comes back, the
+  next change downloads the whole design again, since the bridge may have reset the DSP. A project saved by an older version whose cells weren't placed in
   signal-flow order compiles to a different (corrected) program now, so it also needs one
   Download.
 - **Meters** shows live readback values (levels, the limiter's ratio and active flag) on the cells'

@@ -55,11 +55,13 @@ EEPROM programmer, so you can always restore the original program.
    while dragging are acceptable (direct writes), wrong levels or noise are not.
 3. Change a crossover frequency while playing pink noise. **Expect:** the response changes, no
    instability.
-4. Make a change that alters the program (add a cell) while Live is on. **Expect:** the editor falls
+4. With music playing and **Live** off, change a gain and move a filter from 5 kHz to 50 Hz, then
+   turn **Live** on (all the changes go out at once). **Expect:** no burst of noise.
+5. Make a change that alters the program (add a cell) while Live is on. **Expect:** the editor falls
    back to a full download, audio resumes with the new program.
-5. Watch the RAM state: after several minutes of tuning, **Download (live)** again and compare by ear
+6. Watch the RAM state: after several minutes of tuning, **Download (live)** again and compare by ear
    / by measurement. **Expect:** identical behaviour (no stale coefficients).
-6. Delay at 0: In → Delay (Reserve more: 480 samples) → DAC, Optimised compiler, Live on. Sweep
+7. Delay at 0: In → Delay (Reserve more: 480 samples) → DAC, Optimised compiler, Live on. Sweep
    the Delay from 10 ms down to 0 and back while playing a click track, with the dry input on
    another DAC. **Expect:** at 0 the output lines up with the dry signal (a wire), no re-download.
    Then switch to Compatible (or download a SigmaStudio build) at Delay 0. **Expected from the

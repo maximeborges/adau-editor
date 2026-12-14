@@ -210,8 +210,13 @@ impl Device for SimDevice {
     }
 
     /// Safeload = an atomic parameter update; the simulator applies writes between samples anyway.
-    fn safeload_param_words(&self, words: &[(u16, [u8; 4])], _core: u16) -> Result<(), DeviceError> {
-        self.0.write_params(words)
+    fn safeload_param_words(
+        &self,
+        batches: &[crate::safeload::Batch],
+        _core: u16,
+    ) -> Result<(), DeviceError> {
+        let words: Vec<(u16, [u8; 4])> = batches.iter().flatten().copied().collect();
+        self.0.write_params(&words)
     }
 
     fn read_words(&self, addrs: &[u16]) -> Result<Vec<[u8; 4]>, DeviceError> {
@@ -272,7 +277,7 @@ mod tests {
         // Live: the gain's parameter word.
         let q = gain_program(0.25);
         assert!(q.same_layout(&p));
-        dev.safeload_param_words(&q.param_diff(&p), 0x001C).unwrap();
+        dev.safeload_param_words(&q.safeload_batches(&q.param_diff(&p)), 0x001C).unwrap();
         assert_eq!(dac0(&board, 4, 0.5), word(0.125));
         // Read-backs mirror the loaded program and parameter RAM.
         let prog = dev.read_program_words(1024).unwrap();

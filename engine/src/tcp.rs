@@ -276,6 +276,15 @@ fn word_size(addr: u16) -> usize {
 pub struct SigmaTcp {
     stream: Mutex<Option<TcpStream>>,
     cfg: TcpConfig,
+    /// Id of the stream now open (a new one each time it is opened; see [`SigmaTcp::link_id`]).
+    link: std::sync::atomic::AtomicU64,
+}
+
+/// Source of stream ids, unique for the whole process.
+static NEXT_LINK: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+
+fn new_link_id() -> u64 {
+    NEXT_LINK.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
 }
 
 /// Open a stream to the server described by `cfg` (and send the registration packet if set).
@@ -305,12 +314,19 @@ fn open_stream(cfg: &TcpConfig) -> Result<TcpStream, TcpError> {
 /// Connect to the server described by `cfg`.
 pub fn connect(cfg: TcpConfig) -> Result<SigmaTcp, TcpError> {
     let stream = open_stream(&cfg)?;
-    Ok(SigmaTcp { stream: Mutex::new(Some(stream)), cfg })
+    Ok(SigmaTcp { stream: Mutex::new(Some(stream)), cfg, link: new_link_id().into() })
 }
 
 impl SigmaTcp {
     pub fn config(&self) -> &TcpConfig {
         &self.cfg
+    }
+
+    /// Id of the current connection: it changes whenever the stream is re-opened (after an I/O
+    /// error). A server may reset the DSP when a client goes away (an ESP32 bridge reloads its
+    /// stored image, say), so what the DSP holds is only known for the connection it was written on.
+    pub fn link_id(&self) -> u64 {
+        self.link.load(std::sync::atomic::Ordering::Relaxed)
     }
 
     /// Whether the stream is open (it is dropped after an I/O error and re-opened on the next use).
@@ -324,6 +340,7 @@ impl SigmaTcp {
         let mut guard = self.stream.lock().unwrap_or_else(|e| e.into_inner());
         if guard.is_none() {
             *guard = Some(open_stream(&self.cfg)?);
+            self.link.store(new_link_id(), std::sync::atomic::Ordering::Relaxed);
         }
         let res = f(guard.as_ref().expect("just opened"));
         if res.as_ref().is_err_and(TcpError::breaks_stream) {

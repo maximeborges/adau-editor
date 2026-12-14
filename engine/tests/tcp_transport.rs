@@ -482,12 +482,15 @@ fn late_reply_does_not_desync_the_stream() {
     c.send_registration = false;
     c.io_timeout = Duration::from_millis(200);
     let dev = tcp::connect(c).unwrap();
+    let first = dev.link_id();
     let err = dev.read_words(&[0]).unwrap_err();
     assert!(err.to_string().contains("timed out"), "{err}");
     assert!(!dev.is_connected(), "a timed-out stream is dropped");
     std::thread::sleep(Duration::from_millis(600)); // the late reply has been sent by now
     assert_eq!(dev.read_words(&[0]).unwrap(), vec![[0x11; 4]], "fresh connection, fresh reply");
     assert_eq!(*conns.lock().unwrap(), 2);
+    // The server may have reset the DSP in between: the new stream is a new link.
+    assert_ne!(dev.link_id(), first);
 }
 
 #[test]
@@ -542,10 +545,11 @@ fn explicit_safeload(framing: Framing) {
     let dev: Box<dyn Device> = Connection::Tcp(c).open().unwrap();
     let words: Vec<(u16, [u8; 4])> =
         (0..7u16).map(|i| (0x20 + i, (0x0080_0000 + i as u32).to_be_bytes())).collect();
-    dev.safeload_param_words(&words, 0x001C).unwrap();
+    let batches: Vec<_> = words.chunks(5).map(<[_]>::to_vec).collect();
+    dev.safeload_param_words(&batches, 0x001C).unwrap();
     settle();
     let m = st.lock().unwrap();
-    let expected: Vec<Vec<u8>> = sigma100::safeload::plan(&words, 0x001C)
+    let expected: Vec<Vec<u8>> = sigma100::safeload::plan(&batches, 0x001C)
         .unwrap()
         .iter()
         .map(|w| tcp::encode_write(framing, false, 0, DSP, w.reg, &w.data))
@@ -568,7 +572,8 @@ fn safeload_through_registers_extended() {
 }
 
 /// SigmaStudio's own TCP safeload: a param write with the frame's safeload byte set (the server
-/// does the safeload), consecutive words coalesced.
+/// does the safeload), one frame per batch. A batch whose words aren't consecutive can't be one
+/// frame, so it is safeloaded through the registers instead (one IST), never split across frames.
 #[test]
 fn server_safeload_sets_the_frame_flag() {
     let (port, st) = spawn_mock(Framing::Classic, Reply::Normal);
@@ -576,17 +581,27 @@ fn server_safeload_sets_the_frame_flag() {
     c.send_registration = false;
     c.server_safeload = true;
     let dev: Box<dyn Device> = Connection::Tcp(c).open().unwrap();
-    dev.safeload_param_words(&[(2, [0, 0, 0, 2]), (1, [0, 0, 0, 1]), (9, [0, 0, 0, 9])], 0x001C).unwrap();
+    let split = vec![(4, [0, 0, 0, 4]), (6, [0, 0, 0, 6])];
+    dev.safeload_param_words(
+        &[vec![(1, [0, 0, 0, 1]), (2, [0, 0, 0, 2])], vec![(9, [0, 0, 0, 9])], split.clone()],
+        0x001C,
+    )
+    .unwrap();
     settle();
     let m = st.lock().unwrap();
-    assert_eq!(
-        m.frames,
-        vec![
-            tcp::encode_write(Framing::Classic, true, 0, DSP, 1, &[0, 0, 0, 1, 0, 0, 0, 2]),
-            tcp::encode_write(Framing::Classic, true, 0, DSP, 9, &[0, 0, 0, 9]),
-        ]
+    let mut want = vec![
+        tcp::encode_write(Framing::Classic, true, 0, DSP, 1, &[0, 0, 0, 1, 0, 0, 0, 2]),
+        tcp::encode_write(Framing::Classic, true, 0, DSP, 9, &[0, 0, 0, 9]),
+    ];
+    want.extend(
+        sigma100::safeload::plan(&[split], 0x001C)
+            .unwrap()
+            .iter()
+            .map(|w| tcp::encode_write(Framing::Classic, false, 0, DSP, w.reg, &w.data)),
     );
+    assert_eq!(m.frames, want);
     assert_eq!(m.frames[0][1], 1, "safeload byte");
+    assert_eq!(m.safeloads, 1, "the non-consecutive batch: one register safeload");
 }
 
 #[test]
@@ -595,7 +610,7 @@ fn safeload_outside_parameter_ram_is_rejected_before_sending() {
     let mut c = cfg(port, Framing::Classic);
     c.send_registration = false;
     let dev: Box<dyn Device> = Connection::Tcp(c).open().unwrap();
-    assert!(dev.safeload_param_words(&[(0x0400, [0; 4])], 0x001C).is_err());
+    assert!(dev.safeload_param_words(&[vec![(0x0400, [0; 4])]], 0x001C).is_err());
     settle();
     assert!(st.lock().unwrap().frames.is_empty());
 }
@@ -605,7 +620,7 @@ fn safeload_outside_parameter_ram_is_rejected_before_sending() {
 #[test]
 fn usbi_safeload_payloads() {
     let cfg = sigma100::usbi::UsbiConfig::default();
-    let plan = sigma100::safeload::plan(&[(0x0005, [0x00, 0x80, 0x00, 0x00])], 0x001C).unwrap();
+    let plan = sigma100::safeload::plan(&[vec![(0x0005, [0x00, 0x80, 0x00, 0x00])]], 0x001C).unwrap();
     let payloads: Vec<Vec<u8>> = plan
         .iter()
         .map(|w| sigma100::usbi::build_write_payload(&cfg, cfg.i2c_addr_dsp, w.reg, &w.data))

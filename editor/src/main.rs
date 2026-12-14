@@ -360,6 +360,12 @@ struct App {
     /// full download while Live). `param_diff`/`same_layout` are computed against this. `None` until
     /// the first push in a Live session (or after a device drop) — that first push is a full download.
     live_pushed: Option<compile::CompiledProgram>,
+    /// The device link `live_pushed` was established on ([`sigma100::device::Device::link_id`]):
+    /// once the link changes, the DSP may have been reset, so the next push is a full download.
+    live_link: u64,
+    /// The core-control value the DSP runs with, when known (set by a download); the safeload IST
+    /// write rewrites it. `None` = the document's.
+    live_core: Option<u16>,
     /// The most recent freshly-compiled candidate awaiting a push (set when the design changes).
     live_pending: Option<compile::CompiledProgram>,
     /// Compile signature (hash of program + params) of the last candidate we noticed — so we only
@@ -371,7 +377,7 @@ struct App {
     /// In-flight live-push result channel: `Ok(Some(pushed))` on success (the program now on the
     /// device, to diff future edits against), `Ok(None)` shouldn't occur, `Err(msg)` on failure.
     /// Separate from `flash` so a full explicit Download/EEPROM and a live push never alias.
-    live_job: Option<std::sync::mpsc::Receiver<Result<compile::CompiledProgram, String>>>,
+    live_job: Option<std::sync::mpsc::Receiver<Result<device::LivePushed, String>>>,
     /// Node IDs whose program+params are actually loaded in the device's RAM right now (updated on
     /// each successful RAM write: the one-shot Download, or a Live full-download / param-diff push).
     /// A node not in this set (e.g. just added) is NOT "live" until the next download completes.
@@ -384,12 +390,18 @@ struct App {
     /// The program a one-shot Download is loading; on success it becomes the Live baseline
     /// (`live_pushed`) so subsequent param edits stream as diffs against it. `None` for EEPROM.
     flash_dl_prog: Option<compile::CompiledProgram>,
+    /// The core-control value that download sets (becomes `live_core`).
+    flash_dl_core: Option<u16>,
     /// Program RAM read back from the DSP once per connection (a worker reads it via
     /// `read_program_words`). Used to detect whether the device is ALREADY running the current graph
     /// — if so we adopt it as the Live baseline with no re-download. `None` = not read / read failed.
     dev_program: Option<Vec<[u8; 5]>>,
+    /// The parameter RAM read back with `dev_program` (`None` if it couldn't be read), and the link
+    /// both were read on: adopting the running program as the Live baseline needs both.
+    dev_params: Option<Vec<[u8; 4]>>,
+    dev_link: u64,
     /// The in-flight program-RAM read-back worker.
-    probe_job: Option<std::sync::mpsc::Receiver<Result<Vec<[u8; 5]>, String>>>,
+    probe_job: Option<std::sync::mpsc::Receiver<Result<device::ProbeResult, String>>>,
     /// Whether a read-back has been attempted for the current connection (so we probe once, not every
     /// frame — even if it failed). Reset when the device drops.
     probe_done: bool,
@@ -505,6 +517,8 @@ impl App {
             live: false,
             live_safeload: load_live_safeload(),
             live_pushed: None,
+            live_link: 0,
+            live_core: None,
             live_pending: None,
             live_sig: 0,
             live_dirty_since: None,
@@ -512,7 +526,10 @@ impl App {
             flash_dl_ids: None,
             live_ids: Vec::new(),
             flash_dl_prog: None,
+            flash_dl_core: None,
             dev_program: None,
+            dev_params: None,
+            dev_link: 0,
             probe_job: None,
             probe_done: false,
             probe_topo_sig: 0,

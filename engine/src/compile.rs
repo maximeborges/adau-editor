@@ -1474,6 +1474,26 @@ impl CompiledProgram {
     /// PRECONDITION: `self.same_layout(prev)` — the addresses line up one-to-one. If the layout
     /// differs this still returns something sensible (all of `self`'s changed words) but the caller
     /// should have taken the full-download path instead.
+    /// This program with the parameter RAM a device reports (`words[addr]`, e.g. from
+    /// [`crate::device::Device::read_param_words`]) in place of its own values: the baseline for
+    /// Live diffs when the DSP runs this program with coefficients of its own. Addresses beyond
+    /// `words` keep their compiled value.
+    pub fn with_param_words(&self, words: &[[u8; 4]]) -> CompiledProgram {
+        let mut p = self.clone();
+        for (addr, v) in &mut p.params {
+            if let Some(w) = words.get(*addr as usize) {
+                *v = Q5_23(i32::from_be_bytes(*w));
+            }
+        }
+        p
+    }
+
+    /// The safeload transfers that write `words` (a [`CompiledProgram::param_diff`]) without
+    /// splitting a filter's coefficients across two transfers (see [`crate::safeload::Groups`]).
+    pub fn safeload_batches(&self, words: &[(u16, [u8; 4])]) -> Vec<crate::safeload::Batch> {
+        crate::safeload::Groups::from_program(&self.program).batches(words)
+    }
+
     pub fn param_diff(&self, prev: &CompiledProgram) -> Vec<(u16, [u8; 4])> {
         use std::collections::HashMap;
         let old: HashMap<u16, [u8; 4]> = prev.param_words().into_iter().collect();

@@ -112,7 +112,7 @@ jobs:
     needs: version
     # Native arm64 runner. The app is ad-hoc signed only (no Apple developer ID, not notarised):
     # Gatekeeper blocks it until the user allows it (see README, Getting started).
-    runs-on: macos-14
+    runs-on: macos-latest # Apple Silicon
     env:
       # Same minimum as Info.plist's LSMinimumSystemVersion.
       MACOSX_DEPLOYMENT_TARGET: "11.0"

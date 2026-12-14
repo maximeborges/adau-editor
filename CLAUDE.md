@@ -67,7 +67,9 @@ RUSTDOCFLAGS="-D warnings" cargo doc --workspace --no-deps --locked
 - CI (GitHub Actions) runs fmt, clippy, rustdoc, tests (without the RE repo), `cargo deny` and a
   `THIRD-PARTY-LICENSES.md` freshness check. After a dependency change:
   `cargo about generate --locked --fail -o THIRD-PARTY-LICENSES.md about.hbs`.
-- Simulation diagnostics and the live JACK test are opt-in (`#[ignore]`, `ADAU_TEST_JACK=1`).
+- Simulation diagnostics, the live JACK test (`ADAU_TEST_JACK=1`) and the real-time playback test
+  (`live_path_plays_what_the_offline_render_does`, flaky on shared CI runners; the pre-push hook
+  runs it) are opt-in (`#[ignore]`).
 - **Examples**: `examples/*.adauproj` are hand-edited (layout, wire routes) and embedded; File ▸
   Examples opens them. Each has a builder in `editor/src/demos.rs` and the tests check the file
   compiles to exactly what its builder makes, so a design change goes in both.

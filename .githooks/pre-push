@@ -57,6 +57,11 @@ if [ "${ADAU_PREPUSH_TESTS:-0}" = 1 ]; then
         printf 'pre-push: cargo test --workspace (oracles from %s)\n' "$re_dir" >&2
         cargo test --workspace --locked --quiet ||
             fail "tests failed (see above)" "cargo test --workspace"
+        # Real-time playback against the wall clock: ignored in CI, where shared runners drop
+        # samples, so it runs here.
+        cargo test -p adau-editor --locked --quiet live_path_plays -- --ignored ||
+            fail "the real-time playback test failed (see above)" \
+                "cargo test -p adau-editor live_path_plays -- --ignored"
     else
         printf 'pre-push: ADAU_PREPUSH_TESTS=1 but no RE repo at %s; tests skipped\n' "$re_dir" >&2
     fi

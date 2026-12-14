@@ -275,6 +275,8 @@ fn live_play(
 /// channels, nothing dropped), for a small device period and for a large one (some ALSA /
 /// PipeWire devices hand out callbacks of thousands of frames) — the 2-way example, 1 kHz in.
 #[test]
+#[ignore = "real time against the wall clock: drops samples on loaded machines (shared CI runners); \
+            the pre-push hook runs it"]
 fn live_path_plays_what_the_offline_render_does() {
     let (mut app, cfg) = test_app("livepath");
     crate::demos::gpio_two_way_switch(&mut app);

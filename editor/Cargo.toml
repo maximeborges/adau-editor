@@ -46,6 +46,10 @@ rtrb = "0.4.1"
 # neither JACK nor pipewire-jack is installed.
 [target.'cfg(target_os = "linux")'.dependencies]
 jack = { version = "0.14.0", default-features = false, features = ["dynamic_loading"] }
+# Wayland title bar: GNOME draws none, so winit draws it in the window. Its default is a bare
+# fallback frame (drag and buttons only); the Adwaita-style one also maximises on a title-bar
+# double-click, as native GNOME windows do. Same winit as eframe's, only this feature added.
+winit = { version = "0.30.13", default-features = false, features = ["wayland-csd-adwaita"] }
 
 # Device ▸ USBi driver (Windows): SetupAPI to switch the USBi between WinUSB and SigmaStudio's
 # driver, ShellExecuteEx to run that elevated; the registry for Help ▸ About's Windows version. Same windows-sys as nusb/eframe already pull in.

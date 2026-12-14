@@ -47,8 +47,8 @@ New here? Read the **[user guide](docs/USER-GUIDE.md)**; all documentation is in
   - *Live tuning* (experimental): parameter edits stream to the running DSP through the ADAU1701's
     safeload registers as you drag.
   - *Meters* (Simulation only for now): live readback values (levels, limiter state) on the
-    schematic. They are turned off with a real board for now: the ADAU1701's data RAM isn't readable from the
-    control port ([plan](docs/internals/LIVE-READBACK-PLAN.md)).
+    schematic. They are turned off with a real board for now: the ADAU1701's data RAM isn't
+    readable from the control port ([plan](docs/internals/LIVE-READBACK-PLAN.md)).
   - *Program read-back* (experimental): recognise the program already running on the DSP.
   - *Write EEPROM* (experimental): persistent self-boot image. The image is byte-identical to
     SigmaStudio's for a reference project, but writing it with adau-editor hasn't been confirmed on

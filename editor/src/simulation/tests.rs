@@ -357,3 +357,20 @@ fn port_rings_carry_each_channel_on_its_own_port() {
     app.set_simulation(false);
     let _ = std::fs::remove_dir_all(cfg);
 }
+
+/// Audio handles stay on the thread that opened them and go when their key is dropped there.
+#[test]
+fn kept_audio_lives_until_its_key_drops_on_its_thread() {
+    struct Flag(Arc<std::sync::atomic::AtomicBool>);
+    impl Drop for Flag {
+        fn drop(&mut self) {
+            self.0.store(true, Ordering::SeqCst);
+        }
+    }
+    let dropped = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let kept = runtime::KeptAudio::keep(vec![Box::new(Flag(dropped.clone()))]);
+    assert!(kept.alive());
+    assert!(!dropped.load(Ordering::SeqCst));
+    drop(kept);
+    assert!(dropped.load(Ordering::SeqCst));
+}

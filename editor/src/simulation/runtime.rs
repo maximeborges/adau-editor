@@ -191,13 +191,59 @@ impl AudioIo {
     }
 }
 
+/// Audio streams / a JACK client kept alive on the thread that opened them.
+///
+/// cpal streams are `!Send`, but the editor state that owns the [`Runtime`] is shared with the
+/// pop-out windows (`Arc<Mutex<App>>`, see `popout.rs`) and so must be `Send`. The handles therefore
+/// stay in a thread-local table of the opening thread (the UI thread: eframe runs every pass there)
+/// and this is only a key into it. Dropping it on that thread drops the handles; dropped on another
+/// thread it can't reach them, and they live until the opening thread ends (never the case in the
+/// editor, where all editor state is used on the UI thread).
+pub(crate) struct KeptAudio {
+    key: u64,
+    thread: std::thread::ThreadId,
+}
+
+thread_local! {
+    static KEPT_AUDIO: std::cell::RefCell<HashMap<u64, Vec<Box<dyn std::any::Any>>>> =
+        std::cell::RefCell::new(HashMap::new());
+}
+
+impl KeptAudio {
+    /// Keep `audio` alive on this thread until the returned key is dropped.
+    pub(crate) fn keep(audio: Vec<Box<dyn std::any::Any>>) -> KeptAudio {
+        static NEXT: AtomicU64 = AtomicU64::new(0);
+        let key = NEXT.fetch_add(1, Ordering::Relaxed);
+        KEPT_AUDIO.with(|k| k.borrow_mut().insert(key, audio));
+        KeptAudio { key, thread: std::thread::current().id() }
+    }
+
+    /// Whether this thread still holds the handles.
+    #[cfg(test)]
+    pub(crate) fn alive(&self) -> bool {
+        KEPT_AUDIO.with(|k| k.borrow().contains_key(&self.key))
+    }
+}
+
+impl Drop for KeptAudio {
+    fn drop(&mut self) {
+        if std::thread::current().id() != self.thread {
+            return;
+        }
+        // Take the handles out first: dropping a stream must not run inside the table's borrow.
+        // `try_with`: the table may already be gone while the thread is exiting.
+        let audio = KEPT_AUDIO.try_with(|k| k.borrow_mut().remove(&self.key)).ok().flatten();
+        drop(audio);
+    }
+}
+
 /// A running real-time simulation (thread + audio streams). Dropping it stops everything.
 pub(crate) struct Runtime {
     pub(crate) shared: Arc<Shared>,
     thread: Option<std::thread::JoinHandle<()>>,
     /// The audio streams / JACK client feeding the rings: alive while playing, dropped after the
-    /// thread has stopped.
-    _audio: Vec<Box<dyn std::any::Any>>,
+    /// thread has stopped (fields drop after `Drop::drop` has joined it).
+    _audio: KeptAudio,
 }
 
 impl Drop for Runtime {
@@ -231,7 +277,7 @@ impl Runtime {
             .name("dsp-simulation".into())
             .spawn(move || run(board, sh, rate, io, record, clips))
             .ok();
-        Runtime { shared, thread, _audio: audio }
+        Runtime { shared, thread, _audio: KeptAudio::keep(audio) }
     }
 }
 

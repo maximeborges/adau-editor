@@ -463,6 +463,8 @@ pub(crate) fn active_speaker_3way(app: &mut App) {
     x.set_corner(0, false, 300.0);
     x.set_corner(1, false, 3000.0);
     x.bands[2].gain_db = -2.0;
+    // As a crossover grown to 3 ways in the panel: phase aligned, so the bands add up flat.
+    x.phase_aligned = true;
     let xo = native(app, NativeBlock::Crossover(x), "Crossover", 400.0, Y);
     for ch in 0..2 {
         wire(app, (inp, ch), (eq, ch));

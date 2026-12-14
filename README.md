@@ -12,7 +12,7 @@ SigmaStudio for interoperability, checks its output **byte-for-byte** against Si
 > (marked *experimental*, see the [hardware test plan](docs/HARDWARE-TEST-PLAN.md)). Always do a
 > **Download (live)** before the first **Write EEPROM** on a board, and please report what works.
 
-![adau-editor with a 2-way crossover project](docs/img/overview.png)
+![Opening the 3-way speaker example, shaping its EQ, tuning the crossover, time-aligning the tweeter and compiling](docs/img/demo.gif)
 
 ## Install
 

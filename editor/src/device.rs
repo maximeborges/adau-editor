@@ -1985,7 +1985,9 @@ mod tests {
         finish(&mut app);
         assert!(app.status.contains("Download cancelled — DSP stopped; download again"), "{}", app.status);
         assert!(app.live_pushed.is_none() && app.on_device.is_empty(), "nothing is known to run");
-        // A complete download adopts the program again.
+        // A complete download adopts the program again (a short board: 400 steps of a few ms take
+        // over 10 s on a loaded macOS runner, whose sleeps overshoot).
+        attach(&mut app, 4, None);
         app.download_live();
         finish(&mut app);
         assert!(app.live_pushed.is_some(), "{}", app.status);
@@ -2006,7 +2008,7 @@ mod tests {
 
         // Cancelled before the first block: the previous program is untouched.
         let mut app = test_app("dl-cancel-early");
-        attach(&mut app, 400, None);
+        attach(&mut app, 4, None); // cancelled before its first step: the length doesn't matter
         app.download_live();
         finish(&mut app);
         let before = app.live_pushed.clone().expect("downloaded");

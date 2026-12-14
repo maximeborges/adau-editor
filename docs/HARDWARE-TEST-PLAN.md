@@ -48,8 +48,8 @@ restore the original program.
 | 4 | Music playing, **Live** off: change a gain, move a filter 5 kHz → 50 Hz, then **Live** on (all at once) | No burst of noise |
 | 5 | Change the program (add a cell) with Live on | Falls back to a full download; audio resumes with the new program |
 | 6 | After several minutes of tuning, **Download (live)** again; compare by ear / measurement | Identical (no stale coefficients) |
-| 7 | In → Delay (Reserve more: 480 samples) → DAC, Optimised, Live on, dry input on another DAC; sweep 10 ms → 0 → back on a click track | At 0 the output lines up with the dry signal (a wire), no re-download |
-| 7b | Same at Delay 0 in Compatible (or a SigmaStudio build) | **From the simulator, unconfirmed:** not the input, but a neighbouring cell's samples or the input ~43 ms (2045 samples) late, depending on layout |
+| 7 | In → Delay (Reserve more: 480 samples) → DAC, default compiler, Live on, dry input on another DAC; sweep 10 ms → 0 → back on a click track | At 0 the output lines up with the dry signal (a wire), no re-download |
+| 7b | Same at Delay 0 keeping SigmaStudio's parameter addresses (or a SigmaStudio build) | **From the simulator, unconfirmed:** not the input, but a neighbouring cell's samples or the input ~43 ms (2045 samples) late, depending on layout |
 
 ## 4. Meters (readback)
 
@@ -136,9 +136,9 @@ one with the NOP that clears it.
 7. **Record** per rule whether the hazardous variant misbehaves. A rule found unnecessary stays
    enforced (SigmaStudio enforces it), but it matters for code the editor generates. The slew rule
    (AD1940 cells only) can't be tested on an ADAU1701.
-8. **Whole designs with NOPs removed** (**Tools ▸ Compiler ▸ Optimised + Remove redundant NOPs**,
+8. **Whole designs with NOPs removed** (**Tools ▸ Compiler ▸ Remove redundant NOPs**,
    [OPTIMISER.md](internals/OPTIMISER.md#nop-elision-opt-in)). This decides whether the option goes
-   on by default. For each shipped example, download the elided and the plain Optimised program in
+   on by default. For each shipped example, download the elided and the plain default program in
    turn (the status line shows the NOP count) and compare the DAC outputs on the same input:
 
    | Example | NOPs removed |
@@ -161,7 +161,7 @@ one with the NOP that clears it.
 
 ## 10. Native blocks: simulator assumptions
 
-Behaviours only modelled in the simulator. Optimised mode, the native block alone between an input
+Behaviours only modelled in the simulator. Default compiler, the native block alone between an input
 and a DAC.
 
 | # | Assumption | Action | Expect / record |
@@ -170,7 +170,7 @@ and a DAC.
 | 2 | **Clipper comparison** (`Native.Clipper`, `HardClipNewAlg`'s code): signed compare, positive half only | Full-scale sine, threshold −6 dB, both halves on a scope | Record whether the negative half is clipped too |
 | 3 | **Fractional delay control** (`MultCtrlFracDelGrow*`, not yet native): `x` on an `N`-sample line ≈ `x·N/100` samples | Setting 2.0 on a short line, measure a click's delay | Record the delay in samples |
 | 4 | **Write-first Delay at 0** (`Native.Delay`, 0 samples) | Null test against a direct connection | A wire |
-| 5 | **GPIO output** (`Native.GpioOut`, `Native.SignalDetect` with a GPIO): no catalog cell writes `regout[GPIO_n]`, so instruction and meaning are ours; 1.0 (`0x0800000`) = high, 0 = low | MP4 = **GPIO output** (hardware settings); GpioOut on MP4, **compare** on (threshold 0.5), fed by a DC block; download (Compatible or Optimised, both compile the block); meter or LED on MP4 | High at DC 1.0, low at 0, toggling live past 0.5 |
+| 5 | **GPIO output** (`Native.GpioOut`, `Native.SignalDetect` with a GPIO): no catalog cell writes `regout[GPIO_n]`, so instruction and meaning are ours; 1.0 (`0x0800000`) = high, 0 = low | MP4 = **GPIO output** (hardware settings); GpioOut on MP4, **compare** on (threshold 0.5), fed by a DC block; download (either compiler setting, both compile the block); meter or LED on MP4 | High at DC 1.0, low at 0, toggling live past 0.5 |
 | 5b | (same) | Compare off: DC words 1 LSB (`0x0000001`), 0.25, −1.0, 15.99; scope a 1 kHz square through the block | Record which drive the pin high (bits the core uses), and whether the pin follows within one sample or latches later |
 | 6 | **Signal detect on a GPIO**: `Native.SignalDetect` (−60 dB, Duration 0.05) driving MP4 | Music, then stop | Low with music; high after ~`4.33 · 0.05 · fs / 2` samples (≈ 0.11 s at 48 kHz); low again at once on sound |
 | 7 | **GPIO input levels and codes** (`Native.GpioIn`): high pin = 1.0, block tests non-zero only (as SigmaStudio's LBuffer) | GpioIn **code** on MP2 + MP3 feeding a Mux select pin | Each switch combination selects its source (as 5.2, without the SigmaStudio chain) |

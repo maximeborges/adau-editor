@@ -302,9 +302,9 @@ impl App {
             .map(|i| HwNote {
                 nodes: vec![i],
                 text: format!(
-                    "{} (#{}) is set to 0 samples, which isn't a pass-through with the Compatible \
-                     compiler (it plays stale samples); use the Optimised compiler or a delay of at \
-                     least 1 sample",
+                    "{} (#{}) is set to 0 samples, which isn't a pass-through while keeping \
+                     SigmaStudio's parameter addresses (it plays stale samples); untick that (Tools ▸ \
+                     Compiler) or use a delay of at least 1 sample",
                     self.nodes[i].title(),
                     self.nodes[i].id
                 ),

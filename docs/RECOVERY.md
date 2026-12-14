@@ -36,7 +36,7 @@ identical code) may come back as a sibling class with the same behaviour.
 
 ### Native blocks
 
-Programs from native blocks (Optimised mode) are recognised too. Each native class is probed at
+Programs from native blocks (the default compiler) are recognised too. Each native class is probed at
 representative settings: 1 to 8 channels, EQs of 1 to 10 bands in both precisions, crossovers of 2
 to 6 ways (folded or not), mixers with Mix, Select, Crossfade and Route outputs up to 8 × 8, every
 compressor, envelope, comparator and source variant.
@@ -65,7 +65,7 @@ compressor, envelope, comparator and source variant.
 - **Limits**:
   - EQs over 10 bands: several native readings of up to 10 bands.
   - Mixers beyond 8 × 8: only as SigmaStudio cells where the code coincides.
-  - NOP elision (Optimised, opt-in): words around removed NOPs are unexplained. Crossovers keep all
+  - NOP elision (opt-in): words around removed NOPs are unexplained. Crossovers keep all
     their NOPs, so they still read back.
 
 Monitor needs nothing special for native blocks: a multi-channel block declares each coefficient once

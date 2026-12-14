@@ -749,7 +749,7 @@ mod tests {
         assert!(!app.elide_nops && !app.status.contains("NOPs removed"), "{}", app.status);
         app.elide_nops = true;
         app.compile();
-        assert!(app.status.contains("; 4 NOPs removed"), "{}", app.status);
+        assert!(app.status.contains("(4 NOPs removed)"), "{}", app.status);
         let back = project::ProjectFile::from_bytes(&app.to_doc().to_bytes()).unwrap();
         assert!(back.elide_nops);
         app.compiler = CompilerMode::Compatible;

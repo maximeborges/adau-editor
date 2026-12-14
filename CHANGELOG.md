@@ -15,10 +15,10 @@ First public release.
   clipboard, favorites, search, multi-corner wire routes
 - **Native blocks**: gain (volume, mute, polarity), parametric EQ, first-order filters, crossover
   (2 to 6 ways, optionally phase-aligned), mixer / router with matrix editor (replaces mixers,
-  crossfades, muxes, demuxes), delay (0 samples a true pass-through in Optimised mode),
+  crossfades, muxes, demuxes), delay (0 samples a true pass-through),
   compressor / limiter / gate with curve editor, signal generators, control and I/O blocks
 - Native blocks: any channel count, simulator-checked against the SigmaStudio cells they replace,
-  compiled to those cells in Compatible mode
+  compiled to those cells when keeping SigmaStudio's parameter addresses
 - **Settings panels for every cell**: SigmaStudio's controls, units, ranges and formulas; raw
   coefficients under "Advanced"
 - **Filter design** with live plots (magnitude, optional phase, crossover sum): crossovers
@@ -32,8 +32,10 @@ First public release.
 - **Compiler**: 1024-word program, parameter RAM, `spi_map`; byte-exact with SigmaStudio on all
   246 single-cell oracles and the reference projects; `.dat` exports; checked against
   SigmaStudio's pipeline rules
-- **Optimised mode**: smaller programs (native blocks, shared crossfades, dead-code removal,
-  optional NOP removal), sound-identical in the simulator
+- **Small programs by default**: native blocks, shared crossfades, dead-code removal, optional NOP
+  removal; sound-identical in the simulator to SigmaStudio's program
+- **Keep SigmaStudio's parameter addresses** (Tools ▸ Compiler): exactly SigmaStudio's program, for
+  boards tuned by a microcontroller; on for imported `.dspproj` projects
 - **Hardware** over an ADI USBi or clone, or SigmaStudio's TCP/IP protocol: live download, live
   tuning (safeload), EEPROM writing, register setup
 - **Device ▸ Connection**: EEPROM size, page size and address width

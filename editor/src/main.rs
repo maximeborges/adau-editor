@@ -624,29 +624,18 @@ impl App {
                 let memory = |p: &compile::CompiledProgram| {
                     pct(p.data_used as usize, sigma100::asm::DATA_RAM_SIZE as usize)
                 };
-                // Optimised: say what Compatible would take, for comparison.
-                let (mode, was_program, was_memory) = match self.compiler {
-                    CompilerMode::Compatible => ("", String::new(), String::new()),
-                    CompilerMode::Optimised => match sigma100::optimise::compile(
-                        &self.build_ic_in(CompilerMode::Compatible),
-                        CompilerMode::Compatible,
-                    )
-                    .map(|(c, _)| c)
-                    {
-                        Ok(c) => (
-                            " (Optimised)",
-                            match report.nops_removed {
-                                0 => format!(" (Compatible {}%)", program(&c)),
-                                n => format!(" (Compatible {}%; {n} NOPs removed)", program(&c)),
-                            },
-                            format!(" (Compatible {}%)", memory(&c)),
-                        ),
-                        Err(_) => (" (Optimised)", String::new(), String::new()),
-                    },
+                // Keeping SigmaStudio's addresses compiles SigmaStudio's own program: say so, as
+                // the program is larger than the default one.
+                let mode = match self.compiler {
+                    CompilerMode::Compatible => " (SigmaStudio parameter addresses)",
+                    CompilerMode::Optimised => "",
+                };
+                let nops = match report.nops_removed {
+                    0 => String::new(),
+                    n => format!(" ({n} NOPs removed)"),
                 };
                 self.set_status(format!(
-                    "Compiled{mode}: program {}% of the DSP{was_program}, memory {}%{was_memory}, \
-                     parameters {}%.{notes}",
+                    "Compiled{mode}: program {}% of the DSP{nops}, memory {}%, parameters {}%.{notes}",
                     program(&p),
                     memory(&p),
                     pct(p.coeff_used as usize, sigma100::asm::PARAM_RAM_SIZE as usize),
@@ -940,17 +929,15 @@ impl App {
     // ---- top bar ----
     fn tools_menu(&mut self, ui: &mut egui::Ui) {
         ui.menu_button("Compiler", |ui| {
-            let mut mode = self.compiler;
-            ui.radio_value(&mut mode, CompilerMode::Compatible, "Compatible (SigmaStudio-exact)")
-                .on_hover_text(
-                    "Builds exactly the program SigmaStudio would build for this design. The safe default.",
-                );
-            ui.radio_value(&mut mode, CompilerMode::Optimised, "Optimised").on_hover_text(
-                "Builds a smaller program with the same sound, leaving room for more processing. A \
-                 microcontroller that tunes the board must use this program's parameter map.",
+            let mut keep = self.compiler == CompilerMode::Compatible;
+            let toggle = ui.checkbox(&mut keep, "Keep SigmaStudio's parameter addresses").on_hover_text(
+                "For boards tuned by a microcontroller (volume knob, app) that writes parameters at \
+                     the addresses SigmaStudio gave them: builds exactly SigmaStudio's program, so those \
+                     addresses stay valid. Also a fallback if a design misbehaves on a board. Larger \
+                     program. On for imported SigmaStudio projects.",
             );
-            if mode != self.compiler {
-                self.compiler = mode;
+            if toggle.changed() {
+                self.compiler = if keep { CompilerMode::Compatible } else { CompilerMode::Optimised };
                 ui.close();
                 self.compile();
             }
@@ -966,7 +953,7 @@ impl App {
                     "Makes the program shorter still, leaving room for more processing. Not yet confirmed \
                      on a board: test the result on your hardware before relying on it.",
                 )
-                .on_disabled_hover_text("Only in Optimised mode.");
+                .on_disabled_hover_text("Not while keeping SigmaStudio's parameter addresses.");
             if toggle.changed() {
                 self.elide_nops = elide;
                 self.compile();

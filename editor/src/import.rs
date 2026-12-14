@@ -143,7 +143,11 @@ pub(crate) fn document_from_import(
         emit_registers,
         registers: hw.all_regs().iter().map(|r| RegisterDoc { addr: r.addr, value: r.value }).collect(),
     };
-    (ProjectFile::new(nodes, wires, hardware), notes)
+    // A board tuned by a microcontroller writes parameters at SigmaStudio's addresses: keep them
+    // (SigmaStudio's own program) until the user says the board has none.
+    let mut file = ProjectFile::new(nodes, wires, hardware);
+    file.compiler = CompilerDoc::Compatible;
+    (file, notes)
 }
 
 impl App {
@@ -210,7 +214,9 @@ impl App {
         }
         let report = if warnings.is_empty() { "" } else { " — see the import report" };
         self.set_status(format!(
-            "Imported {name}: {cells} cell(s){report}. Save it to keep it as an adau-editor project."
+            "Imported {name}: {cells} cell(s){report}. Keeping SigmaStudio's parameter addresses \
+             (Tools ▸ Compiler; untick for a smaller program if no microcontroller tunes the board). \
+             Save it to keep it as an adau-editor project."
         ));
         self.import_report = (!warnings.is_empty()).then_some((name, warnings));
     }
@@ -264,7 +270,28 @@ mod tests {
         let c = compile::compile_ic(&app.build_ic()).unwrap();
         let want = re_testdata::program_words("program_data.dat");
         assert_eq!(c.program, want);
+        // What Download sends keeps SigmaStudio's addresses too: imports compile its own program.
+        assert_eq!(app.compiler, CompilerMode::Compatible);
+        let (sent, _) =
+            sigma100::optimise::compile_with(&app.build_ic(), app.compiler, app.compile_options()).unwrap();
+        assert_eq!(sent.program, want);
         assert!(app.nodes.iter().any(|n| n.xover.is_some()), "crossover design imported");
+        let _ = std::fs::remove_dir_all(cfg);
+    }
+
+    /// An imported project keeps SigmaStudio's parameter addresses (a microcontroller on the board
+    /// may write them), in the editor and in the saved project; the user can untick it.
+    #[test]
+    fn imports_keep_sigmastudio_parameter_addresses() {
+        let cfg = std::env::temp_dir().join(format!("adau-editor-test-import-mode-{}", std::process::id()));
+        std::env::set_var("XDG_CONFIG_HOME", &cfg);
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../engine/tests/data/dspproj/gains.dspproj");
+        let mut app = App::new();
+        assert_eq!(app.compiler, CompilerMode::Optimised, "new projects: the smaller program");
+        app.import_dspproj(path);
+        assert_eq!(app.compiler, CompilerMode::Compatible, "{}", app.status);
+        assert_eq!(app.to_doc().compiler, project::CompilerDoc::Compatible, "saved with the project");
         let _ = std::fs::remove_dir_all(cfg);
     }
 

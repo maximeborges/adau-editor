@@ -278,7 +278,7 @@ Switches and Muxes choose their case or input the same ways:
 
 <details><summary>What a Switch, a Mux and a selector compile to, and their cost</summary>
 
-**Switch / Case**, Compatible mode: each output is one SigmaStudio cell.
+**Switch / Case** keeping SigmaStudio's addresses: each output is one SigmaStudio cell.
 
 | Selector | Slewed | Instant |
 |---|---|---|
@@ -286,23 +286,23 @@ Switches and Muxes choose their case or input the same ways:
 | Input pin | slewed index mux (`DCinputmuxAlgSlew`) | Mux (`DCinputmuxAlg`) |
 | GPIO pins / Pot | the selector's cells → slewed index mux | the selector's cells → Mux |
 
-A slewed mux takes about 57 instructions per output; instant, a few plus one per case.
-**Optimised** builds all outputs as one native Mixer, computing the selection once: a slewed
-4-output panel switch takes 124 instructions instead of 268. It sounds the same in both modes.
+A slewed mux takes about 57 instructions per output; instant, a few plus one per case. By default
+all outputs are one native Mixer, computing the selection once: a slewed 4-output panel switch
+takes 124 instructions instead of 268, with the same sound.
 
-**Mux**, Compatible mode:
+**Mux** keeping SigmaStudio's addresses:
 
 | Selector | Clickless | Instant |
 |---|---|---|
 | Panel | Mux Switch (`monoMuxSwSlew` / `StMuxSwSlew`) | DC source → index mux (`DCinputmuxAlg` / `DCinputmux_stereo_Alg`) |
 | Input pin / GPIO pins / Pot | slewed index mux (`DCinputmuxAlgSlew`); stereo = two sharing the select | index mux (`DCinputmuxAlg` / `DCinputmux_stereo_Alg`) |
 
-Instructions for 2 / 3 inputs, Compatible: instant mono 9 / 11, instant stereo 17 / 21, clickless
-mono 57 / 59, clickless stereo 66 / 70 (Panel) or 114 / 118 (other selectors). Optimised builds a
-native Mixer Select: a clickless stereo Mux on GPIO pins or a pot takes 96 / 93 instead of
+Instructions for 2 / 3 inputs: instant mono 9 / 11, instant stereo 17 / 21, clickless mono 57 / 59,
+clickless stereo 66 / 70 (Panel) or 114 / 118 (other selectors). By default it's a native Mixer
+Select: a clickless stereo Mux on GPIO pins or a pot takes 96 / 93 instead of
 113 / 143; an instant mono one on a pot 25 instead of 76.
 
-**Selectors**, Compatible mode:
+**Selectors** keeping SigmaStudio's addresses:
 
 | Selector | Cells | Instructions (about) |
 |---|---|---|
@@ -310,7 +310,7 @@ native Mixer Select: a clickless stereo Mux on GPIO pins or a pot takes 96 / 93 
 | GPIO, 1 / 2 / 3 pins | per pin a GPIO read + LBuffer, an adder, an index-mux lookup | 19 / 37 / 60 |
 | Pot, 2 / 3 / 5 zones | an aux-ADC read, per edge a threshold, an adder, the lookup | 33 / 57 / 99 |
 
-Optimised mode, one native block: GPIO 4 / 6 / 8 instructions for 1 / 2 / 3 pins (4 more for
+By default, one native block: GPIO 4 / 6 / 8 instructions for 1 / 2 / 3 pins (4 more for
 irregular tables such as one-hot), pot 5 / 7 / 11 for 2 / 3 / 5 zones, panel none. A table edit
 that moves between those two kinds makes Live reload the program.
 
@@ -348,24 +348,25 @@ for node in project["nodes"]:
 
 </details>
 
-## Compiler: Compatible or Optimised
+## Compiler
 
-**Tools ▸ Compiler**, saved with the project:
+Designs compile to a small program by default: native blocks, shared selection logic, unused cells
+dropped. Native parameters are named `Gain1_gain`, `Gain2_gain_ch3` and so on (see
+[internals/NATIVE.md](internals/NATIVE.md)).
 
-| Mode | What you get |
-|---|---|
-| **Optimised** (default) | Same sound, fewer instructions: shared selection logic, small native selectors, unused cells dropped. The status line shows both counts, e.g. "Optimised: 190 instr (Compatible 301)". |
-| **Compatible (SigmaStudio-exact)** | Byte for byte what SigmaStudio builds; native blocks become the SigmaStudio cells they replace |
+**Tools ▸ Compiler ▸ Keep SigmaStudio's parameter addresses** (saved with the project) builds
+exactly SigmaStudio's program instead, native blocks becoming the SigmaStudio cells they replace.
 
-- **Parameter addresses differ** between modes: an MCU or ESP32 writing parameters by address
-  needs the map of the program actually loaded.
-- **Native parameter names** in Optimised: `Gain1_gain`, `Gain2_gain_ch3` (see
-  [internals/NATIVE.md](internals/NATIVE.md)).
-- **Delay at 0**: a true pass-through in Optimised; in Compatible, SigmaStudio's whole-sample Delay
-  plays stale data (a ⚠ marks it), so use 1 sample.
-- **Optimised is checked** against Compatible in the simulator, sample for sample.
+- **When**: a microcontroller on the board (volume knob, app) writes parameters at SigmaStudio's
+  addresses; or as a fallback if a design misbehaves on a board.
+- **Imported `.dspproj` projects**: on; untick it if no microcontroller tunes the board.
+- **Cost**: a larger program.
+- **Delay at 0**: plays stale data with it on (a ⚠ marks it); use 1 sample.
+- **Same sound**: the two programs are checked against each other in the simulator, sample for
+  sample.
 
-**Remove redundant NOPs (unconfirmed on hardware)**: an Optimised-mode extra, off by default.
+**Remove redundant NOPs (unconfirmed on hardware)**: shortens the default program further, off by
+default.
 Deletes the `nop`s SigmaStudio's pipeline rules don't need, freeing 1 to 9 instructions in the
 shipped examples. Parameters and addresses don't change. The rules are not yet confirmed on a board,
 and the simulator can't tell the difference: listen on your hardware before relying on it, and

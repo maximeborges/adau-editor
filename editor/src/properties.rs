@@ -725,9 +725,9 @@ impl App {
                     delay_alt_label(ui, *v * per, unit.get());
                     if zero_is_stale && c.kind == params::Kind::DelaySamples && v.round() <= 0.0 {
                         ui.colored_label(ui.visuals().warn_fg_color, "⚠").on_hover_text(
-                            "With the Compatible compiler a delay of 0 isn't a pass-through: it plays \
-                             stale samples. Use the Optimised compiler (0 becomes a plain wire) or a \
-                             delay of at least 1 sample.",
+                            "While keeping SigmaStudio's parameter addresses, a delay of 0 isn't a \
+                             pass-through: it plays stale samples. Untick that (Tools ▸ Compiler; 0 \
+                             then becomes a plain wire) or use a delay of at least 1 sample.",
                         );
                     }
                     r.changed()

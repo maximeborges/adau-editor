@@ -104,8 +104,8 @@ More in [FLASHING.md](docs/FLASHING.md) and [HARDWARE.md](docs/HARDWARE.md).
   Linkwitz-Riley 12–48, Butterworth 12–24, Bessel 12–24; single or double precision; bit-identical
   to SigmaStudio), parametric EQ, first-order filters, limiter
 - **Compiler**: 1024-word program, parameter RAM, `spi_map`, SigmaStudio-compatible `.dat`
-  exports, self-boot EEPROM image; **Compatible** mode (exactly SigmaStudio's program) or
-  **Optimised** (same sound, fewer instructions)
+  exports, self-boot EEPROM image; small programs by default, or exactly SigmaStudio's (keeps its
+  parameter addresses for boards tuned by a microcontroller; on for imported projects)
 - **Hardware** over an ADI USBi (or clone) or SigmaStudio's TCP/IP protocol (e.g. an ESP32 Wi-Fi
   bridge), with register setup (serial format, core control, raw registers):
   - **Download (live)**: run the program from DSP RAM
@@ -170,8 +170,9 @@ pull requests: [CONTRIBUTING.md](CONTRIBUTING.md).
 - ~30 cells with partial settings panels (other coefficients under "Advanced"); some lookup tables
   seeded with SigmaStudio's defaults, not editable
 - No SigmaStudio reference program for single-precision and 3-way crossovers, the multi-band EQ,
-  the Optimised compiler or native blocks without a SigmaStudio equivalent (4+ way and
-  phase-aligned crossovers, among others): checked functionally (simulator, responses, round trips)
+  the default (smaller) program's own code or native blocks without a SigmaStudio equivalent (4+
+  way and phase-aligned crossovers, among others): checked functionally (simulator, responses,
+  round trips)
 - USB protocol matches a capture of SigmaStudio driving a USBi; *experimental* features
   ([Features](#features)) still unconfirmed on real boards ([test plan](docs/HARDWARE-TEST-PLAN.md))
 

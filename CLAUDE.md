@@ -108,7 +108,9 @@ Full overview with diagrams: [docs/internals/ARCHITECTURE.md](docs/internals/ARC
 - **Optimiser** (`optimise.rs`): `CompilerMode::{Compatible, Optimised}`; Optimised rewrites the
   schematic (fused GPIO selectors, shared crossfades, dead code) before `compile_ic`, then, opt-in,
   removes the NOPs no pipeline rule needs (see *Pipeline hazards* below). See
-  [OPTIMISER.md](docs/internals/OPTIMISER.md).
+  [OPTIMISER.md](docs/internals/OPTIMISER.md). The editor defaults to Optimised and never says
+  "Compatible": it is **Tools ▸ Compiler ▸ Keep SigmaStudio's parameter addresses**, for boards
+  whose microcontroller writes SigmaStudio's addresses, and imported `.dspproj` projects turn it on.
 - **Native blocks** (`native/`): `Native.*` cells with their own code generators (`NativeGen`:
   pins, IR body, coefficient values, structure key, settings / controls, and `reference()`, the
   equivalent SigmaStudio cell graph), listed in `native::REGISTRY` with toolbox `PRESETS`. Optimised

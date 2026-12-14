@@ -620,12 +620,21 @@ impl App {
         }
         let Some(slots) = self.nodes[i].port_slots.clone() else { return };
         let mut swap = None;
+        let mut add = None;
+        let mut remove = None;
         for (input, list) in [(true, &slots.0), (false, &slots.1)] {
             ui.separator();
-            ui.label(if input { "Inputs" } else { "Outputs" });
-            if list.is_empty() {
-                ui.weak("None yet: add ports inside the sub-diagram.");
-            }
+            ui.horizontal(|ui| {
+                ui.label(if input { "Inputs" } else { "Outputs" });
+                let (text, tip) = if input {
+                    ("+ Add input", "Add an input pin (a Port In inside the diagram)")
+                } else {
+                    ("+ Add output", "Add an output pin (a Port Out inside the diagram)")
+                };
+                if ui.small_button(text).on_hover_text(tip).clicked() {
+                    add = Some(input);
+                }
+            });
             for (k, &slot) in list.iter().enumerate() {
                 let ports: Vec<usize> = self.ports_of(i, input, slot).collect();
                 ui.horizontal(|ui| {
@@ -650,12 +659,72 @@ impl App {
                     {
                         swap = Some((input, k, k + 1));
                     }
+                    let tip = if input {
+                        "Remove this input, in every case (its wires go with it)"
+                    } else {
+                        "Remove this output, in every case (its wires go with it)"
+                    };
+                    if ui.small_button("×").on_hover_text(tip).clicked() {
+                        remove = Some((input, k));
+                    }
                 });
             }
         }
         if let Some((input, a, b)) = swap {
             self.swap_ports(i, input, a, b);
         }
+        if let Some(input) = add {
+            self.add_port(i, input);
+        }
+        if let Some((input, k)) = remove {
+            self.remove_port(i, input, k);
+        }
+    }
+
+    /// Remove container `g`'s `k`-th input (or output) pin: its port node in every case and the
+    /// wires on both sides. The remaining pins keep their wires. The container keeps the selection.
+    pub(crate) fn remove_port(&mut self, g: usize, input: bool, k: usize) {
+        let Some(slots) = self.nodes[g].port_slots.as_ref() else { return };
+        let Some(&slot) = (if input { &slots.0 } else { &slots.1 }).get(k) else { return };
+        let gid = self.nodes[g].id;
+        let del: HashSet<usize> = self.ports_of(g, input, slot).collect();
+        self.remove_nodes(&del);
+        // The container's pins follow the remaining ports; the wires on the removed pin go.
+        self.refresh_groups();
+        self.sel_nodes = self.node_index(gid).into_iter().collect();
+        self.sel_wires.clear();
+        self.compile();
+    }
+
+    /// Add a port to container `g`'s diagram, below the last port on its side (in a switch, the
+    /// port appears in every case). The container keeps the selection.
+    pub(crate) fn add_port(&mut self, g: usize, input: bool) {
+        let gid = self.nodes[g].id;
+        let side: Vec<Pos2> = self
+            .nodes
+            .iter()
+            .filter(|n| n.parent == Some(gid) && n.case == 0)
+            .filter(|n| {
+                if input {
+                    matches!(n.kind, Kind::PortIn { .. })
+                } else {
+                    matches!(n.kind, Kind::PortOut { .. })
+                }
+            })
+            .map(|n| n.pos)
+            .collect();
+        let pos = match side.iter().copied().reduce(|a, b| if b.y > a.y { b } else { a }) {
+            Some(last) => last + egui::vec2(0.0, 80.0),
+            None => Pos2::new(if input { 0.0 } else { 420.0 }, 0.0),
+        };
+        let kind = if input { Kind::PortIn { slot: 0 } } else { Kind::PortOut { slot: 0 } };
+        self.scope.push((gid, 0));
+        self.add_node_at(kind, pos);
+        self.scope.pop();
+        self.refresh_groups();
+        self.sel_nodes = vec![g];
+        self.sel_wires.clear();
+        self.compile();
     }
 
     /// Swap container `g`'s pins `a` and `b` on one side: their ports trade slots and the outside

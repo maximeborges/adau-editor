@@ -136,7 +136,9 @@ Double-click the block to open it; the bar above the canvas shows where you are
 (Top level › Group 1 › …), and **Back** or **Esc** goes up a level. Inside, the toolbox also offers
 **+ Port In** / **+ Port Out** for adding pins. Sub-diagrams can be nested.
 
-The block's Properties set its name, name its ports (the names label its pins) and reorder them.
+The block's Properties list its inputs and outputs: **+ Add input** / **+ Add output** add a pin,
+**×** removes one (with its wires, inside and out), the arrows reorder them, and the names label
+the pins. Ports can also be placed and deleted inside the block like any node.
 **Ctrl+Shift+G** (Ungroup) puts the contents back in the surrounding diagram. Grouping, ungrouping
 or moving ports never changes the compiled program: the compiler works on the flattened design.
 A port with nothing wired to it behaves like an unwired input. Copy, paste and delete take a

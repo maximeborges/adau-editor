@@ -1189,6 +1189,56 @@ mod tests {
     }
 
     #[test]
+    fn ports_added_from_the_panel_appear_in_every_case() {
+        let (mut app, cfg) = test_app("addport");
+        app.add_switch();
+        let s = (0..app.nodes.len()).find(|&i| app.is_switch(i)).unwrap();
+        app.add_port(s, true);
+        app.add_port(s, false);
+        app.add_port(s, false);
+        assert_eq!((app.nodes[s].ins, app.nodes[s].outs), (2, 3));
+        let sid = app.nodes[s].id;
+        for c in 0..2 {
+            let n = app.nodes.iter().filter(|n| n.parent == Some(sid) && n.case == c).count();
+            assert_eq!(n, 5, "case {c} has every port");
+        }
+        assert_eq!(app.sel_nodes, vec![s], "the switch stays selected");
+        let _ = std::fs::remove_dir_all(cfg);
+    }
+
+    #[test]
+    fn removing_a_port_from_the_panel_removes_it_everywhere_and_keeps_the_other_wires() {
+        let (mut app, cfg) = test_app("rmport");
+        let (s, gain, _) = switch_project(&mut app, 2);
+        app.add_port(s, true);
+        let src = app.nodes.iter().position(|n| matches!(n.kind, Kind::In { .. })).unwrap();
+        wire(&mut app, (src, 1), (s, 1));
+        let before = program(&app);
+        let sid = app.nodes[s].id;
+        let gain_id = app.nodes[gain].id;
+        // Remove the new, unused input: the program doesn't change.
+        app.remove_port(s, true, 1);
+        let s = app.node_index(sid).unwrap();
+        assert_eq!(app.nodes[s].ins, 1);
+        assert!(!app.wires.iter().any(|w| w.to == (s, 1)), "its outside wire went");
+        assert_eq!(
+            app.nodes.iter().filter(|n| n.parent == Some(sid)).count(),
+            6,
+            "2 ports + 1 cell, 2 cases"
+        );
+        assert_eq!(program(&app).program, before.program);
+        // Remove the used input: case 1's gain loses its driver, in every case.
+        app.remove_port(s, true, 0);
+        let s = app.node_index(sid).unwrap();
+        assert_eq!(app.nodes[s].ins, 0);
+        let gain = app.node_index(gain_id).unwrap();
+        assert!(!app.wires.iter().any(|w| w.to == (gain, 0)));
+        assert!(app.nodes.iter().all(|n| !matches!(n.kind, Kind::PortIn { .. })));
+        assert_eq!(app.sel_nodes, vec![s]);
+        let _ = std::fs::remove_dir_all(cfg);
+    }
+
+    #[test]
     fn switch_selection_wraps_the_selection_as_case_one() {
         let (mut app, cfg) = test_app("wrap");
         let inp = add(&mut app, Kind::In { mode: InMode::I2s }, 0.0);

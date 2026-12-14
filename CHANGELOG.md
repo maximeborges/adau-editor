@@ -14,6 +14,8 @@ The release workflow uses the section whose heading matches the tag (`## [0.1.0-
 - **Device ▸ Connection** sets the self-boot EEPROM's **Page size** and **Address** width next to its
   size, so they can match the chip on the board (from its datasheet). Choosing a size fills in the
   usual values for it.
+- A sub-diagram's or Switch / Case's Properties add (**+ Add input** / **+ Add output**) and remove
+  (**×**) its pins without opening the block; on a switch, in every case.
 
 ### Changed
 

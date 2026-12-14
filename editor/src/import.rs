@@ -257,8 +257,7 @@ mod tests {
 
     /// Importing through the editor (positions, pin ordinals, designs) keeps the schematic exact:
     /// the editor's own schematic compiles to SigmaStudio's program for the 2.1 reference project.
-    #[test]
-    #[cfg_attr(not(oracles), ignore = "needs the private adau-editor-re repo (ADAU_RE_DIR)")]
+    #[re_oracle::test]
     fn reference_2_1_imports_through_the_editor_byte_exact() {
         let cfg = std::env::temp_dir().join(format!("adau-editor-test-import-{}", std::process::id()));
         std::env::set_var("XDG_CONFIG_HOME", &cfg);
@@ -296,8 +295,7 @@ mod tests {
     }
 
     /// Hierarchy boards come in as sub-diagrams (nested too) and the program stays byte-exact.
-    #[test]
-    #[cfg_attr(not(oracles), ignore = "needs the private adau-editor-re repo (ADAU_RE_DIR)")]
+    #[re_oracle::test]
     fn boards_import_as_sub_diagrams() {
         let cfg = std::env::temp_dir().join(format!("adau-editor-test-import3-{}", std::process::id()));
         std::env::set_var("XDG_CONFIG_HOME", &cfg);

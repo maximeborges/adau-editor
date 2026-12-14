@@ -3,8 +3,7 @@
 //!
 //! Shared by the engine's unit tests, its integration tests and the editor's tests (`#[path]`
 //! includes). Files are read at run time, so everything builds without the RE repo; tests that call
-//! these carry
-//! `#[cfg_attr(not(oracles), ignore = "needs the private adau-editor-re repo (ADAU_RE_DIR)")]`.
+//! these use `#[re_oracle::test]` in place of `#[test]`, which ignores them without `cfg(oracles)`.
 #![allow(dead_code)]
 
 use std::path::PathBuf;

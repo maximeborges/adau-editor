@@ -272,8 +272,7 @@ fn dead_code_is_dropped() {
 
 /// The 2.1 reference factory schematic (SigmaStudio import): Optimised gives the same outputs; report the
 /// saving.
-#[test]
-#[cfg_attr(not(oracles), ignore = "needs the private adau-editor-re repo (ADAU_RE_DIR)")]
+#[re_oracle::test]
 fn reference_2_1_optimised_is_bit_identical() {
     let bytes = re_testdata::read("dspproj/factory_board.dspproj");
     let ic = sigma100::dspproj::import(&bytes).unwrap().ic();

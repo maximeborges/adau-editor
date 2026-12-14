@@ -254,8 +254,7 @@ mod tests {
         crate::re_testdata::read("e2prom.bin")
     }
 
-    #[test]
-    #[cfg_attr(not(oracles), ignore = "needs the private adau-editor-re repo (ADAU_RE_DIR)")]
+    #[re_oracle::test]
     fn param_block_matches_real_eeprom() {
         let eeprom = eeprom();
         // Real param block: header at offset 64, data at 70, 115 params × 4 = 460 bytes.
@@ -273,8 +272,7 @@ mod tests {
         assert_eq!(u16::from_be_bytes([out[1], out[2]]), (460 + 3) as u16);
     }
 
-    #[test]
-    #[cfg_attr(not(oracles), ignore = "needs the private adau-editor-re repo (ADAU_RE_DIR)")]
+    #[re_oracle::test]
     fn program_block_header_matches_real_eeprom() {
         let eeprom = eeprom();
         // Real program block: header at offset 530, data at 536.
@@ -307,8 +305,7 @@ mod tests {
         );
     }
 
-    #[test]
-    #[cfg_attr(not(oracles), ignore = "needs the private adau-editor-re repo (ADAU_RE_DIR)")]
+    #[re_oracle::test]
     fn decode_blocks_matches_real_eeprom_param_block() {
         let eeprom = eeprom();
         // The real EEPROM begins its param block at offset 64; decoding from there yields a
@@ -337,8 +334,7 @@ mod tests {
         assert!(decode_blocks(&[0x07]).is_err());
     }
 
-    #[test]
-    #[cfg_attr(not(oracles), ignore = "needs the private adau-editor-re repo (ADAU_RE_DIR)")]
+    #[re_oracle::test]
     fn real_eeprom_decodes_to_its_seventeen_writes() {
         let eeprom = eeprom();
         let blocks = decode_blocks(&eeprom).unwrap();

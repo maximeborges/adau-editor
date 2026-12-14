@@ -49,16 +49,14 @@ fn biq_then(in_channels: u16, cell: &str, repeat: u16, cell_in: u16, cell_out: u
 }
 
 /// `In → EQ1940Single → AbsAlg → Out`, five serial channels.
-#[test]
-#[cfg_attr(not(oracles), ignore = "needs the private adau-editor-re repo (ADAU_RE_DIR)")]
+#[re_oracle::test]
 fn biq_abs() {
     let (ic, _, _) = biq_then(5, "AbsAlg", 0, 1, 2);
     assert_byte_exact(&compile_ic(&ic).unwrap().program, "ui_biq_abs");
 }
 
 /// `In → EQ1940Single → MuteNoSlewAlg → Out`, six serial channels (the sixth unwired).
-#[test]
-#[cfg_attr(not(oracles), ignore = "needs the private adau-editor-re repo (ADAU_RE_DIR)")]
+#[re_oracle::test]
 fn biq_mute() {
     let (ic, _, _) = biq_then(6, "MuteNoSlewAlg", 0, 1, 2);
     assert_byte_exact(&compile_ic(&ic).unwrap().program, "ui_biq_mute");
@@ -66,8 +64,7 @@ fn biq_mute() {
 
 /// `In ch 5 → EQ1940Single → AdderAlg(2) ← In ch 6`, the sum to the DAC. AdderAlg's output is
 /// its pin 1, the inputs pins 2 and 3.
-#[test]
-#[cfg_attr(not(oracles), ignore = "needs the private adau-editor-re repo (ADAU_RE_DIR)")]
+#[re_oracle::test]
 fn biq_adder() {
     let (mut ic, ic_in, add) = biq_then(6, "AdderAlg", 2, 2, 1);
     ic.connect(pin(ic_in, 6), pin(add, 3));
@@ -75,16 +72,14 @@ fn biq_adder() {
 }
 
 /// `In → EQ1940Single → MultCtrlDelGrowAlg → Out` at SigmaStudio's default delay length (1).
-#[test]
-#[cfg_attr(not(oracles), ignore = "needs the private adau-editor-re repo (ADAU_RE_DIR)")]
+#[re_oracle::test]
 fn biq_delay() {
     let (ic, _, _) = biq_then(5, "MultCtrlDelGrowAlg", 0, 1, 2);
     assert_byte_exact(&compile_ic(&ic).unwrap().program, "ui_biq_delay");
 }
 
 /// `In ch 5 → Gain1940AlgNS × n → EQ1940Single → Out` for n = 1, 2, 3 (five serial channels).
-#[test]
-#[cfg_attr(not(oracles), ignore = "needs the private adau-editor-re repo (ADAU_RE_DIR)")]
+#[re_oracle::test]
 fn gains_then_biq() {
     for n in 1..=3u32 {
         let mut ic = Ic::new();
@@ -114,8 +109,7 @@ fn biq(in_channels: u16) -> Ic {
 }
 
 /// `biquad_single` is a second capture of the `biq` design.
-#[test]
-#[cfg_attr(not(oracles), ignore = "needs the private adau-editor-re repo (ADAU_RE_DIR)")]
+#[re_oracle::test]
 fn biquad_single() {
     assert_byte_exact(&compile_ic(&biq(5)).unwrap().program, "biquad_single");
 }
@@ -125,8 +119,7 @@ fn biquad_single() {
 /// everything before it: the six serial reads and the biquad (words 0..22, which `In →
 /// EQ1940Single → Out` with the same six channels reproduces), followed in SigmaStudio's program
 /// by the tap cell's 8 instructions and the DAC route, 32 words in all.
-#[test]
-#[cfg_attr(not(oracles), ignore = "needs the private adau-editor-re repo (ADAU_RE_DIR)")]
+#[re_oracle::test]
 fn biq_multitapgain_prefix() {
     const PREFIX: usize = 22;
     let want = real("ui_biq_multitapgain");

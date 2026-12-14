@@ -2689,8 +2689,7 @@ mod tests {
         crate::re_testdata::program_words("biq.dat")
     }
 
-    #[test]
-    #[cfg_attr(not(oracles), ignore = "needs the private adau-editor-re repo (ADAU_RE_DIR)")]
+    #[re_oracle::test]
     fn reconstruct_biq_finds_eq_and_boundaries() {
         let r = reconstruct(&biq());
         assert_eq!(r.matched_words, r.total_nonnop_words);

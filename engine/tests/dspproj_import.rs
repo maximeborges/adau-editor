@@ -38,26 +38,22 @@ fn assert_exact(name: &str, program_file: &str, spi: &str) {
     assert_eq!(c.spi_map, spi_map(spi), "{name}: spi_map");
 }
 
-#[test]
-#[cfg_attr(not(oracles), ignore = "needs the private adau-editor-re repo (ADAU_RE_DIR)")]
+#[re_oracle::test]
 fn biq_imports_byte_exact() {
     assert_exact("biq", "biq.dat", "biq");
 }
 
-#[test]
-#[cfg_attr(not(oracles), ignore = "needs the private adau-editor-re repo (ADAU_RE_DIR)")]
+#[re_oracle::test]
 fn dk_filter_imports_byte_exact() {
     assert_exact("dk_filter", "dk_filter.dat", "dk_filter");
 }
 
-#[test]
-#[cfg_attr(not(oracles), ignore = "needs the private adau-editor-re repo (ADAU_RE_DIR)")]
+#[re_oracle::test]
 fn dk_mult_dc_imports_byte_exact() {
     assert_exact("dk_mult_dc", "dk_mult_dc.dat", "dk_mult_dc");
 }
 
-#[test]
-#[cfg_attr(not(oracles), ignore = "needs the private adau-editor-re repo (ADAU_RE_DIR)")]
+#[re_oracle::test]
 fn dk_vlm_mixer_imports_byte_exact() {
     assert_exact("dk_vlm_mixer", "dk_vlm_mixer.dat", "dk_vlm_mixer");
 }
@@ -65,8 +61,7 @@ fn dk_vlm_mixer_imports_byte_exact() {
 /// The 2.1 reference factory project: 72 DC sources, two DP crossovers in one host cell, a T-junction,
 /// adder, inverter, 4 DACs. Program + spi_map byte-exact, and every parameter word equals the
 /// board's EEPROM (DC values, crossover coefficients, inverter).
-#[test]
-#[cfg_attr(not(oracles), ignore = "needs the private adau-editor-re repo (ADAU_RE_DIR)")]
+#[re_oracle::test]
 fn reference_2_1_imports_byte_exact_with_its_eeprom_params() {
     assert_exact("factory_board", "program_data.dat", "factory_board_full");
     let p = project("factory_board");
@@ -88,8 +83,7 @@ fn reference_2_1_imports_byte_exact_with_its_eeprom_params() {
     }
 }
 
-#[test]
-#[cfg_attr(not(oracles), ignore = "needs the private adau-editor-re repo (ADAU_RE_DIR)")]
+#[re_oracle::test]
 fn boundaries_and_positions_import() {
     let p = project("biq");
     let input = p.cells.iter().find(|c| c.cell.cell_type == "ICSigma100In").unwrap();
@@ -110,8 +104,7 @@ fn damaged_projects_are_errors() {
 }
 
 /// The same on SigmaStudio's own biq project.
-#[test]
-#[cfg_attr(not(oracles), ignore = "needs the private adau-editor-re repo (ADAU_RE_DIR)")]
+#[re_oracle::test]
 fn damaged_real_projects_are_errors() {
     assert_damaged_are_errors(&re_testdata::read("dspproj/biq.dspproj"));
 }

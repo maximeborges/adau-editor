@@ -65,8 +65,7 @@ fn used(words: &[u64]) -> &[u64] {
     &words[..end]
 }
 
-#[test]
-#[cfg_attr(not(oracles), ignore = "needs the private adau-editor-re repo (ADAU_RE_DIR)")]
+#[re_oracle::test]
 fn every_sigmastudio_program_is_hazard_free() {
     let mut programs = oracle_programs();
     programs.insert("e2prom.bin".into(), eeprom_program());
@@ -121,8 +120,7 @@ const SIGMASTUDIO_MESSAGES: &[(&str, Rule)] = &[
     ("Insert another NOP between MAC and the storing accum0_abs", Rule::MacThenAbs),
 ];
 
-#[test]
-#[cfg_attr(not(oracles), ignore = "needs the private adau-editor-re repo (ADAU_RE_DIR)")]
+#[re_oracle::test]
 fn cells_sigmastudio_refuses_for_a_pipeline_rule_are_refused() {
     let cells = re_testdata::path("cells");
     let mut seen = 0;
@@ -170,8 +168,7 @@ fn nop_deletions(words: &[u64]) -> (usize, usize, BTreeMap<Rule, usize>) {
     (nops, load_bearing, by_rule)
 }
 
-#[test]
-#[cfg_attr(not(oracles), ignore = "needs the private adau-editor-re repo (ADAU_RE_DIR)")]
+#[re_oracle::test]
 fn nop_deletion_snapshot() {
     let mut programs = oracle_programs();
     programs.insert("e2prom.bin".into(), eeprom_program());

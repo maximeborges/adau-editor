@@ -94,8 +94,7 @@ fn compile_and_check(cell: &str, x: Crossover, want: &[f64], what: &str) {
     }
 }
 
-#[test]
-#[cfg_attr(not(oracles), ignore = "needs the private adau-editor-re repo (ADAU_RE_DIR)")]
+#[re_oracle::test]
 fn every_type_per_band_two_way() {
     let oracle = oracle();
     for a in 0..10 {
@@ -120,8 +119,7 @@ fn every_type_per_band_two_way() {
     }
 }
 
-#[test]
-#[cfg_attr(not(oracles), ignore = "needs the private adau-editor-re repo (ADAU_RE_DIR)")]
+#[re_oracle::test]
 fn every_type_per_band_three_way() {
     let oracle = oracle();
     for a in 0..10 {

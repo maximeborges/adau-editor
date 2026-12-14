@@ -815,8 +815,7 @@ mod tests {
         }
     }
 
-    #[test]
-    #[cfg_attr(not(oracles), ignore = "needs the private adau-editor-re repo (ADAU_RE_DIR)")]
+    #[re_oracle::test]
     fn real_projects_round_trip_byte_exact() {
         for p in crate::re_testdata::entries("dspproj", 5, |p| p.extension().is_some_and(|e| e == "dspproj"))
         {

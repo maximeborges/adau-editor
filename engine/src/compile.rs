@@ -2265,8 +2265,7 @@ mod tests {
     /// Generating EQ1940Single from its template, with the data base (4) and coeff base (0) that
     /// biq used, reproduces biq's biquad block (words 10..=19) BYTE-EXACT. This validates the
     /// full schematic→IR→assemble path for a cell body.
-    #[test]
-    #[cfg_attr(not(oracles), ignore = "needs the private adau-editor-re repo (ADAU_RE_DIR)")]
+    #[re_oracle::test]
     fn eq1940single_body_matches_biq_byte_exact() {
         let c = compile_cell("EQ1940Single", 1, /*data_base*/ 4, /*coeff_idx_base*/ 0).unwrap();
         let biq = biq_words();
@@ -2284,8 +2283,7 @@ mod tests {
 
     /// Build the biq schematic (In → EQ1940Single → Out, single channel) and compile the whole
     /// IC. The resulting 1024-word program must equal adau-editor-re `testdata/biq.dat` BYTE-EXACT.
-    #[test]
-    #[cfg_attr(not(oracles), ignore = "needs the private adau-editor-re repo (ADAU_RE_DIR)")]
+    #[re_oracle::test]
     fn biq_full_ic_matches_byte_exact() {
         let mut ic = Ic::new();
         let ic_in = ic.add_boundary("ICSigma100In", Boundary::In { in_channels: 5 });
@@ -2314,8 +2312,7 @@ mod tests {
 
     /// dk_filter (In → FistOrderSingle → Out): same shift-register ownership path as biq but a
     /// different serial channel count (10) and DAC channel (11). Byte-exact.
-    #[test]
-    #[cfg_attr(not(oracles), ignore = "needs the private adau-editor-re repo (ADAU_RE_DIR)")]
+    #[re_oracle::test]
     fn dk_filter_full_ic_matches_byte_exact() {
         let mut ic = Ic::new();
         let ic_in = ic.add_boundary("ICSigma100In", Boundary::In { in_channels: 10 });
@@ -2328,8 +2325,7 @@ mod tests {
 
     /// dk_mult_dc (In → MultAlg ← DCInpAlg → Out): exercises the BARE-`_in` (producer-owned)
     /// path, a two-input cell, and a DC-constant source cell. Byte-exact.
-    #[test]
-    #[cfg_attr(not(oracles), ignore = "needs the private adau-editor-re repo (ADAU_RE_DIR)")]
+    #[re_oracle::test]
     fn dk_mult_dc_full_ic_matches_byte_exact() {
         let mut ic = Ic::new();
         let ic_in = ic.add_boundary("ICSigma100In", Boundary::In { in_channels: 10 });
@@ -2346,8 +2342,7 @@ mod tests {
     /// gain_biquad (In → Gain1940AlgNS → EQ1940Single → Out): a real 2-cell chain. Exercises the
     /// forward `_out` net-linking (Gain's bare `_out` shares EQ's shift-register `_in` slot) and
     /// coeff allocation continuing across cells (Gain=0, EQ=1..5). Byte-exact.
-    #[test]
-    #[cfg_attr(not(oracles), ignore = "needs the private adau-editor-re repo (ADAU_RE_DIR)")]
+    #[re_oracle::test]
     fn gain_biquad_full_ic_matches_byte_exact() {
         let mut ic = Ic::new();
         let ic_in = ic.add_boundary("ICSigma100In", Boundary::In { in_channels: 2 });
@@ -2390,8 +2385,7 @@ mod tests {
 
     /// Program words are unaffected by param values (Route A writes RAM, not code): the EQ with
     /// real coefficients still compiles to biq's program.
-    #[test]
-    #[cfg_attr(not(oracles), ignore = "needs the private adau-editor-re repo (ADAU_RE_DIR)")]
+    #[re_oracle::test]
     fn param_ram_route_a_program_stays_byte_exact() {
         let mut ic = Ic::new();
         let ic_in = ic.add_boundary("ICSigma100In", Boundary::In { in_channels: 5 });
@@ -2530,8 +2524,7 @@ mod tests {
 
     /// The full-project exporter: `program_data_dat()` must reproduce the real biq.dat TEXT file
     /// byte-for-byte.
-    #[test]
-    #[cfg_attr(not(oracles), ignore = "needs the private adau-editor-re repo (ADAU_RE_DIR)")]
+    #[re_oracle::test]
     fn exporter_program_data_matches_biq() {
         let real_text = crate::re_testdata::read_string("biq.dat");
         assert_eq!(exporter_biq().program_data_dat(), real_text, "program_data.dat text not byte-exact");
@@ -2724,8 +2717,7 @@ mod tests {
         ic
     }
 
-    #[test]
-    #[cfg_attr(not(oracles), ignore = "needs the private adau-editor-re repo (ADAU_RE_DIR)")]
+    #[re_oracle::test]
     fn reference_2_1_dp_crossover_matches_byte_exact() {
         let c = compile_ic(&reference_2_1_ic()).unwrap();
         assert_byte_exact(&c.program, "program_data");
@@ -2738,8 +2730,7 @@ mod tests {
 
     /// Both crossovers' 42 param-RAM words (addrs 72..=113) equal the real EEPROM's param block
     /// byte-for-byte (param RAM starts at byte 70 of e2prom.bin, 4 bytes/word).
-    #[test]
-    #[cfg_attr(not(oracles), ignore = "needs the private adau-editor-re repo (ADAU_RE_DIR)")]
+    #[re_oracle::test]
     fn reference_2_1_crossover_params_match_eeprom() {
         let eeprom = crate::re_testdata::read("e2prom.bin");
         let ram = compile_ic(&reference_2_1_ic()).unwrap().param_ram_words(1024);

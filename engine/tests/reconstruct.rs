@@ -151,8 +151,7 @@ fn check(dir: &Path) -> Outcome {
     Outcome::Wired
 }
 
-#[test]
-#[cfg_attr(not(oracles), ignore = "needs the private adau-editor-re repo (ADAU_RE_DIR)")]
+#[re_oracle::test]
 fn every_oracle_program_reconstructs_to_its_cell_and_wiring() {
     let dirs = oracle_dirs();
     assert!(dirs.len() > 250, "expected the oracle sets, found {}", dirs.len());
@@ -195,8 +194,7 @@ fn is_cell(c: &ReconCell) -> bool {
 /// its known schematic:
 /// In → 72 DC sources, two 2-way DP crossovers (LR24 family), an Adder of the two low bands → an
 /// inverter, four DAC routes.
-#[test]
-#[cfg_attr(not(oracles), ignore = "needs the private adau-editor-re repo (ADAU_RE_DIR)")]
+#[re_oracle::test]
 fn reference_2_1_reconstructs_to_its_schematic() {
     let prog = re_testdata::program_words("program_data.dat");
     let r = reconstruct(&prog);

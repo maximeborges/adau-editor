@@ -389,8 +389,7 @@ mod tests {
         }
     }
 
-    #[test]
-    #[cfg_attr(not(oracles), ignore = "needs the private adau-editor-re repo (ADAU_RE_DIR)")]
+    #[re_oracle::test]
     fn soft_curve_matches_sigmastudio() {
         let data = crate::re_testdata::read_string("softcurve.txt");
         let mut cases = 0;
@@ -442,8 +441,7 @@ mod tests {
 
     /// SigmaStudio's `SoftCurve` output on general-compressor breakpoints (f32, as `PointF`;
     /// adau-editor-re tools/general_curve): every point bit-for-bit, both knees, 33/39/65 points.
-    #[test]
-    #[cfg_attr(not(oracles), ignore = "needs the private adau-editor-re repo (ADAU_RE_DIR)")]
+    #[re_oracle::test]
     fn general_curve_matches_sigmastudio() {
         let data = crate::re_testdata::read_string("general_curve.txt");
         let mut cases = 0;

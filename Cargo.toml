@@ -1,5 +1,5 @@
 [workspace]
-members = ["engine", "editor"]
+members = ["engine", "editor", "re-oracle"]
 resolver = "2"
 
 # Shared package metadata; each crate opts in with `<field>.workspace = true`.

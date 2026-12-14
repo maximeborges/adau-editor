@@ -194,8 +194,7 @@ fn input_nop(words: &[u64], i: usize) -> bool {
     })
 }
 
-#[test]
-#[cfg_attr(not(oracles), ignore = "needs the private adau-editor-re repo (ADAU_RE_DIR)")]
+#[re_oracle::test]
 fn elision_over_the_oracle_corpus() {
     let (mut compatible, mut optimised) = (Tally::default(), Tally::default());
     let (mut files, mut files_all) = (Tally::default(), Tally::default());

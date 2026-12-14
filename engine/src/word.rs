@@ -110,16 +110,14 @@ mod tests {
         }
     }
 
-    #[test]
-    #[cfg_attr(not(oracles), ignore = "needs the private adau-editor-re repo (ADAU_RE_DIR)")]
+    #[re_oracle::test]
     fn every_instruction_has_cond_sel_1() {
         for w in biq().into_iter().filter(|&w| w != 0 && w != 1) {
             assert_eq!(Word::decode(w).cond_sel, 1);
         }
     }
 
-    #[test]
-    #[cfg_attr(not(oracles), ignore = "needs the private adau-editor-re repo (ADAU_RE_DIR)")]
+    #[re_oracle::test]
     fn biquad_macs_reference_coeff_512_to_516() {
         // The 5 named biquad coeffs (spi_map 0..4) => coeff_addr 512..516.
         let idxs: Vec<u16> = biq().into_iter().filter_map(|w| Word::decode(w).coeff_param_index()).collect();

@@ -1,0 +1,13 @@
+[package]
+name = "re-oracle"
+version = "0.1.0"
+description = "#[re_oracle::test]: a test that needs the private adau-editor-re repo (SigmaStudio oracles)"
+publish = false
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+
+[lib]
+proc-macro = true

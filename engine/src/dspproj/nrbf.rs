@@ -508,8 +508,7 @@ mod tests {
     }
 
     /// The value budget leaves real projects plenty of headroom.
-    #[test]
-    #[cfg_attr(not(oracles), ignore = "needs the private adau-editor-re repo (ADAU_RE_DIR)")]
+    #[re_oracle::test]
     fn real_projects_fit_the_value_budget() {
         let projects =
             crate::re_testdata::entries("dspproj", 5, |p| p.extension().is_some_and(|e| e == "dspproj"));

@@ -58,8 +58,7 @@ fn check(dir: &Path) -> Result<(), String> {
 /// that many, so a wrong path can't pass it vacuously.
 const MIN_BYTE_EXACT: usize = 246;
 
-#[test]
-#[cfg_attr(not(oracles), ignore = "needs the private adau-editor-re repo (ADAU_RE_DIR)")]
+#[re_oracle::test]
 fn oracle_byte_exact_cells_stay_byte_exact() {
     let listed: Vec<String> = re_testdata::read_string("oracle_byte_exact.txt")
         .lines()
@@ -90,8 +89,7 @@ fn oracle_byte_exact_cells_stay_byte_exact() {
 
 /// SigmaStudio compiles cells with inputs left open (`testdata/cells_grown_unwired/`, e.g. an
 /// 8-input stereo mixer with 6 inputs unconnected): every one must be byte-exact.
-#[test]
-#[cfg_attr(not(oracles), ignore = "needs the private adau-editor-re repo (ADAU_RE_DIR)")]
+#[re_oracle::test]
 fn unwired_oracles_are_byte_exact() {
     let dirs = re_testdata::entries("cells_grown_unwired", 1, |p| p.join("program_data.dat").exists());
     let failed: Vec<String> = dirs
@@ -104,8 +102,7 @@ fn unwired_oracles_are_byte_exact() {
 /// SigmaStudio's own compile of repeaters grown well past their default size
 /// (`testdata/cells_grown/<Class>@<units>/`, adau-editor-re `tools/oracle/run_oracle.py Class@N`): every one must
 /// be byte-exact.
-#[test]
-#[cfg_attr(not(oracles), ignore = "needs the private adau-editor-re repo (ADAU_RE_DIR)")]
+#[re_oracle::test]
 fn grown_oracles_are_byte_exact() {
     let dirs = re_testdata::entries("cells_grown", 32, |p| p.join("program_data.dat").exists());
     let failed: Vec<String> = dirs
@@ -119,8 +116,7 @@ fn grown_oracles_are_byte_exact() {
 /// `tools/oracle/topologies/fanout/`): In → 2× EQ, In → EQ + Mult, In → EQ + DAC, EQ → 2× EQ,
 /// In → 3× first-order. Several delay-line inputs on one net share ONE delay line (the assembler's
 /// duplicate removal keeps the longest block); every one must be byte-exact.
-#[test]
-#[cfg_attr(not(oracles), ignore = "needs the private adau-editor-re repo (ADAU_RE_DIR)")]
+#[re_oracle::test]
 fn fanout_oracles_are_byte_exact() {
     let dirs = re_testdata::entries("cells_fanout", 10, |p| p.join("program_data.dat").exists());
     let failed: Vec<String> = dirs

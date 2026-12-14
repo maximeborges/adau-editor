@@ -56,8 +56,8 @@ RUSTDOCFLAGS="-D warnings" cargo doc --workspace --no-deps --locked
 - **Oracles.** `engine/build.rs` and `editor/build.rs` (keep them in sync) look for
   `$ADAU_RE_DIR/testdata`, else `../adau-editor-re/testdata`. When found they set `cfg(oracles)`
   and `ADAU_RE_TESTDATA`; tests read fixtures through `tests/common/re_testdata.rs` /
-  `crate::re_testdata`. Oracle tests are `#[cfg_attr(not(oracles), ignore = "needs the private
-  adau-editor-re repo (ADAU_RE_DIR)")]`. After cloning the RE repo next to an existing build,
+  `crate::re_testdata`. Oracle tests use `#[re_oracle::test]` (crate `re-oracle/`) in place of
+  `#[test]`: still compiled without the RE repo, reported as ignored with the reason. After cloning the RE repo next to an existing build,
   `touch engine/build.rs editor/build.rs` once. `editor/build.rs` also generates the Help ▸ About
   build info (git describe + commit date, `CI_COMMIT_SHA` fallback, target, profile, rustc).
 - **Hooks**: `git config core.hooksPath .githooks`. `pre-commit` runs `cargo fmt --check` when

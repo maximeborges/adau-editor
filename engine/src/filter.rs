@@ -1835,8 +1835,7 @@ mod tests {
     /// Every section of every SigmaStudio crossover type (all 10 families × low/high-pass, several
     /// corners, band gains and sample rates) against SigmaStudio's own `GetCoeffs`, executed from the
     /// real assembly — see the header of adau-editor-re `testdata/crossover_getcoeffs.txt`.
-    #[test]
-    #[cfg_attr(not(oracles), ignore = "needs the private adau-editor-re repo (ADAU_RE_DIR)")]
+    #[re_oracle::test]
     fn crossover_sections_match_sigmastudio_getcoeffs() {
         use crate::fixed::Q5_23;
         let reference = crate::re_testdata::read_string("crossover_getcoeffs.txt");
@@ -2390,8 +2389,7 @@ mod tests {
 
     /// Every row of adau-editor-re `testdata/eq_getcoeffs.txt` (SigmaStudio's `EQAlg.GetCoef` output)
     /// reproduced bit-for-bit by [`sigma_eq`], dispatched exactly like `GetCoef`.
-    #[test]
-    #[cfg_attr(not(oracles), ignore = "needs the private adau-editor-re repo (ADAU_RE_DIR)")]
+    #[re_oracle::test]
     fn sigma_eq_matches_sigmastudio_bit_for_bit() {
         use super::sigma_eq::*;
         let text = crate::re_testdata::read_string("eq_getcoeffs.txt");

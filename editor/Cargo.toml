@@ -41,6 +41,11 @@ rustfft = "6.4.1"
 symphonia = { version = "0.6.1", default-features = false, features = ["flac", "mp3", "ogg", "vorbis", "wav", "pcm"] }
 rtrb = "0.4.1"
 
+# `#[re_oracle::test]`: tests checked against SigmaStudio's output from the private RE repo, ignored
+# without it (see re-oracle/src/lib.rs).
+[dev-dependencies]
+re-oracle = { path = "../re-oracle" }
+
 # Simulation audio as named PipeWire / JACK ports (Linux). `jack` loads libjack at run time
 # (`dynamic_loading`, a default feature): no build-time dependency, and the editor still runs where
 # neither JACK nor pipewire-jack is installed.

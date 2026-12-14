@@ -39,8 +39,7 @@ fn sample() -> CompiledProgram {
 }
 
 /// The whole image equals SigmaStudio's, and what follows it in the 2 KB dump is unused (zero).
-#[test]
-#[cfg_attr(not(oracles), ignore = "needs the private adau-editor-re repo (ADAU_RE_DIR)")]
+#[re_oracle::test]
 fn reference_2_1_eeprom_image_is_byte_exact() {
     let real = eeprom();
     let c = reference_2_1();
@@ -78,8 +77,7 @@ fn eeprom_image_layout() {
 
 /// The same layout on the 2.1 reference factory project, with SigmaStudio's own sizes, and decoding the
 /// board's real 2 KB dump gives the same blocks.
-#[test]
-#[cfg_attr(not(oracles), ignore = "needs the private adau-editor-re repo (ADAU_RE_DIR)")]
+#[re_oracle::test]
 fn eeprom_image_layout_reference_2_1() {
     let c = reference_2_1();
     let img = c.eeprom_image(&HardwareConfig::default());

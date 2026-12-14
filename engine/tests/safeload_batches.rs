@@ -138,8 +138,7 @@ fn batches_keep_every_filter_whole_for_any_set_of_changes() {
 
 /// The reference board's double-precision crossovers: each of their biquad stages is one group of
 /// five, and changing every coefficient at once still never splits one.
-#[test]
-#[cfg_attr(not(oracles), ignore = "needs the private adau-editor-re repo (ADAU_RE_DIR)")]
+#[re_oracle::test]
 fn reference_crossover_stages_are_groups_of_five() {
     let p = sigma100::dspproj::import(&re_testdata::read("dspproj/factory_board.dspproj")).unwrap();
     let c = compile_ic(&p.ic()).unwrap();

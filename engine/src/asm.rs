@@ -582,8 +582,7 @@ mod tests {
     /// Round-trip EVERY instruction in real sample programs: word -> IR text -> word.
     /// This exercises the encoder against every instruction FORM that appears in real output
     /// (far broader than the 12 hand-picked cases), proving assemble→program_data byte-exact.
-    #[test]
-    #[cfg_attr(not(oracles), ignore = "needs the private adau-editor-re repo (ADAU_RE_DIR)")]
+    #[re_oracle::test]
     fn roundtrip_all_real_sample_words() {
         let s = SymTab::with_constants();
         for sample in [

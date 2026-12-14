@@ -28,6 +28,11 @@ rmp-serde = "1"
 serde_json = "1"
 miniz_oxide = "0.9"
 
+# `#[re_oracle::test]`: tests checked against SigmaStudio's output from the private RE repo, ignored
+# without it (see re-oracle/src/lib.rs).
+[dev-dependencies]
+re-oracle = { path = "../re-oracle" }
+
 # Windows: drive the USBi through CyUSB.sys, the driver SigmaStudio installs (src/cyusb.rs), so it
 # needn't be rebound to WinUSB. Same version nusb already pulls in; only the APIs used.
 [target.'cfg(windows)'.dependencies]

@@ -62,7 +62,7 @@ pub(crate) fn interaction_active(ctx: &egui::Context) -> bool {
 
 /// Whether `ctx`'s viewport got input this frame that can edit the document: anything but plain
 /// pointer movement (hovering edits nothing; a drag ends with a button event).
-fn edit_input(ctx: &egui::Context) -> bool {
+pub(crate) fn edit_input(ctx: &egui::Context) -> bool {
     ctx.input(|i| {
         i.events.iter().any(|e| {
             !matches!(e, egui::Event::PointerMoved(_) | egui::Event::MouseMoved(_) | egui::Event::PointerGone)
@@ -76,10 +76,15 @@ impl App {
         self.history.reset(doc);
     }
 
-    /// Note a pop-out viewport's in-progress interaction (pointer held / text field active). Call
-    /// from inside each immediate-viewport closure with that viewport's context.
+    /// Note whether a pop-out viewport has an interaction in progress (pointer held / text field
+    /// active). Called at the end of each pop-out pass with that viewport's context; the state is
+    /// kept until the pop-out's next pass, since pop-outs draw on their own schedule.
     pub(crate) fn note_viewport_interaction(&mut self, vctx: &egui::Context) {
-        self.viewport_busy |= interaction_active(vctx);
+        if interaction_active(vctx) {
+            self.busy_viewports.insert(vctx.viewport_id());
+        } else {
+            self.busy_viewports.remove(&vctx.viewport_id());
+        }
         if edit_input(vctx) {
             self.history.poke();
         }
@@ -89,7 +94,7 @@ impl App {
     /// Encoding the document is the expensive part, so it runs on frames with input and otherwise
     /// at most every `history::IDLE_CHECK` (see `History::check_due`).
     pub(crate) fn history_tick(&mut self, ctx: &egui::Context) {
-        if interaction_active(ctx) || self.viewport_busy {
+        if interaction_active(ctx) || !self.busy_viewports.is_empty() {
             return;
         }
         match self.history.check_due(edit_input(ctx), std::time::Instant::now()) {
@@ -667,12 +672,12 @@ mod tests {
         let before = a.to_doc().to_bytes();
         // A fader drag in a pop-out: several edits while the pop-out reports a held pointer.
         for v in [0.1, 0.2, 0.3] {
-            a.viewport_busy = true;
+            a.busy_viewports.insert(egui::ViewportId::from_hash_of("pop-out"));
             a.nodes[1].params[0] = v;
             a.history_tick(&ctx);
         }
         assert!(!a.history.can_undo(), "nothing recorded while the pop-out is busy");
-        a.viewport_busy = false; // released
+        a.busy_viewports.clear(); // released
         a.history_tick(&ctx);
         a.undo();
         assert_eq!(a.to_doc().to_bytes(), before, "one undo restores the pre-drag value");

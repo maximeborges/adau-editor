@@ -174,6 +174,13 @@ formats are in [../FLASHING.md](../FLASHING.md).
 - **Device handle**: all device access (download, EEPROM, Live, meters, Monitor) is serialized
   through one `Arc<Mutex<Option<Box<dyn Device>>>>`, opened lazily and dropped when the device goes
   away; transfers run on worker threads.
+- **Pop-out windows** (`popout.rs`): node properties, Hardware configuration, Analyze and the
+  Param-RAM monitor are their own OS windows, deferred viewports drawn on their own schedule, so
+  they keep working while the main window is hidden (on Wayland a hidden root gets no frame
+  callbacks, and an immediate viewport only draws inside the root's pass). The editor state is an
+  `Arc<Mutex<App>>` shared by the eframe app and the pop-out callbacks; eframe runs all passes on
+  the UI thread one at a time, so the lock never contends. While the main window isn't drawn,
+  `App::logic` runs its Live, meter, Monitor and undo ticks and refreshes the pop-outs.
 - **Simulation** (`editor/src/simulation/`): a `dsp-simulation` thread runs 256-frame blocks on
   `SimBoard`; audio goes through lock-free `rtrb` rings to cpal (or JACK / PipeWire ports on
   Linux), and output back-pressure paces the simulation. The Simulation window is a deferred

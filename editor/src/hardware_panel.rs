@@ -177,31 +177,6 @@ impl App {
         self.refresh_hw_notes();
     }
 
-    // ---- Hardware-config pop-out (its own OS window / eframe viewport) ----
-    pub(crate) fn hardware_window(&mut self, ctx: &egui::Context) {
-        if self.hw_open {
-            let mut keep = true;
-            ctx.show_viewport_immediate(
-                egui::ViewportId::from_hash_of("hardware-config"),
-                egui::ViewportBuilder::default()
-                    .with_title("Hardware configuration (ADAU1701)")
-                    .with_inner_size([460.0, 760.0]),
-                |vctx, _class| {
-                    egui::CentralPanel::default().show(vctx, |ui| {
-                        egui::ScrollArea::vertical().show(ui, |ui| {
-                            self.hardware_panel(ui);
-                        });
-                    });
-                    self.note_viewport_interaction(vctx);
-                    if vctx.input(|i| i.viewport().close_requested()) {
-                        keep = false;
-                    }
-                },
-            );
-            self.hw_open = keep;
-        }
-    }
-
     pub(crate) fn hardware_panel(&mut self, ui: &mut egui::Ui) {
         let mut dirty = false;
         ui.heading("Hardware configuration");

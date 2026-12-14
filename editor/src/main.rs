@@ -39,6 +39,7 @@ mod native_crossover;
 mod native_mixer;
 mod node;
 mod pins;
+mod popout;
 mod project;
 mod properties;
 /// SigmaStudio reference files from the private adau-editor-re repo (tests only; see build.rs).
@@ -64,6 +65,7 @@ use hardware_panel::*;
 use monitor::*;
 use node::*;
 use pins::*;
+use popout::SharedApp;
 use properties::*;
 use selector::*;
 use settings::*;
@@ -135,7 +137,7 @@ fn run(
             if let Some(path) = open {
                 app.open_path(path);
             }
-            Ok(Box::new(app))
+            Ok(Box::new(Shell { app: Arc::new(Mutex::new(app)) }))
         }),
     )
 }
@@ -270,9 +272,12 @@ struct App {
     shortcuts_open: bool,
     /// The last SigmaStudio import's report (file name, warnings), shown until dismissed.
     import_report: Option<(String, Vec<String>)>,
-    /// Set during the frame if a pop-out viewport has a pointer held or a text field active, so the
+    /// Pop-out viewports with a pointer held or a text field active as of their last pass, so the
     /// undo recorder doesn't commit a half-finished interaction happening outside the main window.
-    viewport_busy: bool,
+    busy_viewports: std::collections::HashSet<egui::ViewportId>,
+    /// `ctx.input().time` as of the last `logic` call: unchanged at the next call means no ui pass
+    /// ran in between, i.e. the main window isn't being drawn (see [`popout::same_pass`]).
+    logic_time: Option<f64>,
     /// The one shared, mutex-guarded device handle (USBi or TCP) used by ALL device paths (flash,
     /// live push, meters), opened lazily and dropped on disconnect (see [`SharedDevice`] /
     /// [`with_device`]).
@@ -479,7 +484,8 @@ impl App {
             about_info: Vec::new(),
             shortcuts_open: false,
             import_report: None,
-            viewport_busy: false,
+            busy_viewports: std::collections::HashSet::new(),
+            logic_time: None,
             dev: Arc::new(Mutex::new(None)),
             connection: load_connection(),
             dev_error: None,
@@ -1051,15 +1057,37 @@ impl App {
     }
 }
 
-impl eframe::App for App {
-    /// Runs before every `ui`, and also while the main window is hidden (eframe then runs no ui
-    /// pass): the Simulation window lives on its own and its requests are carried out here.
-    fn logic(&mut self, _ctx: &egui::Context, _frame: &mut eframe::Frame) {
-        self.poll_file_dialog();
-        self.simulation_logic();
+/// The eframe app: a shell over the editor state, which it shares with the pop-out windows (see
+/// `popout.rs`: they are deferred viewports, drawn even while the main window isn't).
+struct Shell {
+    app: SharedApp,
+}
+
+impl eframe::App for Shell {
+    fn logic(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
+        popout::lock(&self.app).logic(ctx);
     }
 
     fn ui(&mut self, root: &mut egui::Ui, _frame: &mut eframe::Frame) {
+        let shared = self.app.clone();
+        popout::lock(&shared).ui(root, &shared);
+    }
+}
+
+impl App {
+    /// Runs before every `ui`, and also while the main window is hidden (eframe then runs no ui
+    /// pass): the Simulation and pop-out windows live on their own, and what the main window's pass
+    /// would do for them is done here.
+    fn logic(&mut self, ctx: &egui::Context) {
+        self.poll_file_dialog();
+        self.simulation_logic();
+        if popout::same_pass(&mut self.logic_time, ctx.input(|i| i.time)) {
+            self.hidden_tick(ctx);
+        }
+    }
+
+    /// The main window's pass. `shared` is this state, for the pop-out windows' callbacks.
+    fn ui(&mut self, root: &mut egui::Ui, shared: &SharedApp) {
         let ctx = root.ctx().clone();
         let ctx = &ctx;
         // Input framing (I2S/TDM labelling) is driven by the Hardware config's serial-input format,
@@ -1075,7 +1103,6 @@ impl eframe::App for App {
         self.refresh_groups();
         self.fix_scope();
         self.relayout_widths(ctx);
-        self.viewport_busy = false;
 
         // Closing the window during a Download / EEPROM write waits or asks first; then, with unsaved
         // changes, asks to save (same dialog as New/Open).
@@ -1123,22 +1150,20 @@ impl eframe::App for App {
 
         self.properties_panel(root);
 
-        self.popup_windows(ctx);
-
-        self.hardware_window(ctx);
         self.connection_window(ctx);
         self.simulation_window(ctx);
 
-        self.analyze_window(ctx);
-
         self.monitor_tick();
-        self.monitor_window(ctx);
+        self.monitor_stop_if_closed();
 
         // ---- canvas: manual pan (drag empty space) + zoom (scroll), crisply re-rasterized ----
         egui::CentralPanel::default().show(root, |ui| {
             self.breadcrumb_bar(ui);
             self.draw_canvas(ui);
         });
+
+        // Last, so pop-outs opened or closed in this pass are (un)registered now.
+        self.popout_windows(ctx, shared);
 
         // After every edit of the frame: commit a settled change as one undo step.
         self.history_tick(ctx);

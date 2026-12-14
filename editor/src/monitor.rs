@@ -24,56 +24,17 @@ pub(crate) fn words5_to_u64(words: &[[u8; 5]]) -> Vec<u64> {
 }
 
 impl App {
-    pub(crate) fn analyze_window(&mut self, ctx: &egui::Context) {
-        if self.analyze_open {
-            let mut keep = true;
-            ctx.show_viewport_immediate(
-                egui::ViewportId::from_hash_of("analyze-program"),
-                egui::ViewportBuilder::default()
-                    .with_title("Analyze program (reconstructed cell graph)")
-                    .with_inner_size([560.0, 720.0]),
-                |vctx, _class| {
-                    egui::CentralPanel::default().show(vctx, |ui| {
-                        self.analyze_panel(ui);
-                    });
-                    self.note_viewport_interaction(vctx);
-                    if vctx.input(|i| i.viewport().close_requested()) {
-                        keep = false;
-                    }
-                },
-            );
-            self.analyze_open = keep;
-        }
+    /// A Monitor worker is running (the Monitor window polls it).
+    pub(crate) fn monitor_busy(&self) -> bool {
+        self.monitor_job.is_some()
+            || self.mon_read_job.is_some()
+            || self.mon_write_job.is_some()
+            || self.mon_pot_job.is_some()
     }
 
-    pub(crate) fn monitor_window(&mut self, ctx: &egui::Context) {
-        if self.monitor_open {
-            let mut keep = true;
-            ctx.show_viewport_immediate(
-                egui::ViewportId::from_hash_of("param-monitor"),
-                egui::ViewportBuilder::default()
-                    .with_title("Param-RAM monitor (recover schematic from MCU writes)")
-                    .with_inner_size([620.0, 760.0]),
-                |vctx, _class| {
-                    egui::CentralPanel::default().show(vctx, |ui| {
-                        self.monitor_panel(ui);
-                    });
-                    self.note_viewport_interaction(vctx);
-                    if vctx.input(|i| i.viewport().close_requested()) {
-                        keep = false;
-                    }
-                },
-            );
-            self.monitor_open = keep;
-            if self.monitor_job.is_some()
-                || self.mon_read_job.is_some()
-                || self.mon_write_job.is_some()
-                || self.mon_pot_job.is_some()
-            {
-                ctx.request_repaint();
-            }
-        } else if self.monitor_job.is_some() {
-            // Window closed → stop watching.
+    /// Stop watching param RAM once the Monitor window is closed.
+    pub(crate) fn monitor_stop_if_closed(&mut self) {
+        if !self.monitor_open {
             if let Some((_, stop)) = self.monitor_job.take() {
                 stop.store(true, std::sync::atomic::Ordering::Relaxed);
             }

@@ -130,7 +130,7 @@ const WHEEL_AND_BAR: egui::scroll_area::ScrollSource = egui::scroll_area::Scroll
 /// A properties view's vertical scroll area. Its bar is solid, with room reserved beside the
 /// content: egui's default floating bar is drawn over the content's right edge, where the plots,
 /// the "Show phase" toggle and the band columns sit.
-fn props_scroll(ui: &mut egui::Ui, add: impl FnOnce(&mut egui::Ui)) {
+pub(crate) fn props_scroll(ui: &mut egui::Ui, add: impl FnOnce(&mut egui::Ui)) {
     ui.scope(|ui| {
         ui.spacing_mut().scroll = egui::style::ScrollStyle::solid();
         egui::ScrollArea::vertical().auto_shrink([false, false]).scroll_source(WHEEL_AND_BAR).show(ui, add);
@@ -274,40 +274,6 @@ impl App {
                 self.set_props_hidden(false);
             }
         });
-    }
-
-    // ---- pop-out property windows: each is a real OS window (its own eframe viewport), so it
-    // can be moved anywhere, incl. off the main window / onto another monitor. Take the list out
-    // so `node_props_body(&mut self, …)` can borrow self freely; rebuild from those still open.
-    pub(crate) fn popup_windows(&mut self, ctx: &egui::Context) {
-        let popup_ids = std::mem::take(&mut self.popups);
-        let mut still_open = Vec::new();
-        for id in popup_ids {
-            let Some(idx) = self.nodes.iter().position(|n| n.id == id) else {
-                continue;
-            };
-            let title = format!("{}  (#{})", self.nodes[idx].title(), id);
-            let mut keep = true;
-            ctx.show_viewport_immediate(
-                egui::ViewportId::from_hash_of(("nodeprops", id)),
-                egui::ViewportBuilder::default().with_title(&title).with_inner_size([380.0, 560.0]),
-                |vctx, _class| {
-                    egui::CentralPanel::default().show(vctx, |ui| {
-                        props_scroll(ui, |ui| self.node_props_body(ui, idx));
-                    });
-                    self.note_viewport_interaction(vctx);
-                    // the user closed the OS window (title-bar X / Alt-F4)
-                    if vctx.input(|i| i.viewport().close_requested()) {
-                        keep = false;
-                    }
-                },
-            );
-            // keep it unless closed or its backing node was deleted from inside the window
-            if keep && self.nodes.iter().any(|n| n.id == id) {
-                still_open.push(id);
-            }
-        }
-        self.popups = still_open;
     }
 
     /// A cell's or output's user-given name, shown as its title on the canvas (empty = the

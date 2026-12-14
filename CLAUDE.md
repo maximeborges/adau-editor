@@ -221,6 +221,18 @@ The details and rationale are in [ARCHITECTURE.md](docs/internals/ARCHITECTURE.m
   responding.
 - **Help ▸ About** (`build_info.rs`): build, OS and display rows plus connection, USBi backend and
   Windows driver; **Copy** puts them on the clipboard for bug reports.
+- **Pop-out windows** (`popout.rs`): node properties, Hardware configuration, Analyze and the
+  Param-RAM monitor are deferred viewports, like the Simulation window. An immediate viewport is
+  drawn inside the main window's pass, and Wayland withholds frame callbacks from a hidden main
+  window (minimised, other workspace, covered), so eframe then runs only `logic` and immediate
+  pop-outs freeze. The eframe app is a thin `Shell` over `Arc<Mutex<App>>` (`SharedApp`) that each
+  pop-out callback locks; eframe runs every pass on the UI thread, one at a time, so the lock never
+  contends, and `App` must stay `Send` (tested; cpal streams live in a thread-local, `KeptAudio`).
+  A main-window pass registers the open pop-outs and repaints them; a pop-out edit repaints the
+  main window and the other pop-outs. While no ui pass runs, `App::logic` does the main window's
+  ticks (Live, meters, Monitor, undo) itself (`hidden_tick`). Closing a pop-out while the main
+  window is hidden takes effect when it is shown again (egui drops a viewport only in its parent's
+  pass).
 - **Simulation** (`editor/src/simulation/`): a `dsp-simulation` thread runs 256-frame blocks;
   audio callbacks (cpal, JACK/PipeWire) only move whole frames through lock-free `rtrb` rings. The
   window is a deferred viewport driven by a command queue drained in `App::logic` (Wayland runs

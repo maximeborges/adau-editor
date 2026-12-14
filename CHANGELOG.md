@@ -4,7 +4,12 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/).
 
-The release workflow uses the section whose heading matches the tag (`## [0.1.0]
+The release workflow uses the section whose heading matches the tag (`## [0.1.0]` for `v0.1.0`) as
+the GitHub release notes.
+
+## [Unreleased]
+
+## [0.1.0] - 2026-12-14
 
 First public release.
 

@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- adau-editor.app's Info.plist. The release workflow replaces @VERSION@ with the editor version. -->
+<plist version="1.0">
+<dict>
+	<key>CFBundleDevelopmentRegion</key>
+	<string>en</string>
+	<key>CFBundleDisplayName</key>
+	<string>adau-editor</string>
+	<key>CFBundleExecutable</key>
+	<string>adau-editor</string>
+	<key>CFBundleIconFile</key>
+	<string>adau-editor</string>
+	<key>CFBundleIdentifier</key>
+	<string>io.github.maximeborges.adau-editor</string>
+	<key>CFBundleInfoDictionaryVersion</key>
+	<string>6.0</string>
+	<key>CFBundleName</key>
+	<string>adau-editor</string>
+	<key>CFBundlePackageType</key>
+	<string>APPL</string>
+	<key>CFBundleShortVersionString</key>
+	<string>@VERSION@</string>
+	<key>CFBundleVersion</key>
+	<string>@VERSION@</string>
+	<key>LSApplicationCategoryType</key>
+	<string>public.app-category.developer-tools</string>
+	<key>LSMinimumSystemVersion</key>
+	<string>11.0</string>
+	<key>NSHighResolutionCapable</key>
+	<true/>
+	<!-- Simulation mode can take the system audio input as a test source; macOS asks the user. -->
+	<key>NSMicrophoneUsageDescription</key>
+	<string>Simulation mode can feed the computer's audio input through the simulated DSP.</string>
+</dict>
+</plist>

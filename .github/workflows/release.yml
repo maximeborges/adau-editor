@@ -2,8 +2,9 @@ name: Release
 
 # Push a semver tag matching the editor's Cargo version, e.g. `v0.1.0`:
 #   git tag v0.1.0 && git push origin v0.1.0
-# → Linux + Windows archives, SHA256SUMS, and a GitHub Release (a pre-release when the version has a
-# `-` suffix). Notes come from the matching CHANGELOG.md section, else GitHub's generated notes.
+# → Linux, Windows and macOS (Apple Silicon, unsigned) archives, SHA256SUMS, and a GitHub Release
+# (a pre-release when the version has a `-` suffix). Notes come from the matching CHANGELOG.md
+# section, else GitHub's generated notes.
 
 on:
   push:
@@ -106,9 +107,56 @@ jobs:
           path: dist/*.zip
           if-no-files-found: error
 
+  macos:
+    name: build macOS Apple Silicon
+    needs: version
+    # Native arm64 runner. The app is ad-hoc signed only (no Apple developer ID, not notarised):
+    # Gatekeeper blocks it until the user allows it (see README, Getting started).
+    runs-on: macos-14
+    env:
+      # Same minimum as Info.plist's LSMinimumSystemVersion.
+      MACOSX_DEPLOYMENT_TARGET: "11.0"
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: Build
+        run: cargo build --release --locked -p adau-editor
+      - name: Package
+        env:
+          VERSION: ${{ needs.version.outputs.version }}
+        run: |
+          name="adau-editor-${GITHUB_REF_NAME}-macos-aarch64"
+          dir="dist/$name"
+          app="$dir/adau-editor.app"
+          mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
+          cp target/release/adau-editor "$app/Contents/MacOS/"
+          sed "s/@VERSION@/$VERSION/g" packaging/macos/Info.plist > "$app/Contents/Info.plist"
+          plutil -lint "$app/Contents/Info.plist"
+          # Icon: the 256 px PNG at every size iconutil takes up to it.
+          set=icon.iconset
+          mkdir "$set"
+          for f in 16x16:16 16x16@2x:32 32x32:32 32x32@2x:64 128x128:128 128x128@2x:256 256x256:256; do
+            px=${f#*:}
+            sips -z "$px" "$px" editor/assets/icon.png --out "$set/icon_${f%:*}.png" >/dev/null
+          done
+          iconutil -c icns "$set" -o "$app/Contents/Resources/adau-editor.icns"
+          # Ad-hoc signature: arm64 macOS runs no unsigned code, and a bundle's seal must cover
+          # the Info.plist and icon added after the linker signed the binary.
+          codesign --force --deep --sign - "$app"
+          codesign --verify --deep --strict --verbose=2 "$app"
+          cp README.md CHANGELOG.md LICENSE-MIT LICENSE-APACHE THIRD-PARTY-LICENSES.md "$dir/"
+          tar -C dist -czf "dist/$name.tar.gz" "$name"
+          tar -tzf "dist/$name.tar.gz"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: macos
+          path: dist/*.tar.gz
+          if-no-files-found: error
+
   release:
     name: publish GitHub Release
-    needs: [version, linux, windows]
+    needs: [version, linux, windows, macos]
     runs-on: ubuntu-22.04
     permissions:
       contents: write

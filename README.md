@@ -69,8 +69,8 @@ New here? Read the **[user guide](docs/USER-GUIDE.md)**; all documentation is in
   hierarchical boards), positions, parameter values, crossover/EQ settings and hardware registers.
   Imported projects compile to SigmaStudio's own program byte-for-byte where every cell is
   supported; anything that isn't is listed in an import report.
-- **Cross-platform**: Linux and Windows builds (CI produces both); macOS should build from source
-  (untested). USB on Windows is experimental (see [Connecting hardware](#connecting-hardware)): the USBi driver
+- **Cross-platform**: Linux, Windows and macOS (Apple Silicon) builds; the macOS build is unsigned
+  and not yet tested on a Mac. USB on Windows is experimental (see [Connecting hardware](#connecting-hardware)): the USBi driver
   switch is confirmed on real Windows, the transfers through SigmaStudio's driver are not yet.
 
 ## Getting started
@@ -101,15 +101,25 @@ pins, and press **Compile**. **File ▸ Examples** opens ready-made designs (cro
 tone control, test generator, GPIO), also in [`examples/`](examples/). The
 [user guide](docs/USER-GUIDE.md) walks through a full session.
 
-Prebuilt binaries for Linux (x86-64, glibc 2.35 or newer) and Windows (x86-64) are attached to each
-version on the [GitHub Releases](https://github.com/maximeborges/adau-editor/releases) page, with a
-`SHA256SUMS` file. Versions follow [semver](https://semver.org/).
+Prebuilt binaries for Linux (x86-64, glibc 2.35 or newer), Windows (x86-64) and macOS (Apple
+Silicon, macOS 11 or newer) are attached to each version on the
+[GitHub Releases](https://github.com/maximeborges/adau-editor/releases) page, with a `SHA256SUMS`
+file. Versions follow [semver](https://semver.org/).
+
+The macOS app is not signed with an Apple developer ID nor notarised, and hasn't been tried on a Mac
+yet: please report what works. macOS blocks it on first launch; after extracting the archive,
+either open it once, then allow it under **System Settings ▸ Privacy & Security ▸ Open Anyway**, or
+clear the download flag:
+
+```sh
+xattr -dr com.apple.quarantine adau-editor.app
+```
 
 To cut a release, set `version` in `editor/Cargo.toml` (e.g. `0.1.1`), add a matching
 `## [0.1.1]` section to [CHANGELOG.md](CHANGELOG.md), then push the tag `v` + that version:
-`git tag v0.1.1 && git push origin v0.1.1`. The release workflow refuses a tag that
-doesn't match the editor version, builds both archives and publishes the release with the changelog
-section as notes (GitHub's generated notes when there is none).
+`git tag v0.1.1 && git push origin v0.1.1`. The release workflow refuses a tag that doesn't match
+the editor version, builds the three archives and publishes the release with the changelog section
+as notes (GitHub's generated notes when there is none).
 
 ### Linux desktop integration (optional)
 

@@ -71,7 +71,8 @@ First public release.
 - Native `.adauproj` project files (format v1, frozen: later changes are additive), recent files,
   Linux desktop integration and a udev rule (`packaging/linux/70-adau-usbi.rules`) for using the
   USBi without root.
-- Linux (x86-64) and Windows release builds from GitHub Actions; CI runs rustfmt, clippy, rustdoc,
+- Linux (x86-64), Windows (x86-64) and macOS (Apple Silicon, unsigned and untested) release builds
+  from GitHub Actions; CI runs rustfmt, clippy, rustdoc,
   the tests and a licence check, and versioned hooks (`.githooks/`) run the same lint gate locally.
 - `THIRD-PARTY-LICENSES.md` (generated with cargo-about) ships with the release archives.
 - A [hardware test plan](docs/HARDWARE-TEST-PLAN.md) for everything not yet confirmed on a board.

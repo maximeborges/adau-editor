@@ -11,7 +11,6 @@ rust-version = "1.95"
 license = "MIT OR Apache-2.0"
 authors = ["Maxime Borges <contact@maximeborg.es>"]
 repository = "https://github.com/maximeborges/adau-editor"
-homepage = "https://github.com/maximeborges/adau-editor"
 keywords = ["adau1701", "dsp", "sigmastudio", "audio", "eeprom"]
 categories = ["multimedia::audio", "embedded", "development-tools"]
 

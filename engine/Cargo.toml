@@ -7,7 +7,6 @@ description = "SigmaStudio-compatible compiler, assembler and simulator for the 
 license.workspace = true
 authors.workspace = true
 repository.workspace = true
-homepage.workspace = true
 keywords.workspace = true
 categories.workspace = true
 publish = false

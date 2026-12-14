@@ -393,12 +393,12 @@ mod tests {
                     })
                     .collect();
                 for sim in &mut sims {
-                    for p in 0..12 {
-                        sim.gpio[p] = if (n / (37 * (p % 4 + 1))) % 2 == 1 { 1 << 23 } else { 0 };
+                    for (p, pin) in sim.gpio.iter_mut().enumerate().take(12) {
+                        *pin = if (n / (37 * (p % 4 + 1))) % 2 == 1 { 1 << 23 } else { 0 };
                     }
-                    for c in 0..4 {
+                    for (c, adc) in sim.aux_adc.iter_mut().enumerate() {
                         let t = (n + 131 * c) % 600;
-                        sim.aux_adc[c] = (t.min(600 - t) as i64 * (1 << 23) / 300).min(1 << 23);
+                        *adc = (t.min(600 - t) as i64 * (1 << 23) / 300).min(1 << 23);
                     }
                     sim.inputs = input.clone();
                     sim.step();

@@ -55,8 +55,8 @@ fn diag_sound_quality() {
             let board = SimBoard::new();
             board.download(&prog, &app.hw);
             let mut c = SimConfig::default();
-            for k in 0..INPUTS {
-                c.sources[k] = Source::Sine { freq: 1000.0, level_db: -12.0 };
+            for src in c.sources.iter_mut().take(INPUTS) {
+                *src = Source::Sine { freq: 1000.0, level_db: -12.0 };
             }
             let data = runtime::render(&board, &c, 48_000, 48_000).unwrap();
             for ch in [8usize, 9, 10] {
@@ -134,8 +134,8 @@ fn diag_file_source_speed() {
     let board = SimBoard::new();
     board.download(&prog, &app.hw);
     let mut c = SimConfig::default();
-    for k in 0..INPUTS {
-        c.sources[k] = Source::File { path: dir.join("s.flac"), channel: k % 2 };
+    for (k, src) in c.sources.iter_mut().enumerate().take(INPUTS) {
+        *src = Source::File { path: dir.join("s.flac"), channel: k % 2 };
     }
     runtime::render(&board, &c, 48_000, 4800).unwrap(); // decode once (cached per render? no: warm up)
     let t = std::time::Instant::now();
@@ -155,8 +155,8 @@ fn diag_reference_2_1() {
         let board = SimBoard::new();
         board.download(&prog, &app.hw);
         let mut c = SimConfig::default();
-        for k in 0..INPUTS {
-            c.sources[k] = Source::Sine { freq: 1000.0, level_db: -12.0 };
+        for src in c.sources.iter_mut().take(INPUTS) {
+            *src = Source::Sine { freq: 1000.0, level_db: -12.0 };
         }
         let data = runtime::render(&board, &c, 48_000, 48_000).unwrap();
         for ch in [8usize, 9, 10, 11] {

@@ -5,9 +5,9 @@
 //! | [`EnvelopeDetector`] | SigmaStudio cell | Level |
 //! |---|---|---|
 //! | `Rms` | `MonoEnvelopeDetectAlg` ("Mono RMS Envelope") | mean square, double-precision one-pole average |
-//! | `Average` | `MonoRunAvgDetectAlg` ("Average Envelope") | running average of `|x|`, single precision |
-//! | `Peak` | `MonoEnvelopePeakAlg` ("Mono Envelope Peak") | `|x|` |
-//! | `AccuratePeak` | `MonoEnvelopeAccuratePeakAlg` | the largest `|x|` of the input and two interpolated phases |
+//! | `Average` | `MonoRunAvgDetectAlg` ("Average Envelope") | running average of the absolute value, single precision |
+//! | `Peak` | `MonoEnvelopePeakAlg` ("Mono Envelope Peak") | absolute value |
+//! | `AccuratePeak` | `MonoEnvelopeAccuratePeakAlg` | the largest absolute value of the input and two interpolated phases |
 //!
 //! Each then holds a new maximum for `hold` samples and lets it fall linearly by `decay` per sample.
 //! Every channel runs its cell's code verbatim (`channels::template_channel`), so the block is class

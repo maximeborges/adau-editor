@@ -2006,13 +2006,13 @@ impl App {
         // per-band (dashed) + combined (thick) response curves
         const SAMPLES: usize = 240;
         let clampdb = |v: f64| v.clamp(DB_MIN - 5.0, DB_MAX + 5.0);
-        for bi in 0..nb {
+        for (bi, band) in design.bands.iter().enumerate().take(nb) {
             let col = eq_band_col(bi);
             let mut prev: Option<Pos2> = None;
             for s in 0..=SAMPLES {
                 let t = s as f64 / SAMPLES as f64;
                 let f = 10f64.powf(lf_min + t * (lf_max - lf_min));
-                let pt = Pos2::new(x_of(f), y_of(clampdb(eq_band_db(&design.bands[bi], f))));
+                let pt = Pos2::new(x_of(f), y_of(clampdb(eq_band_db(band, f))));
                 if let Some(a) = prev {
                     if s % 2 == 0 {
                         p.line_segment([a, pt], Stroke::new(1.0_f32, col));
@@ -2033,8 +2033,7 @@ impl App {
 
         // ---- one draggable point per band ----
         let mut edits: Vec<(usize, f64, f64)> = Vec::new();
-        for bi in 0..nb {
-            let band = &design.bands[bi];
+        for (bi, band) in design.bands.iter().enumerate().take(nb) {
             let gy = if eq_uses_gain(band.kind) { band.gain_db } else { 0.0 };
             // A damaged project can carry non-finite values; keep the handle on the plot.
             let fin = |v: f64, d: f64| if v.is_finite() { v } else { d };

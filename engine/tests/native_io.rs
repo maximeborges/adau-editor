@@ -84,11 +84,11 @@ impl Stim {
 
 /// One sample of a running design: every output word, `digout` then the 12 GPIO `regout` words.
 fn step(sim: &mut Sim, stim: &mut Stim, ins: usize, n: usize) -> Vec<i64> {
-    for p in 0..12 {
-        sim.gpio[p] = Stim::gpio(p, n);
+    for (p, pin) in sim.gpio.iter_mut().enumerate().take(12) {
+        *pin = Stim::gpio(p, n);
     }
-    for c in 0..4 {
-        sim.aux_adc[c] = Stim::aux(c, n);
+    for (c, adc) in sim.aux_adc.iter_mut().enumerate() {
+        *adc = Stim::aux(c, n);
     }
     let x: Vec<i64> = (0..ins).map(|ch| stim.audio(ch, n)).collect();
     let mut out = sim.run(1, |_| x.clone())[0].to_vec();
